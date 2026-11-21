@@ -91,7 +91,7 @@ def _refit_samples(labels, estimate, stratified, n_resamples, random_state, indi
     return _refit_draws(draws, count, estimate)
 
 
-def _refit_draws(draws, count, estimate):
+def _refit_draws(draws, count, estimate, *, estimate_name="smoothed estimates"):
     values = []
     for selection in draws:
         try:
@@ -104,7 +104,7 @@ def _refit_draws(draws, count, estimate):
             values.append(value)
     omitted = count - len(values)
     if omitted:
-        warn(f"{omitted} bootstrap draws with no usable smoothed estimates were omitted",
+        warn(f"{omitted} bootstrap draws with no usable {estimate_name} were omitted",
             RuntimeWarning, stacklevel=4)
     return values, count, omitted
 

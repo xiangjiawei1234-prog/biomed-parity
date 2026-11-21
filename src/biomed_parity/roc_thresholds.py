@@ -156,6 +156,15 @@ def _numeric_coords(points, requested, input_name, ratio):
     # Look at an increasing axis whose first match maximizes the other rate.
     if input_name in _DESCENDING:
         observed, threshold, se, sp = observed[::-1], threshold[::-1], se[::-1], sp[::-1]
+    lower, upper, fraction, exact = _axis_interpolation(observed, values, input_name)
+    return (
+        np.where(exact, threshold[upper], np.nan),
+        se[lower] + fraction * (se[upper] - se[lower]),
+        sp[lower] + fraction * (sp[upper] - sp[lower]),
+    )
+
+
+def _axis_interpolation(observed, values, input_name):
     if np.any(values < observed[0]) or np.any(values > observed[-1]):
         raise ValueError(f"input {input_name} is outside [{observed[0]:g}, {observed[-1]:g}]")
     upper = np.searchsorted(observed, values, side="left")
@@ -163,11 +172,7 @@ def _numeric_coords(points, requested, input_name, ratio):
     lower = np.where(exact, upper, upper - 1)
     width = observed[upper] - observed[lower]
     fraction = np.divide(values - observed[lower], width, out=np.zeros_like(values), where=~exact)
-    return (
-        np.where(exact, threshold[upper], np.nan),
-        se[lower] + fraction * (se[upper] - se[lower]),
-        sp[lower] + fraction * (sp[upper] - sp[lower]),
-    )
+    return lower, upper, fraction, exact
 
 
 def _local_maxima(specificity, sensitivity):
