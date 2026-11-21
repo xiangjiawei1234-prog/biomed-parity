@@ -1,0 +1,68 @@
+{
+  "designs": {
+    "nested_numeric": {
+      "strata": [2, 10, 1, 2, 1, 10, 10, 2, 1],
+      "psu": [9, 9, 8, 6, 6, 6, 9, 9, 8]
+    },
+    "unclustered": {
+      "strata": ["rural", "urban", "rural", "urban"]
+    },
+    "singleton": {
+      "strata": ["paired", "solo", "paired", "solo", "paired"],
+      "psu": [2, 2, 1, 2, 1]
+    },
+    "merge_four": {
+      "strata": ["e", "a", "d", "c", "b", "e", "a"],
+      "psu": [2, 3, 1, 1, 4, 1, 3]
+    },
+    "merge_three": {
+      "strata": ["z", "q", "r", "p", "z"],
+      "psu": [1, 3, 1, 2, 2]
+    },
+    "mixed_large": {
+      "strata": ["z", "a", "b", "q", "a", "a", "z", "q", "a", "z", "a", "z"],
+      "psu": [2, 4, 1, 1, 2, 1, 1, 2, 3, 2, 2, 2]
+    },
+    "oversized_odd": {
+      "strata": ["a", "z", "a", "z", "a", "a", "a", "z"],
+      "psu": [1, 1, 2, 2, 3, 4, 5, 1]
+    }
+  },
+  "matrices": {
+    "signed": [
+      [1, 1, -1, 1],
+      [1, -1, -1, -1],
+      [-1, -1, -1, 1],
+      [-1, 1, -1, -1]
+    ],
+    "nonorthogonal": [
+      [0, 0, 0, 0],
+      [1, 0, 1, 0],
+      [1, 1, 0, 0],
+      [1, 0, 1, 0]
+    ],
+    "undersized": [
+      [0, 0],
+      [0, 1]
+    ]
+  },
+  "cases": [
+    {"name": "brr_nested_numeric", "design": "nested_numeric"},
+    {"name": "fay_matched_psus", "design": "nested_numeric", "options": {"rho": 0.3, "match": [2, 2, 2, 1, 1, 1], "mse": true}},
+    {"name": "brr_observation_psus", "design": "unclustered"},
+    {"name": "fay_custom_signed", "design": "unclustered", "options": {"rho": 0.38, "matrix": "signed"}},
+    {"name": "fay_explicit_stratum_order", "design": "nested_numeric", "options": {"rho": 0.21, "strata_order": [2, 1, 10]}},
+    {"name": "brr_certainty_and_split", "design": "mixed_large", "options": {"small": "split", "match": [4, 4, 3, 2, 1, 2, 1, 1, 3, 0, 8, 0]}},
+    {"name": "fay_merge_four_singletons", "design": "merge_four", "options": {"rho": 0.45, "small": "merge", "mse": true}},
+    {"name": "fay_merge_three_singletons", "design": "merge_three", "options": {"rho": 0.2, "small": "merge"}},
+    {"name": "fay_merge_odd_oversized", "design": "oversized_odd", "options": {"rho": 0.4, "large": "merge", "match": [5, 2, 1, 1, 3, 4, 2, 0]}},
+    {"name": "brr_drop_inherited_fpc", "design": "nested_numeric", "inherit_fpc": true},
+    {"name": "lonely_fail", "design": "singleton", "error": "Some strata have fewer than 2 PSUs", "python_error": "fewer than two PSUs"},
+    {"name": "lone_merge_fail", "design": "singleton", "options": {"small": "merge"}, "error": "Can't merge with a single small stratum", "python_error": "merge a single stratum"},
+    {"name": "large_fail", "design": "oversized_odd", "options": {"large": "fail"}, "error": "Some strata have more than 2 PSUs", "python_error": "more than two PSUs"},
+    {"name": "odd_split_fail", "design": "oversized_odd", "error": "Can't split with odd numbers of PSUs", "python_error": "odd number of PSUs"},
+    {"name": "bad_pattern_fail", "design": "unclustered", "options": {"matrix": "nonorthogonal"}, "error": "is not a Hadamard matrix", "python_error": "mutually orthogonal rows"},
+    {"name": "short_pattern_fail", "design": "unclustered", "options": {"matrix": "undersized"}, "error": "at least nstrata+1", "python_error": "more rows than effective strata"},
+    {"name": "explicit_fpc_fail", "design": "nested_numeric", "options": {"fpc": 0.4}, "error": "fpc information cannot be used", "python_error": "fpc cannot be used"}
+  ]
+}
