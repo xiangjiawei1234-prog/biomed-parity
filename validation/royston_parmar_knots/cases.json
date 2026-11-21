@@ -1,0 +1,6 @@
+[
+  {"id":"no-interior-late-entry", "k":0, "timescale":"log", "entry":true},
+  {"id":"weighted-grid", "k":2, "timescale":"log", "weighted":true},
+  {"id":"finite-and-left-censoring", "k":1, "timescale":"log", "interval":"mixed"},
+  {"id":"intervals-without-exact-times", "k":1, "timescale":"identity", "interval":"all"}
+]

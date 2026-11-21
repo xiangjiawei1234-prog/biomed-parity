@@ -88,7 +88,15 @@ class _ObservationIntervals(NamedTuple):
     keep: NDArray[np.bool_]
 
 
+def _normalize_left(left):
+    values = np.asarray(left)
+    if values.dtype.kind in "iuf":
+        return np.where(np.isneginf(values), 0, values)
+    return left
+
+
 def _survival_intervals(left, right, entry, weights):
+    left = _normalize_left(left)
     lower, upper, _, weights, keep = _observation_intervals(left, right, (False, True), weights)
     if entry is None:
         entry = np.zeros(lower.shape)
@@ -255,8 +263,90 @@ def _observed_information(loss, parameters, parameter_scale, total):
     return inverse / total / parameter_scale[:, None] / parameter_scale[None, :]
 
 
+def _weighted_knots(values, probabilities, weights):
+    order = np.argsort(values, kind="stable")
+    values, weights = values[order], weights[order]
+    with np.errstate(over="ignore"):
+        total = weights.sum()
+    if not np.isfinite(total) or total <= 0:
+        raise ValueError("automatic interior knots require positive finite weight on eligible times")
+    # flexsurv applies the ordinary type-7 quantile to rounded replication
+    # counts. Index the implied sample without allocating its repeated rows.
+    counts = np.rint(100 * len(values) * (weights / total)).astype(np.intp)
+    cumulative = np.cumsum(counts)
+    if cumulative[-1] == 0:
+        raise ValueError("the weighted knot sample contains no positions after rounding")
+    positions = (cumulative[-1] - 1) * probabilities
+    lower_index = np.searchsorted(cumulative, np.floor(positions), side="right")
+    upper_index = np.searchsorted(cumulative, np.ceil(positions), side="right")
+    fraction = positions - np.floor(positions)
+    return values[lower_index] + fraction * (values[upper_index] - values[lower_index])
+
+
+def royston_parmar_knots(
+    left: ArrayLike,
+    right: ArrayLike,
+    *,
+    n_internal_knots: int = 0,
+    boundary_knots: ArrayLike | None = None,
+    timescale: TimeScale = "log",
+    weights: ArrayLike | None = None,
+) -> NDArray[np.float64]:
+    """Select flexsurv-style boundary and equally spaced quantile knots.
+
+    Finite intervals contribute their arithmetic midpoints. Use -inf in
+    left to encode left censoring without including it in the interior-knot
+    sample. A zero left endpoint remains a finite interval endpoint.
+    """
+    if (not isinstance(n_internal_knots, Integral) or isinstance(n_internal_knots, (bool, np.bool_))
+            or n_internal_knots < 0):
+        raise ValueError("n_internal_knots must be a nonnegative integer")
+    if timescale not in ("log", "identity"):
+        raise ValueError("timescale must be 'log' or 'identity'")
+    normalized = _normalize_left(left)
+    lower, upper, _, _, _ = _observation_intervals(normalized, right, (False, True), None)
+    if weights is not None:
+        _observation_intervals(normalized, right, (False, True), weights)
+        weights = np.asarray(weights, dtype=float)
+    exact = lower == upper
+    eligible = np.isfinite(upper) & ~np.isneginf(np.asarray(left))
+
+    def transform(times):
+        if timescale == "log":
+            with np.errstate(divide="ignore"):
+                return np.log(times)
+        return times
+
+    if boundary_knots is None:
+        boundary_times = upper[exact] if np.any(exact) else np.r_[lower, upper[np.isfinite(upper)]]
+        boundaries = transform(np.array([boundary_times.min(), boundary_times.max()]))
+        if not np.isfinite(boundaries).all() or boundaries[0] >= boundaries[1]:
+            raise ValueError("supply two finite boundary_knots when default boundary times are invalid")
+    else:
+        boundaries = _real_array(boundary_knots, "boundary_knots")
+        if boundaries.shape != (2,) or not np.isfinite(boundaries).all() or boundaries[0] >= boundaries[1]:
+            raise ValueError("boundary_knots must contain two increasing finite values")
+
+    interior = np.empty(0)
+    if n_internal_knots:
+        if not np.any(eligible):
+            raise ValueError("automatic interior knots require exact events or finite intervals")
+        values = transform(lower[eligible] / 2 + upper[eligible] / 2)
+        if not np.isfinite(values).all():
+            raise ValueError("interior-knot times must be finite in the requested timescale")
+        probabilities = np.linspace(0, 1, n_internal_knots + 2)[1:-1]
+        interior = np.quantile(values, probabilities) if weights is None else _weighted_knots(
+            values, probabilities, weights[eligible],
+        )
+    result = np.r_[boundaries[0], interior, boundaries[1]]
+    if np.any(np.diff(result) <= 0):
+        raise ValueError("selected knots must strictly increase inside the supplied or default boundaries")
+    return result
+
+
 def fit_royston_parmar(
-    left: ArrayLike, right: ArrayLike, design: ArrayLike | None = None, *, knots: ArrayLike = _DEFAULT_KNOTS,
+    left: ArrayLike, right: ArrayLike, design: ArrayLike | None = None, *, knots: ArrayLike | None = None,
+    n_internal_knots: int | None = None, boundary_knots: ArrayLike | None = None,
     scale: RoystonParmarScale = "hazard", timescale: TimeScale = "log", entry: ArrayLike | None = None,
     weights: ArrayLike | None = None, ancillary: Mapping[int, ArrayLike] | None = None,
     initial: ArrayLike | None = None,
@@ -266,12 +356,21 @@ def fit_royston_parmar(
     The columns of design act on gamma0. Ancillary designs are keyed by
     gamma index, starting at 1, and can model time-varying covariate effects.
     The initial vector follows baseline, location, then ascending ancillary
-    index order. Design matrices exclude the intercept.
+    index order. Design matrices exclude the intercept. Set
+    n_internal_knots to request automatic knot selection. With no knot
+    arguments the default no-interior-knot design retains (-10, 10).
     """
     intervals = _survival_intervals(left, right, entry, weights)
     if not np.isfinite(intervals.right).any():
         raise ValueError("fitting requires at least one observed event or finite censoring interval")
-    knots = _real_array(knots, "knots")
+    if n_internal_knots is not None or boundary_knots is not None:
+        if knots is not None:
+            raise ValueError("provide complete knots or automatic knot options")
+        knots = royston_parmar_knots(
+            left, right, n_internal_knots=0 if n_internal_knots is None else n_internal_knots,
+            boundary_knots=boundary_knots, timescale=timescale, weights=weights,
+        )
+    knots = _real_array(_DEFAULT_KNOTS if knots is None else knots, "knots")
     if knots.ndim != 1:
         raise ValueError("fitting requires one vector of common knots")
     _broadcast_inputs(np.array(0.0), np.zeros_like(knots), knots, scale, timescale)

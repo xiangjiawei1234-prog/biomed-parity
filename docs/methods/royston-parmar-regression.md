@@ -40,6 +40,14 @@ print(regression.coefficients, regression.predict([1.0, 3.0], design=[[0.5]]).ha
 
 `predict` 的 `time` 与设计、ancillary 的末维遵循 NumPy 广播规则：`design` 的每行给出一个预测剖面，与 `time` 的前导维逐行对应；若要对同一组时间输出多条剖面，逐条调用 `predict`。`predict` 只接受拟合过的 ancillary 下标。
 
+## 自动选结点
+
+`royston_parmar_knots(left, right, n_internal_knots=2)` 返回含边界的完整结点向量。也可以直接在拟合中传入 `n_internal_knots=2`，此时拟合对象保存所选结点。仍可传入完整的 `knots` 直接指定结点。
+
+默认取最小和最大的准确事件时间作边界。没有准确事件时，取有限端点的范围。按 `timescale` 变换后，如果边界相同或含无穷，可用所选尺度上的 `boundary_knots` 指定两个边界。
+
+内部结点取准确事件时间和有限区间中点在所选时间尺度上的等距分位数。以 `left=-np.inf` 编码的左删失行参与似然，选内部结点时从中点样本中排除。以零为有限下界的区间按中点处理。这两种编码分别对应 R `Surv(type="interval2")` 的左删失与有限区间。给定权重时按 flexsurv 的归一化和整数舍入规则确定频数，再计算 type-7 分位数。实现直接从累计频数定位分位数。选出的结点须严格递增。 [R 结点规则](https://chjackson.github.io/flexsurv/reference/flexsurvspline.html)
+
 ## 数值对照
 
 R 4.5.3 和 flexsurv 2.3.2 的 17 个合成用例与入库快照/实时 R 对照，其中 10 个拟合用例、7 个给定系数下的似然用例。拟合覆盖：无内部结点的 Weibull 特例（同时对照 `flexsurvreg(Surv(time, event) ~ 1, dist = "weibull")` 的形状/尺度到 gamma 的映射及 delta 方法协方差）、一至两个内部结点、`hazard`/`odds`/`normal` 三种尺度、对数与恒等时间尺度、右删失、精确事件、区间删失、左截断（counting 响应）、频数权重、单列主协变量，以及作用在 `gamma1` 上的单列 ancillary 回归。似然用例覆盖精确/右删失、区间删失、左截断、权重、三种尺度和逐观测系数。预测对照核对 12 个预测块（19 条剖面曲线）上的生存率、累积风险、瞬时风险、密度和累积分布；不含 `entry` 的生存率/累积风险/风险由 `summary(fit, type = ...)` 给出，密度和累积分布由 `dsurvspline`/`psurvspline` 给出，带 `entry` 的条件预测按同一条件公式计算。
@@ -56,6 +64,8 @@ R 4.5.3 和 flexsurv 2.3.2 的 17 个合成用例与入库快照/实时 R 对照
 
 [合成用例](../../validation/royston_parmar_regression/cases.json) · [R 对照脚本](../../validation/royston_parmar_regression/oracle.R) · [版本化快照](../../validation/royston_parmar_regression/expected.json)
 
+另有四组自动结点对照，覆盖左截断、精确与区间混合、显式左删失、无精确事件、分数权重及两种时间尺度。逐项核对结点、系数和拟合似然。 [自动结点参考](../../validation/royston_parmar_knots/expected.json)
+
 ```sh
 .venv/bin/python -m pytest -q tests/test_royston_parmar_regression.py
 R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 .venv/bin/python -m pytest -q -W error tests/test_royston_parmar_regression.py
@@ -67,5 +77,5 @@ R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 .venv/bin/python -m pytest -q -W err
 - 协方差的最大差异出现在区间删失拟合（相对 `3.6e-3`）和 `normal` 尺度拟合（相对 `4.3e-4`）：flexsurv 在这两种情形用数值 Hessian 计算协方差，Python 用解析梯度的差分构造观测信息。右删失的 `hazard`/`odds` 尺度、权重、协变量、ancillary 与 Weibull 特例的协方差相对差异在 `1e-7` 量级或更小。Weibull 对照中 `flexsurvreg` 的协方差在对数形状/对数尺度上估计，oracle 用 delta 方法映射到 gamma 参数化后再比较。
 - 无内部结点的 Weibull 特例中，Python 的 `knots=(-10, 10)` 只影响边界而不进入预测量；flexsurv 侧用显式边界结点拟合零内部结点样条，结果与 `flexsurvreg(dist = "weibull")` 的映射一致。
 - 带 `entry` 的条件预测无法由 `summary.flexsurvreg` 直接给出，oracle 用 `psurvspline`/`hsurvspline`/`dsurvspline` 按条件公式构造；非条件预测已与 `summary()` 逐值核对（本脚本生成的快照中两条路径完全一致）。
-- 未覆盖：超过两个内部结点；多列主设计矩阵；除 `gamma1` 以外的 ancillary 下标、多个 ancillary 设计或多个 ancillary 协变量；结点自动选择（`flexsurvspline` 的 `k=` 分位数结点）；`splines2ns` 基底与 `spline="ns"`；`initial` 只做了“到达同一最优点”的自洽检查，没有单独的 R 对照；左截断与区间删失同时出现的组合；删失/截断端点与 flexsurv 差异的边界情形；真实数据；优化失败、分离和近奇异设计；`bhazard` 相对生存模型。
+- 未覆盖：超过两个内部结点；更多主设计和辅助设计组合；除 `gamma1` 以外的 ancillary 下标、多个 ancillary 设计或多个 ancillary 协变量；`splines2ns` 基底与 `spline="ns"`；`initial` 只做了“到达同一最优点”的自洽检查，没有单独的 R 对照；左截断与区间删失同时出现的组合；删失/截断端点与 flexsurv 差异的边界情形；真实数据；优化失败、分离和近奇异设计；`bhazard` 相对生存模型。
 - 当前只验收点估计、协方差与分布预测，不包含 `summary()` 的置信区间、均值、中位数、RMST 或分位数；这些入口不在本模块范围内。
