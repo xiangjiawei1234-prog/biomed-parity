@@ -49,12 +49,12 @@
 | 竞争风险 | `risk_scores.score_competing_risks` | riskRegression 2026.03.11 | 4 组边际 KM + 5 组反向 Cox；AUC、Brier、影响函数、积分 Brier 与配对比较 |
 | 竞争风险 | `risk_cross_validation.cross_validate_competing_risks` | riskRegression 2026.03.11 | 3 折与 4 折校验，核对折外风险及汇总评分 |
 | 竞争风险 | `risk_bootstrap.bootstrap_validate_competing_risks` | riskRegression 2026.03.11 | 3 组、21 次袋外验证，含子抽样、评分和模型差 |
-| 竞争风险 | `risk_resampled.score_resampled_competing_risks` | riskRegression、prodlim 2026.03.11 | 15 次留一与 3 组重复四折，核对留一 Brier、留对 AUC 与积分 Brier |
+| 竞争风险 | `risk_resampled.score_resampled_competing_risks` | riskRegression、prodlim 2026.03.11 | 15 次袋外重抽样与 7 组折分，核对留一 Brier、留对 AUC、区间与模型差值 |
 | 竞争风险 | `competing_calibration.calibrate_competing_risks`、`jackknife_cumulative_incidence` | riskRegression、prodlim 2026.03.11 | 7 组；分位数、近邻、局部风险与 Jackknife 伪值 |
 | 竞争风险 | `competing_risks.cmprsk_timepoints`、`cmprsk_residuals_by_time` | cmprsk、pycmprsk | 82/82 项字段适配对照 |
 | 多状态 | `mstate_prep.msprep` | mstate 0.3.3 | 6 组宽表转换；左进入、并列、协变量复写 |
 | 多状态 | `mstate_covariates.expand_covariates` | mstate 0.3.3 | 5 组转移特异数值列与因子对比 |
-| 多状态 | `mstate_markov.markov_test`、`optimal_weights_matrix`、`optimal_weights_multiple` | mstate 0.3.3 | 3 组 log-rank 轨迹、状态特异和联合权重，以及固定野生 Bootstrap 乘子 |
+| 多状态 | `mstate_markov.markov_test`、`optimal_weights_matrix`、`optimal_weights_multiple` | mstate 0.3.3 | 3 组轨迹、5 个 Cox 调整配置、状态特异和联合权重，以及固定野生 Bootstrap 乘子 |
 | 多状态 | `mstate_fit.msfit` | mstate 0.3.3 | 7 组风险拟合；Aalen/Greenwood 协方差，3 组串联到状态概率 |
 | 多状态 | `multistate.probtrans` | mstate 0.3.3 | 6 组占用概率；固定起点、固定终点、方差与协方差 |
 | 多重插补 | `chained_imputation.mice_impute` | mice 3.19.0 | 连续、二元、多分类、两层高斯与被动插补；按逐值对照、条件概率和分布矩验证 |

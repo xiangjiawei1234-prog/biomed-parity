@@ -166,11 +166,12 @@ def _riskregression_auc_influence(
     return influence
 
 
-def _summary(estimate, influence, critical, *, clipped):
+def _summary(estimate, influence, critical, *, clipped, evaluated=None):
     sample_size = influence.shape[-1]
-    centered = influence - influence.mean(axis=-1, keepdims=True)
+    values = influence if evaluated is None else influence[..., evaluated]
+    centered = values - values.mean(axis=-1, keepdims=True)
     with np.errstate(invalid="ignore", divide="ignore"):
-        se = np.linalg.norm(centered, axis=-1) / np.sqrt(sample_size * (sample_size - 1))
+        se = np.linalg.norm(centered, axis=-1) / np.sqrt(sample_size * (values.shape[-1] - 1))
     lower, upper = estimate - critical * se, estimate + critical * se
     if clipped:
         lower, upper = np.clip(lower, 0, 1), np.clip(upper, 0, 1)

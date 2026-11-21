@@ -11,9 +11,9 @@ bag = bootstrap_validate_competing_risks(
     n_resamples=50, seed=109, keep_predictions=True,
 )
 scores = score_resampled_competing_risks(
-    time, status, [30, 90, 180], bag.predictions, cause=1,
+    time, status, [30, 90, 180], bag.predictions, cause=1, confidence_level=0.95,
 )
-print(scores.auc, scores.brier, scores.integrated_brier)
+print(scores.auc, scores.inference.auc.lower, scores.inference.auc.upper)
 ```
 
 ## 输入
@@ -29,23 +29,20 @@ print(scores.auc, scores.brier, scores.integrated_brier)
 - **积分 Brier**：按 riskRegression 左阶梯约定，从 0 开始在每个时点积分再除以时点。
 - `auc_method="riskregression"` 复现 riskRegression 2026.03.11 的旧版汇总行为：竞争对照按事件编码顺序取第一/第二类，时点后受试者的权重取首个评估时点的参考权重。默认 `"cause"` 按请求的目标原因组成病例与对照。
 
-结果 `auc`、`brier`、`integrated_brier` 形状为「模型 × 时点」，`subject_validation_counts` 长度为受试者数，`unobserved_pairs` 长度为时点数。
+结果 `auc`、`brier`、`integrated_brier` 形状为「模型 × 时点」，`subject_validation_counts` 长度为受试者数，`unobserved_pairs` 长度为时点数。Brier 分数按原始样本人数归一化，AUC 分母使用至少参加过一次验证的病例和对照权重。
+
+## 区间与模型比较
+
+`confidence_level` 触发 `inference`。AUC 由每位受试者参与配对的加权一致性贡献计算影响函数。Brier 以逐受试者的平均加权平方误差计算影响函数。区间使用正态近似并限制到概率范围。比较模型时先作逐受试者影响函数差，再计算差值的标准误、区间及双侧 p 值。影响函数保持输入行顺序，未获验证的受试者标记为缺失。
+
+`conservative=True` 将估得的删失权重视为固定。全部受试者都获得验证时，默认计入估计删失模型的误差。兼容模式沿用 R 的两项约定。AUC 删失影响仍在各评估时点计算。若某时点存在未共同验证的病例–对照对，从该时点起用固定删失权重计算 AUC 区间。 [R 留对 AUC](https://github.com/tagteam/riskRegression/blob/master/R/crossvalPerf.loob.AUC.R) · [R 留一 Brier](https://github.com/tagteam/riskRegression/blob/master/R/crossvalPerf.loob.Brier.R)
 
 ## 本地验证
 
-R 4.5.3、riskRegression 2026.03.11 和 prodlim 2026.03.11 的两个场景使用 42 名受试者与两个分层 Aalen–Johansen 预测模型：
-
-- `loob`：15 次留一重抽样（种子 472，目标原因 1，边际删失），核对留一 Brier 与留对 AUC 的平均，并确认存在从未共同留出的配对；
-- 重复四折：3 组固定折编号（种子 681，目标原因 2，反向 Cox 删失），核对重复折外汇总，并确认所有病例-对照对均被共同留出。
-
-R 脚本先由 `Score` 导出实际重抽样/折编号，再逐次重拟合 `prodlim` 并按受试者或受试者对独立计算估计量。Python 重拟合的折外预测与 R 的最大绝对差为 `2e-15`；AUC、Brier 和积分 Brier 采用相对容差 `2e-7`、绝对容差 `2e-8`。另有用例检查缺失配对的计数、AUC 分母与部分验证行的拒绝。[R 脚本](../../validation/risk_resampled/oracle.R) · [参考值](../../validation/risk_resampled/expected.json)
+R 4.5.3、riskRegression 2026.03.11 和 prodlim 2026.03.11 的四个场景使用 42 名受试者与两个分层 Aalen–Johansen 模型，涵盖 15 次袋外重抽样、7 组重复折分、边际和 Cox 删失、两个目标原因以及固定权重推断。R 脚本先由 `Score` 导出实际分割，再逐次重拟合 `prodlim` 获取原始概率。Python 重拟合的概率误差低于 `2e-15`。评分使用保留 17 位有效数字的 R 概率核对精确并列及相邻浮点数，检验点估计、标准误、区间、模型差值和双侧 p 值。容差为相对 `2e-7`、绝对 `2e-8`。另有用例检查缺失配对及未验证受试者的影响函数。 [R 脚本](../../validation/risk_resampled/oracle.R) · [参考值](../../validation/risk_resampled/expected.json)
 
 ```sh
 R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 .venv/bin/python -m pytest -q -W error tests/test_risk_resampled.py
 ```
 
-## 已知差异与范围
-
-- riskRegression 的 `Score` 以单张响应表汇总重抽样结果；本入口接收显式的重抽样预测张量，便于核对每次留出。旧版兼容路径通过 `auc_method="riskregression"` 显式选择。
-- 缺失配对只计入 `unobserved_pairs`，不提高 AUC 的权重；这与从权重分母中删除缺失配对的做法不同。需要该口径时应检查该计数是否为零。
-- 本入口只负责重抽样后的汇总，不生成折分、不重拟合模型，也不计算区间、校准或 ROC 坐标；这些分别由交叉验证、袋外 Bootstrap、竞争风险校准与评分入口提供。
+模型重拟合由交叉验证和袋外验证入口提供。当前区间以验证预测为条件。重新重抽样以纳入模型训练方差、校准曲线和 ROC 坐标的汇总仍待扩展。

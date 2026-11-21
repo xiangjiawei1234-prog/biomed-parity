@@ -1,6 +1,6 @@
 # 本地验证记录
 
-2026-11-21 在 macOS arm64 本机运行。主要环境为 Python 3.12.7、NumPy 2.1.3、SciPy 1.14.1、pytest 9.2.0 和 R 4.5.3。在 0.3.0 发布提交上开启实时 R 对照并将 Python 警告视为错误，**1,408 项测试全部通过**。默认套件有 1,339 项通过，69 个实时 R 测试按配置跳过。该版本的 wheel 和源码包构建成功。下面列有后续方法的专项验证，参考输入使用人工构造数据。
+2026-11-21 在 macOS arm64 本机运行。主要环境为 Python 3.12.7、NumPy 2.1.3、SciPy 1.14.1、pytest 9.2.0 和 R 4.5.3。在 0.3.1 发布提交 `18c1b3a` 上开启实时 R 对照并将 Python 警告视为错误，**1,408 项测试全部通过**。主要环境和最低依赖环境的默认套件均有 1,339 项通过，69 个实时 R 测试按配置跳过。该版本的 wheel 和源码包均构建成功，产物含预期的运行模块及源码对照资料。下面列有后续方法的专项验证，参考输入使用人工构造数据。
 
 | 统计入口 | R 参考 | 覆盖 |
 | --- | --- | --- |
@@ -54,11 +54,11 @@
 | [竞争风险评分](methods/competing-risk-scores.md) | riskRegression 2026.03.11 | 4 个边际 KM 和 5 个反向 Cox 方案。九组对照兼容模式的 AUC 区间与影响函数，包括两个非默认目标原因案例 |
 | [竞争风险交叉验证](methods/risk-cross-validation.md) | riskRegression 2026.03.11 | 3 折与 4 折真实重拟合，核对折外预测、评分和区间 |
 | [竞争风险袋外验证](methods/risk-bootstrap.md) | riskRegression 2026.03.11 | 3 组、21 次重拟合，核对袋外预测、评分、差值和 Bootstrap 区间 |
-| [竞争风险重抽样平均评分](methods/risk-resampled.md) | riskRegression 和 prodlim 2026.03.11 | 15 次留一与 3 组重复四折，核对留一 Brier、留对 AUC 与积分 Brier |
+| [竞争风险重抽样平均评分](methods/risk-resampled.md) | riskRegression 和 prodlim 2026.03.11 | 15 次袋外重抽样、7 组折分，核对留一 Brier、留对 AUC、区间和模型差 |
 | [竞争风险校准](methods/competing-risk-calibration.md) | riskRegression 和 prodlim 2026.03.11 | 7 组分位数、近邻、局部风险和逐行伪值对照 |
 | [多状态准备](methods/mstate-prep.md) 与 [转移风险](methods/mstate-fit.md) | mstate 0.3.3 | 6 组常规宽表转换和 7 组风险拟合，其中 3 组串联验证最终状态概率与标准误 |
 | [转移特异协变量](methods/mstate-covariates.md) | mstate 0.3.3 | 5 组数值、分类或逻辑变量展开，含缺失值与短名 |
-| [多状态 Markov 检验](methods/mstate-markov.md) | mstate 0.3.3 | 3 组轨迹、协方差、统计量、野生 Bootstrap 和最优权重 |
+| [多状态 Markov 检验](methods/mstate-markov.md) | mstate 0.3.3、survival 3.8-6 | 3 组轨迹及最优权重，5 个 Cox 协变量、偏移量和协方差设置 |
 | [多状态占用概率](methods/multistate.md) | mstate 0.3.3 | 6 个前向和固定终点场景，含方差及对齐的协方差 |
 | [零膨胀随机截距](methods/zip-random-intercept.md) | glmmTMB 1.1.14 | 3 组拟合与给定参数的 Laplace 似然对照。记录本机 TMB 构建版本警告 |
 | [零膨胀 NB2 随机截距](methods/zinb2-random-intercept.md) | glmmTMB 1.1.14 | 2 组拟合、离散度回归、给定参数似然与独立混合特例 |

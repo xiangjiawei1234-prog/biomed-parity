@@ -80,7 +80,7 @@
         "固定时点分组与近邻校准，局部累积发生率和 Jackknife 伪值",
         "一次 K 折重拟合及折外风险汇总，边际 KM 与反向 Cox",
         "bootcv 有放回和子抽样、逐次袋外分数、平均和分位数区间及配对差",
-        "重复 K 折与按受试者/受试者对的留一、留对平均评分"
+        "重复 K 折与留一、留对平均评分，含影响函数、区间及模型比较"
       ],
       "evidence": [
         "docs/methods/competing-risk-scores.md",
@@ -90,7 +90,7 @@
         "docs/methods/risk-resampled.md"
       ],
       "remaining": [
-        "自动带宽、校准信赖带和成组重抽样推断"
+        "自动带宽、校准信赖带、ROC 坐标汇总和包含训练方差的成组重抽样推断"
       ]
     },
     "gsdesign-group-sequential": {
@@ -213,7 +213,8 @@
         "msprep 宽表转长表前向流程、左进入、并列及协变量复写",
         "expand.covs 对转移特异的数值和因子对比展开",
         "msfit 转移分层 Cox、Aalen/Greenwood 协方差与最终状态概率串联",
-        "MarkovTest 未调整 log-rank 轨迹、协方差、野生 Bootstrap、状态特异及联合最优权重"
+        "MarkovTest log-rank 轨迹、协方差、野生 Bootstrap、状态特异及联合最优权重",
+        "MarkovTest Efron Cox 协变量与偏移量调整，含复现模式与完整偏移量及协方差计算"
       ],
       "evidence": [
         "docs/methods/multistate.md",
@@ -223,7 +224,7 @@
         "docs/methods/mstate-markov.md"
       ],
       "remaining": [
-        "MarkovTest 的协变量和 offset 调整、其他并列模型与复杂风险项"
+        "MarkovTest 的 R 公式、时变协变量、其他并列模型与复杂风险项"
       ]
     },
     "glmmtmb-zero-inflated-mixed": {

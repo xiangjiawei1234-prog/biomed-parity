@@ -1,4 +1,7 @@
 [
   {"id":"loob-weighted-pair-coverage", "split":"loob", "n":15, "seed":472, "cause":1, "horizons":[12,21,29]},
-  {"id":"repeated-folds-cox", "split":"cv4", "n":3, "seed":681, "cause":2, "horizons":[14,23,31], "cox":true}
+  {"id":"repeated-folds-cox", "split":"cv4", "n":3, "seed":681, "cause":2, "horizons":[14,23,31], "cox":true},
+  {"id":"repeated-folds-km", "split":"cv3", "n":2, "seed":988, "cause":1, "horizons":[12,20,28]},
+  {"id":"repeated-folds-conditional", "split":"cv4", "n":2, "seed":714, "cause":1,
+   "horizons":[14,23,31], "cox":true, "conservative":true}
 ]

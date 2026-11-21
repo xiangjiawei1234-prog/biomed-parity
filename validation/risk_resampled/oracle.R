@@ -15,7 +15,8 @@ evaluate <- function(case) {
     fit_formula <- if (isTRUE(case$cox)) Hist(time, status) ~ z else Hist(time, status) ~ 1
     fit <- suppressMessages(riskRegression::Score(
         models, formula = fit_formula, data = data, times = times, cause = case$cause,
-        split.method = case$split, B = case$n, seed = case$seed, conf.int = FALSE,
+        split.method = case$split, B = case$n, seed = case$seed, conf.int = TRUE,
+        conservative = isTRUE(case$conservative),
         null.model = FALSE, cens.model = if (isTRUE(case$cox)) "cox" else "km",
         summary = "ibs", keep = "splitindex", progress.bar = NULL, verbose = 0
     ))
@@ -42,9 +43,18 @@ evaluate <- function(case) {
     score <- function(metric, field) do.call(rbind, lapply(names(models), function(model) {
         metric$score[[field]][metric$score$model == model]
     }))
+    summary <- function(metric) list(standard_error = score(metric, "se"),
+                                     lower = score(metric, "lower"), upper = score(metric, "upper"))
+    contrast <- function(metric, name) {
+        fields <- c(paste0("delta.", name), "se", "lower", "upper", "p")
+        setNames(lapply(fields, function(field) I(metric$contrasts[[field]])),
+                 c("estimate", "standard_error", "lower", "upper", "p"))
+    }
     list(index = lapply(indices, function(x) I(x - 1L)), predictions = predictions,
          auc = score(fit$AUC, "AUC"), brier = score(fit$Brier, "Brier"),
-         integrated_brier = score(fit$Brier, "IBS"))
+         integrated_brier = score(fit$Brier, "IBS"),
+         auc_inference = summary(fit$AUC), brier_inference = summary(fit$Brier),
+         auc_contrast = contrast(fit$AUC, "AUC"), brier_contrast = contrast(fit$Brier, "Brier"))
 }
 results <- lapply(cases, evaluate)
 names(results) <- vapply(cases, function(case) case$id, character(1))
