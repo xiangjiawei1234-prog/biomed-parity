@@ -235,6 +235,33 @@ def _open_probability(value, name):
     return float(value)
 
 
+def _increment_masses(sizes, probability, *, reflect=False):
+    masses = []
+    for increment in np.diff(sizes, prepend=0):
+        counts = np.arange(increment + 1)
+        masses.append(binom.pmf(counts[::-1] if reflect else counts, increment, probability))
+    return masses
+
+
+def _integer_efficacy_thresholds(masses, spend_limit):
+    boundaries = np.empty(len(masses), dtype=np.intp)
+    achieved = np.empty(len(masses))
+    remaining, offset, spent = np.ones(1), 0, 0.0
+    for i, increment_mass in enumerate(masses):
+        mass = np.convolve(remaining, increment_mass)
+        cumulative = np.cumsum(mass)
+        available = max(0, spend_limit[i] - spent)
+        # Keep the highest possible count outside the rejection region.
+        count = min(int(np.searchsorted(cumulative, available, side="right")), mass.size - 1)
+        boundaries[i] = offset + count - 1
+        if count:
+            spent += cumulative[count - 1]
+        achieved[i] = spent
+        remaining = mass[count:]
+        offset += count
+    return boundaries, achieved
+
+
 def binomial_efficacy_boundaries(
     sample_sizes: ArrayLike,
     null_probability: float,
@@ -275,23 +302,8 @@ def binomial_efficacy_boundaries(
     # Allow for floating-point error when a discrete tail equals the spending target.
     spend_limit = target * (1 + 64 * np.finfo(float).eps)
 
-    boundaries = np.empty(len(sizes), dtype=np.intp)
-    achieved = np.empty(len(sizes))
-    remaining, offset, spent = np.ones(1), 0, 0.0
-    for i, n in enumerate(np.diff(sizes, prepend=0)):
-        counts = np.arange(n + 1)
-        increment_mass = binom.pmf(counts[::-1] if reflect else counts, n, p)
-        mass = np.convolve(remaining, increment_mass)
-        cumulative = np.cumsum(mass)
-        available = max(0, spend_limit[i] - spent)
-        # With a budget below one, the extreme count must remain eligible to continue.
-        count = min(int(np.searchsorted(cumulative, available, side="right")), mass.size - 1)
-        boundaries[i] = offset + count - 1
-        if count:
-            spent += cumulative[count - 1]
-        achieved[i] = spent
-        remaining = mass[count:]
-        offset += count
+    masses = _increment_masses(sizes, p, reflect=reflect)
+    boundaries, achieved = _integer_efficacy_thresholds(masses, spend_limit)
     if reflect:
         lower, upper = np.full_like(sizes, -1), sizes - boundaries
     else:

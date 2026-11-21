@@ -1,0 +1,79 @@
+{
+  "sequential": [
+    {
+      "id": "hsd-completed",
+      "test_type": 4,
+      "sizes": [18, 34, 61],
+      "events": [4, 17, 39],
+      "planned_final_events": 61,
+      "allocation_ratio": 2,
+      "null_hazard_ratio": 0.8,
+      "spending": "hsd",
+      "parameter": -4
+    },
+    {
+      "id": "ldof-interim",
+      "test_type": 6,
+      "sizes": [12, 30],
+      "events": [1, 12],
+      "planned_final_events": 65.4,
+      "allocation_ratio": 1.4,
+      "null_hazard_ratio": 0.7,
+      "spending": "ldof",
+      "parameter": 1.2,
+      "confidence_level": 0.9
+    },
+    {
+      "id": "hsd-final-overshoot",
+      "test_type": 8,
+      "sizes": [11, 25, 55],
+      "events": [3, 9, 27],
+      "planned_final_events": 48,
+      "allocation_ratio": 1,
+      "null_hazard_ratio": 0.9,
+      "spending": "hsd",
+      "parameter": 0
+    },
+    {
+      "id": "custom-power-spending",
+      "test_type": 1,
+      "sizes": [12, 25, 43],
+      "events": [4, 14, 19],
+      "planned_final_events": 43,
+      "allocation_ratio": 1.5,
+      "null_hazard_ratio": 0.9,
+      "spending": "power",
+      "parameter": 1.7,
+      "search_interval": [0.001, 0.7]
+    },
+    {
+      "id": "rare-tail-clipping",
+      "test_type": 1,
+      "sizes": [75],
+      "events": [0],
+      "planned_final_events": 75,
+      "allocation_ratio": 3,
+      "null_hazard_ratio": 1,
+      "spending": "hsd",
+      "parameter": -4
+    },
+    {
+      "id": "all-events-experimental",
+      "test_type": 4,
+      "sizes": [8, 13],
+      "events": [8, 13],
+      "planned_final_events": 22,
+      "allocation_ratio": 0.8,
+      "null_hazard_ratio": 0.9,
+      "spending": "hsd",
+      "parameter": -4
+    }
+  ],
+  "fixed": [
+    {"id": "two-sided", "events": 16, "total_events": 78, "allocation_ratio": 3},
+    {"id": "lower-bound", "events": 8, "total_events": 26, "confidence_level": 0.9, "alternative": "lower"},
+    {"id": "upper-bound", "events": 8, "total_events": 26, "allocation_ratio": 0.5, "alternative": "upper"},
+    {"id": "no-experimental-events", "events": 0, "total_events": 17, "allocation_ratio": 3},
+    {"id": "no-control-events", "events": 12, "total_events": 12, "allocation_ratio": 0.7}
+  ]
+}
