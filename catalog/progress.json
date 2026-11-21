@@ -100,16 +100,18 @@
         "对称双侧、约束性与非约束性无效边界、越界概率和条件把握度",
         "nSurv 四种固定样本量方法、gsSurv 的分层分段入组、事件目标和分析日历",
         "正态序贯及重复 p 值、单侧或对称重复 Wald 区间",
-        "单样本精确二项越界及条件推断、整数疗效花费、无效与伤害界、截断 SPRT"
+        "单样本精确二项越界及条件推断、整数疗效花费、无效与伤害界、截断 SPRT",
+        "精确二项重复与序贯 p 值、固定期次及反演疗效区间"
       ],
       "evidence": [
         "docs/methods/group-sequential.md",
         "docs/methods/group-sequential-survival.md",
         "docs/methods/group-sequential-inference.md",
-        "docs/methods/group-sequential-binomial.md"
+        "docs/methods/group-sequential-binomial.md",
+        "docs/methods/group-sequential-binomial-inference.md"
       ],
       "remaining": [
-        "正态伤害界和二项无效/伤害界校准、非恒定疗效、预测把握度、阶段排序及精确二项区间"
+        "正态伤害界和二项无效/伤害界校准、非恒定疗效、预测把握度及其他阶段排序规则"
       ]
     },
     "rms-clinical-modeling": {
@@ -169,7 +171,8 @@
         "svrepdesign 九种已有重复权重设计的均值、总量、协方差及调查域",
         "线性、raking、logit 有界校准、重复权重再校准和一阶段 Taylor 总量",
         "as.svrepdesign 一阶段 JK1/JKn 重复权重、FPC 和孤立 PSU 策略",
-        "已给重复权重的 Gaussian 与二元 quasibinomial 回归、设计自由度与协方差"
+        "已给重复权重的 Gaussian 与二元 quasibinomial 回归、设计自由度与协方差",
+        "一阶段 BRR/Fay、自动或自定义 Hadamard 模式及 PSU 配对和拆并"
       ],
       "evidence": [
         "docs/methods/survey-cox.md",
@@ -177,10 +180,11 @@
         "docs/methods/survey-replicates.md",
         "docs/methods/survey-calibration.md",
         "docs/methods/survey-jackknife.md",
-        "docs/methods/survey-glm.md"
+        "docs/methods/survey-glm.md",
+        "docs/methods/survey-brr.md"
       ],
       "remaining": [
-        "生成 BRR/Bootstrap 权重、绝对权重界及多阶段校准、其他 GLM 分布与线性化推断、复杂抽样预测曲线"
+        "生成 Bootstrap 权重、绝对权重界及多阶段校准、其他 GLM 分布与线性化推断、复杂抽样预测曲线"
       ]
     },
     "mice-multiple-imputation": {
