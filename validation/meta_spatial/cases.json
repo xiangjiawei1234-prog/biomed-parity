@@ -1,0 +1,11 @@
+[
+  {"id": "exponential-reml", "structure": "SPEXP", "dimensions": 2, "method": "REML", "seed": 701},
+  {"id": "gaussian-ml", "structure": "SPGAU", "dimensions": 2, "method": "ML", "seed": 711},
+  {"id": "linear-reml", "structure": "SPLIN", "dimensions": 1, "method": "REML", "seed": 719},
+  {"id": "rational-quadratic-reml", "structure": "SPRAT", "dimensions": 2, "method": "REML", "seed": 727},
+  {"id": "spherical-ml", "structure": "SPSPH", "dimensions": 2, "method": "ML", "seed": 733},
+  {"id": "fixed-range-with-colocation", "structure": "SPGAU", "dimensions": 2, "method": "REML", "seed": 743, "rho": 1.25, "colocation": true},
+  {"id": "fixed-variance-with-random-intercept", "structure": "SPEXP", "dimensions": 1, "method": "REML", "seed": 751, "tau2": 0.8, "extra": true},
+  {"id": "joint-estimates-with-random-intercept", "structure": "SPEXP", "dimensions": 2, "method": "REML", "seed": 759, "extra": true, "dfs": "contain"},
+  {"id": "both-fixed-linear-2d", "structure": "SPLIN", "dimensions": 2, "method": "ML", "seed": 761, "tau2": 0.8, "rho": 1.25}
+]

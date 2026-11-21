@@ -1,7 +1,7 @@
 """Multilevel Gaussian meta-regression with known sampling covariance."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from numbers import Real
 from typing import Literal
 
@@ -309,7 +309,7 @@ def _wald(beta, covariance, tested, denominator_df=None, *, htz_scale=None):
     return MetaWaldTest(statistic, count, denominator_df, float(f.sf(statistic, count, denominator_df)))
 
 
-def _variance_objective(y, sampling, components, x_scaled, method):
+def _variance_objective_base(y, sampling, x_scaled, method):
     size, count = x_scaled.shape
     basis, _ = qr(x_scaled, mode="full", check_finite=False)
     q = basis[:, count:]
@@ -318,14 +318,22 @@ def _variance_objective(y, sampling, components, x_scaled, method):
     if not np.isfinite(scale) or not scale > 0:
         raise ValueError("effects or sampling covariance exceed the supported numerical range")
     if method == "REML":
-        projected = np.stack([q.T.dot(kernel).dot(q) for kernel in components]) if len(components) else (
-            np.empty((0, size - count, size - count))
-        )
         return _VarianceObjective(
             residual_projection / np.sqrt(scale), q.T.dot(sampling / scale).dot(q),
-            projected, None,
-        ), scale
-    return _VarianceObjective(y / np.sqrt(scale), sampling / scale, components, x_scaled), scale
+            np.empty((0, size - count, size - count)), None,
+        ), scale, q
+    return _VarianceObjective(
+        y / np.sqrt(scale), sampling / scale, np.empty((0, size, size)), x_scaled,
+    ), scale, None
+
+
+def _variance_objective(y, sampling, components, x_scaled, method):
+    base, scale, projection = _variance_objective_base(y, sampling, x_scaled, method)
+    if projection is not None:
+        components = np.stack([
+            projection.T.dot(kernel).dot(projection) for kernel in components
+        ]) if len(components) else base.components
+    return replace(base, components=components), scale
 
 
 def _require_estimable(projected, components):
