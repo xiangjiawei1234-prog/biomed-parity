@@ -1,0 +1,8 @@
+[
+  {"id":"weighted-proportional-hazard", "scale":"hazard", "knots":[-3,2.8], "weighted":true,
+   "measures":["survival","hazard","rmst","quantile"], "contrast":"ratio", "transform":"log"},
+  {"id":"odds-difference", "scale":"odds", "knots":[-3,0.6,2.8],
+   "measures":["survival","rmst"], "contrast":"difference", "transform":"logit", "rmst_transform":"log"},
+  {"id":"normal-ancillary", "scale":"normal", "knots":[-3,2.8], "ancillary":true,
+   "measures":["survival","hazard","quantile"], "contrast":"difference", "transform":"none", "reference":1}
+]
