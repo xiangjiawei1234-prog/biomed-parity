@@ -324,15 +324,17 @@
       "status": "native_validated",
       "covered": [
         "给定结点与系数的 Royston–Parmar 生存、风险、密度与分位数",
-        "flexsurvspline 样条回归拟合、加权似然、协方差与条件预测"
+        "flexsurvspline 样条回归拟合、加权似然、协方差与条件预测",
+        "standsurv 标准化生存、风险、RMST、分位数及跨场景 delta 区间"
       ],
       "evidence": [
         "docs/methods/royston-parmar.md",
-        "docs/methods/royston-parmar-regression.md"
+        "docs/methods/royston-parmar-regression.md",
+        "docs/methods/royston-parmar-standardization.md"
       ],
       "remaining": [
         "自动选结点、多列与多 ancillary 设计、splines2ns 基底",
-        "置信区间、分位数与 RMST、左截断与区间删失组合及真实数据"
+        "条件预测区间、参数 Bootstrap、相对生存率表、多个竞争模型及左截断与区间删失组合"
       ]
     },
     "jmbayes2-joint-model": {

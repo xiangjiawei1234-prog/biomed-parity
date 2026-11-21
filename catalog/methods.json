@@ -982,7 +982,7 @@
         "lifelines.SplineFitter",
         "lifelines.CoxPHFitter(baseline_estimation_method='spline')"
       ],
-      "gap": "lifelines 提供样条累积风险和 PH 样条基线。待验收的 R 组合包括共同结点下的比例优势或 probit 尺度、协变量在各个样条参数上的时间变化和标准化 RMST。",
+      "gap": "lifelines 提供样条累积风险和 PH 样条基线。仓库已对照共同结点下的三种变换尺度、辅助样条回归和加权边际标准化。相对生存、参数 Bootstrap 和其他基底待核验。",
       "validation_targets": [
         "相同结点和系数下的对数风险、密度与生存",
         "分类型删失、左截断、样条调节项与拟合协方差",
