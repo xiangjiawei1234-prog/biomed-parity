@@ -149,7 +149,8 @@
         "vcalc 多结局、共享试验臂、重复时点及输入相关块的抽样协方差",
         "多层模型平均效应、预测区间、逐行自由度与未来效应抽样方差",
         "Cook 距离、DFBETAS、删除残差和帽子矩阵，可重新估计线性方差分量",
-        "八种跨结局随机协方差结构，含不等间隔随访、额外独立随机截距、已知协方差核和包含性自由度"
+        "八种跨结局随机协方差结构，含不等间隔随访、额外独立随机截距、已知协方差核和包含性自由度",
+        "五种欧氏距离空间协方差、固定或估计方差与距离、额外独立随机截距"
       ],
       "evidence": [
         "docs/methods/meta-reml.md",
@@ -157,10 +158,11 @@
         "docs/methods/meta-covariance.md",
         "docs/methods/meta-prediction.md",
         "docs/methods/meta-influence.md",
-        "docs/methods/meta-multivariate.md"
+        "docs/methods/meta-multivariate.md",
+        "docs/methods/meta-spatial.md"
       ],
       "remaining": [
-        "空间相关、随机斜率、多个相关随机效应项、部分固定结构、协方差区间、整项重估与稀疏拟合"
+        "其他空间距离度量、随机斜率、多个相关随机效应项、部分固定结构、协方差区间、整项重估与稀疏拟合"
       ]
     },
     "survey-complex-design": {
@@ -325,7 +327,8 @@
       "covered": [
         "给定结点与系数的 Royston–Parmar 生存、风险、密度与分位数",
         "flexsurvspline 样条回归拟合、加权似然、协方差与条件预测",
-        "standsurv 标准化生存、风险、RMST、分位数及跨场景 delta 区间"
+        "standsurv 标准化生存、风险、RMST、分位数及跨场景 delta 区间",
+        "加权自动结点、精确或区间中点分位数及完整似然拟合"
       ],
       "evidence": [
         "docs/methods/royston-parmar.md",
@@ -333,7 +336,7 @@
         "docs/methods/royston-parmar-standardization.md"
       ],
       "remaining": [
-        "自动选结点、多列与多 ancillary 设计、splines2ns 基底",
+        "多列与多 ancillary 设计、splines2ns 基底",
         "条件预测区间、参数 Bootstrap、相对生存率表、多个竞争模型及左截断与区间删失组合"
       ]
     },

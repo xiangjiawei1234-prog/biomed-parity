@@ -25,6 +25,7 @@
 | 生存分析 | `interval_bootstrap.bootstrap_interval_regression` | icenReg 2.0.16 | 2 组病例 Bootstrap、26 次重拟合；系数协方差与 Wald 推断 |
 | 生存分析 | `royston_parmar.royston_parmar`、`royston_parmar_quantile` | flexsurv 2.3.2 | 10 组分布与 9 组分位数，含三种链接、两种时间尺度与逐行参数 |
 | 生存分析 | `royston_parmar_regression.fit_royston_parmar`、`royston_parmar_log_likelihood` | flexsurv 2.3.2 | 10 组拟合与 7 组给定系数似然，含三种尺度、区间删失、左截断、权重与 ancillary |
+| 生存分析 | `royston_parmar_regression.royston_parmar_knots` | flexsurv 2.3.2 | 4 组自动结点，含加权、左截断、混合及无精确事件的区间删失 |
 | 生存分析 | `royston_parmar_standardization.standardize_royston_parmar` | flexsurv 2.3.2 | 3 组目标人群，含边际生存、风险、RMST、分位数及差值和比值区间 |
 | 诊断准确性 | `roc.delong_auc`、`delong_paired_test`、`delong_unpaired_test` | pROC 1.19.1 | 28 个场景；AUC 方差、区间、配对与独立检验 |
 | 诊断准确性 | `roc_bootstrap.roc_auc`、`bootstrap_auc_ci`、`bootstrap_paired_test` | pROC 1.19.1 | 41 个完整/部分 AUC 场景；61 次指定分层重抽样与配对检验 |
@@ -77,6 +78,7 @@
 | 证据综合 | `meta_prediction.predict_multilevel_meta` | metafor 5.0-1 | 6 组模型型置信与预测区间 |
 | 证据综合 | `meta_influence.meta_influence`、`meta_hatvalues` | metafor 5.0-1 | 4 组逐效应或逐研究删除、方差重估、残差和杠杆值 |
 | 证据综合 | `meta_multivariate.meta_multivariate` | metafor 5.0-1 | 12 组，含八种多结局随机协方差及可估计或固定的额外随机截距 |
+| 证据综合 | `meta_spatial.meta_spatial` | metafor 5.0-1 | 9 组五种空间协方差，含固定或联合估计的距离与方差 |
 | 混合模型 | `zero_inflated.fit_zip_random_intercept`、`zip_random_intercept_loglikelihood` | glmmTMB 1.1.14 | 3 组拟合与给定参数的 Laplace 对数似然 |
 | 混合模型 | `zero_inflated.fit_zinb2_random_intercept`、`zinb2_random_intercept_loglikelihood` | glmmTMB 1.1.14 | 2 组 NB2、离散度回归与暴露量 |
 | 混合模型 | `count_predictions.predict_count_mixed`、`simulate_count_mixed` | glmmTMB 1.1.14 | 2 组 Poisson/NB2 点预测和模拟分布矩 |
