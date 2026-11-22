@@ -27,6 +27,7 @@
 | 生存分析 | `royston_parmar_regression.fit_royston_parmar`、`royston_parmar_log_likelihood` | flexsurv 2.3.2 | 10 组拟合与 7 组给定系数似然，含三种尺度、区间删失、左截断、权重与 ancillary |
 | 生存分析 | `royston_parmar_regression.royston_parmar_knots` | flexsurv 2.3.2 | 4 组自动结点，含加权、左截断、混合及无精确事件的区间删失 |
 | 生存分析 | `royston_parmar_standardization.standardize_royston_parmar` | flexsurv 2.3.2 | 3 组目标人群，含边际生存、风险、RMST、分位数及差值和比值区间 |
+| 生存分析 | `royston_parmar_bootstrap.bootstrap_standardize_royston_parmar` | flexsurv 2.3.2、2.4.0 | 3 组共享系数抽样，核对 972 个逐次预测、标准误和百分位区间 |
 | 诊断准确性 | `roc.delong_auc`、`delong_paired_test`、`delong_unpaired_test` | pROC 1.19.1 | 28 个场景；AUC 方差、区间、配对与独立检验 |
 | 诊断准确性 | `roc_bootstrap.roc_auc`、`bootstrap_auc_ci`、`bootstrap_paired_test` | pROC 1.19.1 | 41 个完整/部分 AUC 场景；61 次指定分层重抽样与配对检验 |
 | 诊断准确性 | `roc_thresholds.roc_coords`、`bootstrap_roc_coords` | pROC 1.19.1 | 47 个坐标场景 + 13 个固定重抽样区间场景；8214 行快照，坐标字段逐位一致 |
@@ -40,6 +41,7 @@
 | 诊断准确性 | `roc_multiclass.multiclass_auc` | pROC 1.19.1 | 23 个情形，含共享分数、类别分数矩阵与 Hand–Till 成对分量 |
 | 临床试验设计 | `group_sequential.efficacy_boundaries`、`symmetric_boundaries`、`efficacy_futility_boundaries`、`crossing_probabilities`、`conditional_power` | gsDesign 3.11.0 | 13 个边界方案（HSD/LDOF、单侧/双侧、约束/非约束无效界）；25 组越界概率与条件把握度 |
 | 临床试验设计 | `group_sequential_survival.fixed_survival_design`、`group_sequential_survival_design` | gsDesign 3.11.0 | 15 组固定和组序贯设计，含分层入组、脱落、事件数量和分析日历 |
+| 临床试验设计 | `group_sequential_weighted_logrank.weighted_logrank_information`、`weighted_logrank_power` | gsDesign2 1.2.0、npsurvSS 1.1.0 | 5 组非比例风险设计，含分层、分段脱落、得分矩、信息及越界概率 |
 | 临床试验设计 | `group_sequential_inference.repeated_pvalues`、`repeated_confidence_intervals` | gsDesign 3.11.0 | 10 组正态重复推断，含信息时间调整、单侧和对称区间 |
 | 临床试验设计 | `group_sequential_binomial` 的精确越界、整数疗效界和 SPRT | gsDesign 3.11.0 | 10 组单样本二项边界、条件越界和伤害停止 |
 | 临床试验设计 | `group_sequential_binomial_inference` | gsDesign 3.11.0、4.0.0 | 6 组序贯 p 值及区间、5 组固定期次疗效区间 |

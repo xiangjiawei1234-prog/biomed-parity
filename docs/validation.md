@@ -1,6 +1,6 @@
 # 本地验证记录
 
-在 macOS arm64 本机运行。主要环境为 Python 3.12.7、NumPy 2.1.3、SciPy 1.14.1、pytest 9.2.0 和 R 4.5.3。开发快照 `7d19bf0` 开启实时 R 对照并将 Python 警告视为错误，**1,454 项测试全部通过**。主要环境和最低依赖环境的默认套件均有 1,382 项通过，72 个实时 R 测试按配置跳过。该快照的 wheel 和源码包构建成功。下面列有后续方法的专项验证，参考输入使用人工构造数据。
+在 macOS arm64 本机运行。主要环境为 Python 3.12.7、NumPy 2.1.3、SciPy 1.14.1、pytest 9.2.0 和 R 4.5.3。开发快照 `3a5e55c` 开启实时 R 对照并将 Python 警告视为错误，**1,487 项测试全部通过**。主要环境和最低依赖环境的默认套件均有 1,412 项通过，75 个实时 R 测试按配置跳过。该快照的 wheel 和源码包构建成功。下面列有后续方法的专项验证，参考输入使用人工构造数据。
 
 | 统计入口 | R 参考 | 覆盖 |
 | --- | --- | --- |
@@ -21,6 +21,7 @@
 | [RMST 曲线数据](methods/rmst-curves.md) | survRM2 1.0-4、survival 3.8-6 | 14 组阶梯、阴影坐标及 Kaplan–Meier 点态区间 |
 | [组序贯设计](methods/group-sequential.md) | gsDesign 3.11.0 | 13 个边界案例，含对称双侧、约束性和非约束性无效边界、越界概率与条件把握度。极端花费及密集期中分析另核对积分误差 |
 | [生存终点样本量与日历](methods/group-sequential-survival.md) | gsDesign 3.11.0 | 15 个固定和组序贯场景，含分层入组、不同脱落率、事件目标和日历反算 |
+| [非比例风险加权 log-rank](methods/group-sequential-weighted-logrank.md) | gsDesign2 1.2.0、npsurvSS 1.1.0、mvtnorm | 5 个分层、非恒定风险或分段脱落的设计，独立核对得分矩、边界与越界概率 |
 | [组序贯重复推断](methods/group-sequential-inference.md) | gsDesign 3.11.0 | 10 组重复及序贯 p 值与正态重复区间 |
 | [精确二项组序贯](methods/group-sequential-binomial.md) | gsDesign 3.11.0 | 10 组越界、条件概率、伤害、整数疗效界和 SPRT |
 | [精确二项疗效推断](methods/group-sequential-binomial-inference.md) | gsDesign 3.11.0、4.0.0 | 6 组重复和序贯 p 值及区间，5 组固定期次 Clopper–Pearson 区间 |
@@ -54,6 +55,7 @@
 | [Royston–Parmar 样条回归](methods/royston-parmar-regression.md) | flexsurv 2.3.2 | 10 组拟合与 7 组给定系数似然，含三种尺度、区间删失、左截断、权重与 ancillary |
 | [自动选结点](methods/royston-parmar-regression.md#自动选结点) | flexsurv 2.3.2 | 4 组结点、系数及似然，含两种时间尺度、分数权重与不同删失形式 |
 | [样条生存的边际标准化](methods/royston-parmar-standardization.md) | flexsurv 2.3.2 | 3 组、9 个估计量组合，核对加权生存、风险、RMST、分位数、对比与 delta 区间 |
+| [样条边际标准化的参数 Bootstrap](methods/royston-parmar-bootstrap.md) | flexsurv 2.3.2、2.4.0 | 3 组、972 个逐次预测，含两种对比、标准误和 80%、90%、95% 区间 |
 | [区间删失非参数生存](methods/interval-censoring.md) | icenReg 2.0.16 | 8 组开闭端点、最大交集、质量和似然 |
 | [区间删失半参数回归](methods/interval-regression.md) | icenReg 2.0.16 | 6 组比例风险和比例优势，核对权重、系数、似然及生存 |
 | [区间删失病例 Bootstrap](methods/interval-bootstrap.md) | icenReg 2.0.16 | 2 组 26 次成功重拟合及 1 次失败，核对系数、协方差与 Wald 推断 |

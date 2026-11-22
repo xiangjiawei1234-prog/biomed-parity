@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "as_of": "2026-11-21",
+  "as_of": "2026-11-22",
   "methods": {
     "survival-survdiff": {
       "status": "native_validated",
@@ -103,17 +103,20 @@
         "nSurv 四种固定样本量方法、gsSurv 的分层分段入组、事件目标和分析日历",
         "正态序贯及重复 p 值、单侧或对称重复 Wald 区间",
         "单样本精确二项越界及条件推断、整数疗效花费、无效与伤害界、截断 SPRT",
-        "精确二项重复与序贯 p 值、固定期次及反演疗效区间"
+        "精确二项重复与序贯 p 值、固定期次及反演疗效区间",
+        "非比例风险下分层加权 log-rank 得分矩、信息量和首次越界，含分段脱落与固定无效界"
       ],
       "evidence": [
         "docs/methods/group-sequential.md",
         "docs/methods/group-sequential-survival.md",
         "docs/methods/group-sequential-inference.md",
         "docs/methods/group-sequential-binomial.md",
-        "docs/methods/group-sequential-binomial-inference.md"
+        "docs/methods/group-sequential-binomial-inference.md",
+        "docs/methods/group-sequential-weighted-logrank.md"
       ],
       "remaining": [
-        "正态伤害界和二项无效/伤害界校准、非恒定疗效、预测把握度及其他阶段排序规则"
+        "正态伤害界和二项无效/伤害界校准、预测把握度及其他阶段排序规则",
+        "非比例风险下样本量反算、无效边界花费及 MaxCombo"
       ]
     },
     "rms-clinical-modeling": {
@@ -330,22 +333,24 @@
         "给定结点与系数的 Royston–Parmar 生存、风险、密度与分位数",
         "flexsurvspline 样条回归拟合、加权似然、协方差与条件预测",
         "standsurv 标准化生存、风险、RMST、分位数及跨场景 delta 区间",
-        "加权自动结点、精确或区间中点分位数及完整似然拟合"
+        "加权自动结点、精确或区间中点分位数及完整似然拟合",
+        "边际标准化的共享系数参数 Bootstrap、对比标准误及指定水平的百分位区间"
       ],
       "evidence": [
         "docs/methods/royston-parmar.md",
         "docs/methods/royston-parmar-regression.md",
-        "docs/methods/royston-parmar-standardization.md"
+        "docs/methods/royston-parmar-standardization.md",
+        "docs/methods/royston-parmar-bootstrap.md"
       ],
       "remaining": [
         "多列与多 ancillary 设计、splines2ns 基底",
-        "条件预测区间、参数 Bootstrap、相对生存率表、多个竞争模型及左截断与区间删失组合"
+        "条件预测区间、相对生存率表、多个竞争模型及左截断与区间删失组合"
       ]
     },
     "jmbayes2-joint-model": {
       "status": "research_only",
       "covered": [
-        "已核查 jmstate 的联合模型、测量类型及动态预测文档"
+        "已核查 jmbayes 0.8.0、jmstate 及 jmrespy 的联合模型、测量类型及动态预测资料"
       ],
       "evidence": [
         "docs/research.md",

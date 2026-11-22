@@ -42,7 +42,7 @@ print(result.contrasts["treatment"].confidence_intervals)
 
 R 4.5.3 和 flexsurv 2.3.2 的三组人工场景包括比例风险、比例优势和正态链接、权重与辅助样条系数。九组场景与估计量组合核对点估计、两种对比、标准误和区间。用共同拟合参数核对标准化算法，并用原生拟合复跑估计量。R 以有限差分求 delta 梯度且采用较宽的分位数求根容差。实测点估计差小于 `8e-6`，标准误的绝对偏差小于 `3.4e-4`，区间端点差小于 `8e-5`。Python 的四种解析梯度另用中心差分核验。 [R 参考脚本](../../validation/royston_parmar_standardization/oracle.R) · [参考值](../../validation/royston_parmar_standardization/expected.json)
 
-适用范围为单事件的 Royston–Parmar 拟合。相对生存率表、多个模型的竞争发生率及参数 Bootstrap 属于后续范围。
+适用范围为单事件的 Royston–Parmar 拟合。相对生存率表及多个模型的竞争发生率属于后续范围。 [边际标准化的参数 Bootstrap](royston-parmar-bootstrap.md)
 
 ```sh
 R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 python -m pytest -q -W error tests/test_royston_parmar_standardization.py

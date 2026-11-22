@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "as_of": "2026-11-21",
+  "as_of": "2026-11-22",
   "categories": [
     {
       "id": "survival",
@@ -297,7 +297,9 @@
         "gsSurvPower",
         "gsBinomialExact",
         "binomialSPRT",
-        "toBinomialExact"
+        "toBinomialExact",
+        "gsDesign2::gs_info_wlr",
+        "gsDesign2::gs_power_wlr"
       ],
       "license": "GPL-3.0-or-later",
       "assessment": "workflow_gap",
@@ -311,7 +313,8 @@
       "validation_targets": [
         "标准正态模型中单侧和双侧边界、累计花费与效能",
         "绑定和非绑定无效界值、条件效能",
-        "分层入组、事件进度及实际分析时间"
+        "分层入组、事件进度及实际分析时间",
+        "非比例风险及分段脱落下加权 log-rank 得分矩和组序贯越界概率"
       ],
       "sources": [
         {
@@ -337,6 +340,10 @@
         {
           "label": "精确二项组序贯设计",
           "url": "https://keaven.github.io/gsd-tech-manual/binomial-exact.html"
+        },
+        {
+          "label": "非比例风险加权 log-rank 组序贯",
+          "url": "https://merck.github.io/gsDesign2/reference/gs_power_wlr.html"
         },
         {
           "label": "Python gsdesign",
@@ -982,11 +989,11 @@
         "lifelines.SplineFitter",
         "lifelines.CoxPHFitter(baseline_estimation_method='spline')"
       ],
-      "gap": "lifelines 提供样条累积风险和 PH 样条基线。仓库已对照共同结点下的三种变换尺度、辅助样条回归和加权边际标准化。相对生存、参数 Bootstrap 和其他基底待核验。",
+      "gap": "lifelines 提供样条累积风险和 PH 样条基线。仓库已对照共同结点下的三种变换尺度、辅助样条回归及加权边际标准化的 delta 和参数 Bootstrap 区间。相对生存和其他基底待核验。",
       "validation_targets": [
         "相同结点和系数下的对数风险、密度与生存",
         "分类型删失、左截断、样条调节项与拟合协方差",
-        "边际标准化生存及限制平均生存时间"
+        "边际标准化生存、风险、限制平均生存时间、分位数、delta 和参数 Bootstrap 区间"
       ],
       "sources": [
         {
@@ -1016,14 +1023,17 @@
         "jm",
         "predict.jm",
         "tvROC",
-        "tvBrier"
+        "tvBrier",
+        "JM::jointModel"
       ],
       "license": "GPL-3.0-or-later",
-      "assessment": "workflow_gap",
+      "assessment": "verify_existing",
       "python_candidates": [
-        "jmstate"
+        "jmbayes",
+        "jmstate",
+        "jmrespy"
       ],
-      "gap": "jmstate 提供共享随机效应、连续纵向测量和多状态动态预测。核查到的文档未展示 JMbayes2 的混合测量类型、后验抽样和预测区间的整套对应输出。",
+      "gap": "jmbayes 0.8.0 声明支持多种纵向分布、贝叶斯抽样、动态预测及预测评分。其文档列出部分删失和事件类型组合、复发事件预测及依赖时间函数的生存协变量限制，已公布对照结论有待本地复核。jmstate 提供多状态联合模型，jmrespy 提供共享随机效应最大似然及动态预测。",
       "validation_targets": [
         "连续纵向与单事件的联合似然和风险积分",
         "带重复观测历史的动态预测及后验区间",
@@ -1039,12 +1049,24 @@
           "url": "https://drizopoulos.github.io/JMbayes2/articles/Dynamic_Predictions.html"
         },
         {
+          "label": "R 共享随机效应最大似然模型",
+          "url": "https://cran.r-project.org/web/packages/JM/refman/JM.html"
+        },
+        {
+          "label": "Python 贝叶斯联合模型",
+          "url": "https://pypi.org/project/jmbayes/0.8.0/"
+        },
+        {
           "label": "Python 多状态联合模型",
           "url": "https://pypi.org/project/jmstate/"
         },
         {
           "label": "Python 候选方法论文",
           "url": "https://arxiv.org/abs/2510.07128"
+        },
+        {
+          "label": "Python 共享随机效应最大似然",
+          "url": "https://github.com/Semeia-io/jmrespy"
         }
       ]
     }
