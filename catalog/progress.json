@@ -338,17 +338,20 @@
         "flexsurvspline 样条回归拟合、加权似然、协方差与条件预测",
         "standsurv 标准化生存、风险、RMST、分位数及跨场景 delta 区间",
         "加权自动结点、精确或区间中点分位数及完整似然拟合",
-        "边际标准化的共享系数参数 Bootstrap、对比标准误及指定水平的百分位区间"
+        "边际标准化的共享系数参数 Bootstrap、对比标准误及指定水平的百分位区间",
+        "背景风险下的净生存拟合及年龄、历年和分层人群率表，含延迟进入与区间删失"
       ],
       "evidence": [
         "docs/methods/royston-parmar.md",
         "docs/methods/royston-parmar-regression.md",
         "docs/methods/royston-parmar-standardization.md",
-        "docs/methods/royston-parmar-bootstrap.md"
+        "docs/methods/royston-parmar-bootstrap.md",
+        "docs/methods/royston-parmar-relative.md",
+        "docs/methods/population-mortality.md"
       ],
       "remaining": [
         "多列与多 ancillary 设计、splines2ns 基底",
-        "条件预测区间、相对生存率表、多个竞争模型及左截断与区间删失组合"
+        "条件预测区间、相对拟合下的全因标准化、多个竞争模型及旧式插值死亡率表"
       ]
     },
     "jmbayes2-joint-model": {
@@ -357,15 +360,17 @@
         "高斯单标志物与单事件的共享随机效应最大似然，含相关随机斜率、分段风险和协方差",
         "延迟进入的条件似然、逐人贡献及带选择效应的入组前风险估计",
         "地标动态风险、地标后验积分、参数抽样的边际风险区间及最大似然拟合对象的预测",
+        "地标 ROC、AUC、逐点及积分 Brier，对照模型权重和 IPCW 及上游兼容约定",
         "已运行 jmbayes 0.8.0 的连续与二元标志物联合拟合、动态预测和收敛诊断"
       ],
       "evidence": [
         "docs/methods/joint-gaussian.md",
         "docs/methods/joint-prediction.md",
+        "docs/methods/joint-prediction-accuracy.md",
         "validation/adoption/jmbayes/README.md"
       ],
       "remaining": [
-        "时间依赖评分和参数、个体随机效应联合抽样的潜在风险区间",
+        "时间依赖净获益、损失与校准，以及参数、个体随机效应联合抽样的潜在风险区间",
         "混合测量分布、多标志物、贝叶斯抽样及复杂多事件流程"
       ]
     }

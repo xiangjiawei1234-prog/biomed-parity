@@ -986,7 +986,8 @@
       "r_entry_points": [
         "flexsurvspline",
         "summary.flexsurvreg",
-        "standsurv"
+        "standsurv",
+        "survival::survexp"
       ],
       "license": "GPL-2.0-or-later",
       "assessment": "compatibility_gap",
@@ -994,11 +995,12 @@
         "lifelines.SplineFitter",
         "lifelines.CoxPHFitter(baseline_estimation_method='spline')"
       ],
-      "gap": "lifelines 提供样条累积风险和 PH 样条基线。仓库已对照共同结点下的三种变换尺度、辅助样条回归及加权边际标准化的 delta 和参数 Bootstrap 区间。相对生存和其他基底待核验。",
+      "gap": "lifelines 提供样条累积风险和 PH 样条基线。仓库已对照三种变换尺度、辅助样条回归、加权边际标准化、含背景死亡率的超额风险拟合和逐人期望生存。全因边际标准化及其他基底待核验。",
       "validation_targets": [
         "相同结点和系数下的对数风险、密度与生存",
         "分类型删失、左截断、样条调节项与拟合协方差",
-        "边际标准化生存、风险、限制平均生存时间、分位数、delta 和参数 Bootstrap 区间"
+        "边际标准化生存、风险、限制平均生存时间、分位数、delta 和参数 Bootstrap 区间",
+        "背景死亡率、延迟进入与删失下的净生存，以及年龄和历年死亡率表"
       ],
       "sources": [
         {
@@ -1012,6 +1014,10 @@
         {
           "label": "R 标准化生存",
           "url": "https://chjackson.github.io/flexsurv/reference/standsurv.html"
+        },
+        {
+          "label": "R 人群期望生存",
+          "url": "https://stat.ethz.ch/R-manual/R-devel/library/survival/html/survexp.html"
         },
         {
           "label": "Python 样条基线",
