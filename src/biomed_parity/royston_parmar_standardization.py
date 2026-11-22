@@ -12,6 +12,7 @@ from scipy.optimize import brentq
 from scipy.special import expit, logit
 from scipy.stats import norm
 
+from .population_mortality import PopulationMortality
 from .royston_parmar import _monotone_grid, _real_array
 from .royston_parmar_regression import RoystonParmarFit, _link_terms, _time_basis
 
@@ -26,6 +27,7 @@ class RoystonParmarScenario:
     design: ArrayLike | None = None
     ancillary: Mapping[int, ArrayLike] | None = None
     weights: ArrayLike | None = None
+    population_mortality: PopulationMortality | None = None
 
 
 @dataclass(frozen=True)
@@ -54,6 +56,14 @@ def _profiles(fit, scenario):
     specifications.extend((key, fit.ancillary_coefficients[key], supplied.get(key))
                           for key in sorted(fit.ancillary_coefficients))
     sizes = set()
+    population = scenario.population_mortality
+    if population is not None:
+        if not isinstance(population, PopulationMortality):
+            raise ValueError("population_mortality must be a PopulationMortality")
+        if not fit.relative_survival:
+            raise ValueError("population mortality requires a relative survival fit")
+        if len(population) != 1:
+            sizes.add(len(population))
     designs = {}
     for key, coefficients, value in specifications:
         if value is None:
@@ -71,7 +81,7 @@ def _profiles(fit, scenario):
             raise ValueError("scenario weights must be a vector")
         sizes.add(len(weights))
     if len(sizes) > 1 or 0 in sizes:
-        raise ValueError("scenario designs and weights must have the same nonzero row count")
+        raise ValueError("scenario designs, weights, and mortality profiles must have the same nonzero row count")
     count = next(iter(sizes), 1)
     weights = np.ones(count) if scenario.weights is None else weights
     if not np.isfinite(weights).all() or np.any(weights < 0) or not np.any(weights > 0):
@@ -79,18 +89,20 @@ def _profiles(fit, scenario):
     keep = weights > 0
     weights = weights[keep] / weights[keep].max()
     weights /= weights.sum()
+    if population is not None and len(population) != 1 and not np.all(keep):
+        population = population.subset(keep)
     gamma = np.broadcast_to(fit.gamma, (len(weights), len(fit.gamma))).copy()
     terms = {}
     for key, coefficients, _ in specifications:
         matrix = designs.get(key)
         terms[key] = np.zeros((len(weights), len(coefficients))) if matrix is None else matrix[keep]
         gamma[:, key] += terms[key] @ coefficients
-    return gamma, terms, weights
+    return gamma, terms, weights, population
 
 
 class _Population:
     def __init__(self, fit, scenario, infer):
-        self.gamma, self.designs, self.weights = _profiles(fit, scenario)
+        self.gamma, self.designs, self.weights, self.population = _profiles(fit, scenario)
         self.fit = fit
         self.infer = infer
         self.parameter_count = len(fit.gamma) + sum(matrix.shape[1] for matrix in self.designs.values())
@@ -113,10 +125,16 @@ class _Population:
     def evaluate(self, time, *, density=False):
         if time == 0:
             zeros = np.zeros(self.parameter_count) if self.infer else np.empty(0)
-            return np.r_[1., zeros], np.r_[0., zeros] if density else None
+            hazard = 0.
+            if density and self.population is not None:
+                hazard = np.dot(self.weights, np.broadcast_to(self.population.evaluate(0.).hazard, self.weights.shape))
+            return np.r_[1., zeros], np.r_[hazard, zeros] if density else None
         basis, slopes, links = self._time_terms(time)
-        survival = self.weights @ np.exp(links.log_survival)
-        mass = self.weights * np.exp(links.log_density)
+        population = None if self.population is None else self.population.evaluate(time)
+        population_weights = self.weights if population is None else self.weights * population.survival
+        survival_mass = population_weights * np.exp(links.log_survival)
+        survival = survival_mass.sum()
+        mass = population_weights * np.exp(links.log_density)
         gradient = np.empty(0)
         if self.infer:
             gradient = self._gradient(basis, slopes, -mass, np.zeros_like(mass))
@@ -128,16 +146,21 @@ class _Population:
         positive = slope > 0
         with np.errstate(over="ignore"):
             density_mass = (mass * np.maximum(slope, 0)) / time_scale
+            combined = density_mass if population is None else density_mass + survival_mass * population.hazard
             if self.infer:
                 predictor_score = np.multiply(density_mass, links.density_score,
                                               where=density_mass != 0, out=np.zeros_like(density_mass))
+                if population is not None:
+                    predictor_score -= mass * population.hazard
                 gradient = self._gradient(basis, slopes, predictor_score, (mass * positive) / time_scale)
-        return distribution, np.r_[density_mass.sum(), gradient]
+        return distribution, np.r_[combined.sum(), gradient]
 
     def curve(self, evaluation, measure):
         if measure == "rmst":
             with np.errstate(over="ignore", under="ignore"):
                 boundaries = np.exp(self.fit.knots) if self.fit.timescale == "log" else self.fit.knots
+            if self.population is not None:
+                boundaries = np.union1d(boundaries, self.population.breakpoints)
             values, order = np.unique(evaluation, return_inverse=True)
             integral = np.zeros(1 + (self.parameter_count if self.infer else 0))
             estimates = []
@@ -172,9 +195,17 @@ class _Population:
         target = 1 - q if upper_tail else q
 
         def equation(log_time):
-            _, _, links = self._time_terms(np.exp(log_time))
-            log_probability = links.log_survival if upper_tail else links.log_cdf
-            probability = self.weights @ np.exp(log_probability)
+            time = np.exp(log_time)
+            _, _, links = self._time_terms(time)
+            if self.population is None:
+                probability = self.weights @ np.exp(links.log_survival if upper_tail else links.log_cdf)
+            else:
+                background = self.population.evaluate(time)
+                if upper_tail:
+                    probability = self.weights @ np.exp(links.log_survival - background.cumulative_hazard)
+                else:
+                    all_cdf = np.exp(links.log_cdf) - np.exp(links.log_survival) * np.expm1(-background.cumulative_hazard)
+                    probability = self.weights @ all_cdf
             return target - probability if upper_tail else probability - target
 
         lower = np.log(np.nextafter(0., 1.))
@@ -230,7 +261,11 @@ def standardize_royston_parmar(
     transform: IntervalTransform = "log",
     contrast_transform: IntervalTransform | None = None,
 ) -> StandardizedSurvival:
-    """Average predictions over population rows and compute shared-fit delta intervals."""
+    """Average predictions over population rows and compute shared-fit delta intervals.
+
+    A relative survival fit gives net measures. Supply population mortality
+    in each scenario to obtain all-cause measures.
+    """
     if not isinstance(fit, RoystonParmarFit):
         raise ValueError("fit must be a RoystonParmarFit")
     if measure not in ("survival", "hazard", "rmst", "quantile"):
@@ -252,6 +287,8 @@ def standardize_royston_parmar(
         reference = next(iter(scenarios)) if reference is None else reference
         if reference not in scenarios or len(scenarios) < 2:
             raise ValueError("a contrast requires at least two scenarios and a valid reference")
+        if len({scenario.population_mortality is not None for scenario in scenarios.values()}) > 1:
+            raise ValueError("a contrast requires consistent net or all-cause measures across scenarios")
     elif reference is not None:
         raise ValueError("reference requires a contrast")
     if contrast_transform is None:
