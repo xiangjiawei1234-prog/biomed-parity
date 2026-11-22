@@ -88,8 +88,8 @@ class SurveyReplicateDesign:
             data = data[observed]
 
         analysis_weights = design.analysis_weights
-        estimate = design.sampling_weights @ data
-        replicates = analysis_weights.T @ data
+        estimate = design.sampling_weights.dot(data)
+        replicates = analysis_weights.T.dot(data)
         valid = np.ones(replicates.shape[0], dtype=bool)
         if mean:
             denominator = design.sampling_weights.sum()
@@ -125,7 +125,7 @@ def _replicate_covariance(replicates, estimate, scale, rscales, mse):
         active = replicates[rscales > 0]
         center = active.mean(axis=0) if active.size else np.full(estimate.shape, np.nan)
     deviations = (replicates - center) * np.sqrt(rscales[:, None])
-    return scale * (deviations.T @ deviations), center
+    return scale * deviations.T.dot(deviations), center
 
 
 def _readonly(array):
@@ -149,7 +149,7 @@ def _replicate_rank(weights):
         if rank == weights.shape[0] or not remaining.size:
             break
         direction = column / norm
-        dger(-1, direction, direction @ remaining, a=remaining, overwrite_a=True)
+        dger(-1, direction, direction.dot(remaining), a=remaining, overwrite_a=True)
     return rank
 
 
@@ -176,6 +176,14 @@ def _variance_scales(repweights, type, combined, scale, rscales, rho, bootstrap_
         if n_replicates < 2 or average <= 0:
             raise ValueError("default bootstrap scale requires at least two replicates and a positive bootstrap_average")
         scale = average / (n_replicates - 1)
+    elif type == "subbootstrap" and scale is None:
+        if n_replicates < 2:
+            raise ValueError("default subbootstrap scale requires at least two replicates")
+        scale = 1 / (n_replicates - 1)
+    elif type == "mrbbootstrap" and rscales is None:
+        if n_replicates < 2:
+            raise ValueError("default mrbbootstrap rscales require at least two replicates")
+        rscales = 1 / (n_replicates - 1)
     elif type == "JK1" and scale is None:
         largest = repweights[:, 0].max()
         if not combined and largest <= 0:
@@ -234,8 +242,14 @@ def svrepdesign(
     applicable. The default variance center is the mean of the positive-scale
     replicates, or the full-sample estimate for ``mse=True`` and by default for ACS.
     """
-    if type not in ("BRR", "Fay", "JK1", "JKn", "bootstrap", "ACS", "successive-difference", "JK2", "other"):
-        raise ValueError("type must be BRR, Fay, JK1, JKn, bootstrap, ACS, successive-difference, JK2 or other")
+    if type not in (
+        "BRR", "Fay", "JK1", "JKn", "bootstrap", "subbootstrap", "mrbbootstrap", "ACS",
+        "successive-difference", "JK2", "other",
+    ):
+        raise ValueError(
+            "type must be BRR, Fay, JK1, JKn, bootstrap, subbootstrap, mrbbootstrap, "
+            "ACS, successive-difference, JK2 or other"
+        )
     if not isinstance(combined_weights, (bool, np.bool_)) or (
         mse is not None and not isinstance(mse, (bool, np.bool_))
     ):
