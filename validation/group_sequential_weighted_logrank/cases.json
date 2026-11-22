@@ -1,0 +1,68 @@
+[
+  {
+    "id": "delayed-survival-weight",
+    "control_hazards": [0.05, 0.05],
+    "hazard_durations": [4],
+    "hazard_ratios": [1, 0.55],
+    "control_dropout": 0.02,
+    "accrual_rates": [8, 15],
+    "accrual_durations": [4, 6],
+    "allocation_ratio": 1.3,
+    "analysis_times": [8, 16, 24],
+    "weight": {"method": "fh", "survival_power": 1, "failure_power": 0},
+    "power": {"scale": "null", "lower": ["-Inf", 0, 0]}
+  },
+  {
+    "id": "delayed-event-triggered",
+    "control_hazards": [0.055, 0.063],
+    "hazard_durations": [5],
+    "hazard_ratios": [1, 0.58],
+    "control_dropout": 0.005,
+    "accrual_rates": [10, 15],
+    "accrual_durations": [3, 6],
+    "allocation_ratio": 1,
+    "event_targets": [13, 26, 44],
+    "weight": {"method": "fh", "survival_power": 0, "failure_power": 1},
+    "power": {"scale": "alternative", "upper": [2.8, 2.3, 1.9]}
+  },
+  {
+    "id": "crossing-hazards",
+    "control_hazards": [0.06, 0.1, 0.072],
+    "hazard_durations": [3, 6],
+    "hazard_ratios": [0.5, 1.3, 0.8],
+    "control_dropout": 0.01,
+    "accrual_rates": [9, 16, 12],
+    "accrual_durations": [4, 5, 5],
+    "allocation_ratio": 2.5,
+    "analysis_times": [9.25, 22, 28],
+    "event_targets": [20, 55, 98],
+    "weight": {"method": "logrank"},
+    "power": {"scale": "null", "lower": [-0.35, -0.35, -0.35], "spending": "ldof", "binding": true}
+  },
+  {
+    "id": "modest-capped-weight",
+    "control_hazards": [0.05, 0.05],
+    "hazard_durations": [4],
+    "hazard_ratios": [1, 0.55],
+    "control_dropout": 0.02,
+    "accrual_rates": [8, 15],
+    "accrual_durations": [4, 6],
+    "allocation_ratio": 1.3,
+    "analysis_times": [8, 16, 24],
+    "weight": {"method": "mb", "maximum": 1.3, "truncation_age": 9}
+  },
+  {
+    "id": "independent-arm-dropout",
+    "control_hazards": [0.06, 0.075, 0.09],
+    "hazard_durations": [4, 5],
+    "hazard_ratios": [1, 0.7, 0.55],
+    "control_dropout": [0.005, 0.025, 0.01],
+    "experimental_dropout": [0.015, 0.001, 0.04],
+    "accrual_rates": [10, 20, 15],
+    "accrual_durations": [3, 4, 3],
+    "allocation_ratio": 1.6,
+    "analysis_times": [6, 15, 27],
+    "weight": {"method": "fh", "survival_power": 0.4, "failure_power": 0.6},
+    "power": {"scale": "separate", "upper": [2.84, 2.38, 2.03], "lower": [-0.5, -0.2, 0]}
+  }
+]
