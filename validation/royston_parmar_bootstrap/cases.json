@@ -1,0 +1,35 @@
+[
+  {
+    "id": "weighted-hazard",
+    "scale": "hazard",
+    "knots": [-3, 2.8],
+    "weighted": true,
+    "measures": ["survival", "hazard", "rmst", "quantile"],
+    "contrast": "ratio",
+    "confidence_level": 0.9,
+    "n_resamples": 14,
+    "seed": 443
+  },
+  {
+    "id": "odds-with-spline",
+    "scale": "odds",
+    "knots": [-3, 0.6, 2.8],
+    "measures": ["survival", "rmst"],
+    "contrast": "difference",
+    "confidence_level": 0.8,
+    "n_resamples": 11,
+    "seed": 499
+  },
+  {
+    "id": "normal-with-ancillary",
+    "scale": "normal",
+    "knots": [-3, 2.8],
+    "ancillary": true,
+    "measures": ["survival", "hazard", "quantile"],
+    "contrast": "difference",
+    "reference": 1,
+    "confidence_level": 0.95,
+    "n_resamples": 13,
+    "seed": 125
+  }
+]
