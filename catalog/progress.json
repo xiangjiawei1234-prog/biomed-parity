@@ -339,7 +339,8 @@
         "standsurv 标准化生存、风险、RMST、分位数及跨场景 delta 区间",
         "加权自动结点、精确或区间中点分位数及完整似然拟合",
         "边际标准化的共享系数参数 Bootstrap、对比标准误及指定水平的百分位区间",
-        "背景风险下的净生存拟合及年龄、历年和分层人群率表，含延迟进入与区间删失"
+        "背景风险下的净生存拟合及年龄、历年和分层人群率表，含延迟进入与区间删失",
+        "加权全因生存、风险、RMST、分位数、共享拟合对比及参数不确定性"
       ],
       "evidence": [
         "docs/methods/royston-parmar.md",
@@ -347,11 +348,12 @@
         "docs/methods/royston-parmar-standardization.md",
         "docs/methods/royston-parmar-bootstrap.md",
         "docs/methods/royston-parmar-relative.md",
-        "docs/methods/population-mortality.md"
+        "docs/methods/population-mortality.md",
+        "docs/methods/royston-parmar-population.md"
       ],
       "remaining": [
         "多列与多 ancillary 设计、splines2ns 基底",
-        "条件预测区间、相对拟合下的全因标准化、多个竞争模型及旧式插值死亡率表"
+        "个体条件预测区间、多个竞争模型及旧式插值死亡率表"
       ]
     },
     "jmbayes2-joint-model": {
@@ -361,16 +363,18 @@
         "延迟进入的条件似然、逐人贡献及带选择效应的入组前风险估计",
         "地标动态风险、地标后验积分、参数抽样的边际风险区间及最大似然拟合对象的预测",
         "地标 ROC、AUC、逐点及积分 Brier，对照模型权重和 IPCW 及上游兼容约定",
+        "时间依赖决策曲线、净获益、期望损失以及 Beta 阈值分布的加权损失",
         "已运行 jmbayes 0.8.0 的连续与二元标志物联合拟合、动态预测和收敛诊断"
       ],
       "evidence": [
         "docs/methods/joint-gaussian.md",
         "docs/methods/joint-prediction.md",
         "docs/methods/joint-prediction-accuracy.md",
+        "docs/methods/joint-prediction-decisions.md",
         "validation/adoption/jmbayes/README.md"
       ],
       "remaining": [
-        "时间依赖净获益、损失与校准，以及参数、个体随机效应联合抽样的潜在风险区间",
+        "期望预测交叉熵、动态校准及联合抽样下的潜在个体风险区间",
         "混合测量分布、多标志物、贝叶斯抽样及复杂多事件流程"
       ]
     }

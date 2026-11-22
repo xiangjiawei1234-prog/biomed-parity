@@ -1,6 +1,6 @@
 # 本地验证记录
 
-在 macOS arm64 本机运行。主要环境为 Python 3.12.7、NumPy 2.1.3、SciPy 1.14.1、pytest 9.2.0 和 R 4.5.3。开发快照 `3a5e55c` 开启实时 R 对照并将 Python 警告视为错误，**1,487 项测试全部通过**。主要环境和最低依赖环境的默认套件均有 1,412 项通过，75 个实时 R 测试按配置跳过。该快照的 wheel 和源码包构建成功。下面列有后续方法的专项验证，参考输入使用人工构造数据。
+在 macOS arm64 本机运行。主要环境为 Python 3.12.7、NumPy 2.1.3、SciPy 1.14.1、pytest 9.2.0 和 R 4.5.3。开发快照 `773f7e3` 在启用实时 R 对照和本地可选 R 参考库的配置下，**1,595 项测试全部通过**，Python 警告视为错误。主要与最低依赖环境的默认套件均有 1,513 项通过，82 个实时 R 测试按配置跳过。该快照的 wheel 和源码包构建成功。下列专项证据也包含此快照之后的迁移，参考输入使用人工构造数据。
 
 | 统计入口 | R 参考 | 覆盖 |
 | --- | --- | --- |
@@ -60,9 +60,11 @@
 | [样条边际标准化的参数 Bootstrap](methods/royston-parmar-bootstrap.md) | flexsurv 2.3.2、2.4.0 | 3 组、972 个逐次预测，含两种对比、标准误和 80%、90%、95% 区间 |
 | [样条相对生存回归](methods/royston-parmar-relative.md) | flexsurv 2.4.0、独立 R 似然 | 2 组拟合加 1 组固定似然，含背景风险、延迟进入、区间删失和净生存 |
 | [人群死亡率表](methods/population-mortality.md) | survival 3.8-6 | 128 个逐人逐时点组合，含年龄、历年和分层，以及区间背景死亡概率 |
+| [相对模型的全因标准化](methods/royston-parmar-population.md) | flexsurv 2.4.0、独立 R 积分 | 2 个全因加权场景，核对四种估计量、对比、解析梯度和区间 |
 | [高斯纵向–生存联合最大似然](methods/joint-gaussian.md) | JM 1.5-2、独立 R 积分和优化 | 3 组固定参数似然与 3 组拟合，含随机斜率、延迟进入、条件似然与协方差 |
 | [联合模型地标风险](methods/joint-prediction.md) | JMbayes2 0.6-6、独立 R 积分 | 5 组独立风险场景及 1,200 组公开模型抽样，核对风险均值和逐次条件概率 |
 | [地标 ROC、AUC 和 Brier](methods/joint-prediction-accuracy.md) | JMbayes2 0.6-6、survival 3.8-6 | 3 组及 12 套 1,001 点阈值网格，核对模型权重、IPCW、兼容模式和积分分数 |
+| [时间依赖决策曲线](methods/joint-prediction-decisions.md) | JMbayes2 0.6-6 | 3 组两种删失权重和两套约定，核对净获益、损失和 Beta 加权损失 |
 | [区间删失非参数生存](methods/interval-censoring.md) | icenReg 2.0.16 | 8 组开闭端点、最大交集、质量和似然 |
 | [区间删失半参数回归](methods/interval-regression.md) | icenReg 2.0.16 | 6 组比例风险和比例优势，核对权重、系数、似然及生存 |
 | [区间删失病例 Bootstrap](methods/interval-bootstrap.md) | icenReg 2.0.16 | 2 组 26 次成功重拟合及 1 次失败，核对系数、协方差与 Wald 推断 |

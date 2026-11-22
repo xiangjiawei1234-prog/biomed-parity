@@ -29,9 +29,11 @@
 | 生存分析 | `royston_parmar_standardization.standardize_royston_parmar` | flexsurv 2.3.2 | 3 组目标人群，含边际生存、风险、RMST、分位数及差值和比值区间 |
 | 生存分析 | `royston_parmar_bootstrap.bootstrap_standardize_royston_parmar` | flexsurv 2.3.2、2.4.0 | 3 组共享系数抽样，核对 972 个逐次预测、标准误和百分位区间 |
 | 生存分析 | `fit_royston_parmar(background_hazard=...)`、`population_mortality.PopulationMortality` | flexsurv 2.4.0、survival 3.8-6 | 相对生存拟合及年龄、历年和分层死亡率表 |
+| 生存分析 | `RoystonParmarScenario(population_mortality=...)` | flexsurv 2.4.0、独立 R 分段积分 | 2 组加权全因生存、风险、RMST、分位数和对比 |
 | 生存分析 | `joint_gaussian.fit_gaussian_joint`、`gaussian_joint_log_likelihood` | JM 1.5-2、独立 R 积分 | 3 组固定似然和 3 组最大似然拟合，含随机截距、斜率与延迟进入 |
 | 生存分析 | `joint_prediction.dynamic_survival_prediction` | JMbayes2 0.6-6、独立 R 积分 | 5 组地标预测与 1,200 组参数抽样对照，含相关随机斜率及极罕见生存 |
 | 生存分析 | `joint_prediction_accuracy.dynamic_roc`、`dynamic_brier` | JMbayes2 0.6-6、survival 3.8-6 | 3 组模型权重与 IPCW、ROC、AUC、逐点或积分 Brier |
+| 生存分析 | `joint_prediction_decisions.dynamic_decision_curve` | JMbayes2 0.6-6 | 3 组地标决策曲线、净获益、期望损失和 Beta 加权代价 |
 | 诊断准确性 | `roc.delong_auc`、`delong_paired_test`、`delong_unpaired_test` | pROC 1.19.1 | 28 个场景；AUC 方差、区间、配对与独立检验 |
 | 诊断准确性 | `roc_bootstrap.roc_auc`、`bootstrap_auc_ci`、`bootstrap_paired_test` | pROC 1.19.1 | 41 个完整/部分 AUC 场景；61 次指定分层重抽样与配对检验 |
 | 诊断准确性 | `roc_thresholds.roc_coords`、`bootstrap_roc_coords` | pROC 1.19.1 | 47 个坐标场景 + 13 个固定重抽样区间场景；8214 行快照，坐标字段逐位一致 |

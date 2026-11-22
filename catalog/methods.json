@@ -995,7 +995,7 @@
         "lifelines.SplineFitter",
         "lifelines.CoxPHFitter(baseline_estimation_method='spline')"
       ],
-      "gap": "lifelines 提供样条累积风险和 PH 样条基线。仓库已对照三种变换尺度、辅助样条回归、加权边际标准化、含背景死亡率的超额风险拟合和逐人期望生存。全因边际标准化及其他基底待核验。",
+      "gap": "lifelines 提供样条累积风险和 PH 样条基线。仓库已对照三种变换尺度、辅助样条回归、含背景死亡率的超额风险拟合、逐人期望生存与加权净生存和全因标准化。其他样条基底与拟合模型的竞争发生率待核验。",
       "validation_targets": [
         "相同结点和系数下的对数风险、密度与生存",
         "分类型删失、左截断、样条调节项与拟合协方差",
@@ -1035,6 +1035,9 @@
         "predict.jm",
         "tvROC",
         "tvBrier",
+        "tvNB",
+        "tvEC",
+        "tvIWEC",
         "JM::jointModel"
       ],
       "license": "GPL-3.0-or-later",
@@ -1048,7 +1051,7 @@
       "validation_targets": [
         "连续纵向与单事件的联合似然和风险积分",
         "带重复观测历史的动态预测及后验区间",
-        "混合类型纵向数据、竞争结局及时间变化预测性能"
+        "ROC、Brier、净获益、期望损失及复杂纵向和事件类型"
       ],
       "sources": [
         {
@@ -1058,6 +1061,10 @@
         {
           "label": "R 动态预测示例",
           "url": "https://drizopoulos.github.io/JMbayes2/articles/Dynamic_Predictions.html"
+        },
+        {
+          "label": "R 动态决策曲线",
+          "url": "https://drizopoulos.github.io/JMbayes2/reference/decision_curves.html"
         },
         {
           "label": "R 共享随机效应最大似然模型",
