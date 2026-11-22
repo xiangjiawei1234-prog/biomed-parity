@@ -1,0 +1,56 @@
+# 非比例风险试验的加权 log-rank 样本量反算
+
+`weighted_logrank_design` 反算达到目标把握度所需的入组率倍数、末次分析时入组人数和各次分析的累计事件数。风险、脱落、入组时段与各层入组比例沿用原计划，所有时段与分层的入组率乘以同一倍数。支持普通 log-rank、Fleming–Harrington 与封顶权重。 [gsDesign2::gs_design_wlr](https://merck.github.io/gsDesign2/reference/gs_design_wlr.html) · [得分矩与越界概率](group-sequential-weighted-logrank.md)
+
+```python
+import numpy as np
+
+from biomed_parity.group_sequential_survival import SurvivalTrial
+from biomed_parity.group_sequential_weighted_logrank import FlemingHarringtonWeight
+from biomed_parity.group_sequential_weighted_logrank_design import weighted_logrank_design
+
+trial = SurvivalTrial(
+    control_hazards=[0.071, 0.083],
+    hazard_durations=[5],
+    control_dropout=0.011,
+    accrual_rates=[11, 13],
+    accrual_durations=[4, 8],
+    allocation_ratio=1.5,
+)
+design = weighted_logrank_design(
+    trial,
+    analysis_times=[25],
+    information_fractions=[0.53, 1],
+    hazard_ratios=[0.94, 0.62],
+    weight=FlemingHarringtonWeight(0.2, 0.4),
+    information_scale="alternative",
+    upper_boundaries=[2.65, 2.16],
+    lower_boundaries=[-0.25, 0],
+    beta=0.12,
+)
+assert np.isclose(design.power, 1 - 0.12)
+print(design.sample_size, design.event_targets)
+```
+
+## 日历与目标把握度
+
+- 只指定 `analysis_times` 时，各次分析在给定日历时点进行。只给末次日历时点并指定 `information_fractions` 时，按累计信息量反算期中时点。两向量等长时，各次期中分析使用日历下限与信息量目标日期的较晚者，末次日历时点固定。
+- 信息分数须严格递增至 1。共享零假设尺度和分别采用两种尺度时，按零假设信息安排日历。共享备择尺度时，按备择信息安排日历。
+- 可指定上下 Z 边界。省略上边界时，支持 Lan–DeMets O’Brien–Fleming 与 Hwang–Shih–DeCani 单侧 α 花费。校准上边界时，`binding=True` 将先前无效性停止计入 α 花费，默认的非约束校准忽略这些停止。计算最终越界概率时，两种校准都应用给定的上下边界。
+- 在给定权重和日历下，共同入组率倍数使信息量成比例变化。标准化均值按倍数的平方根增长。对备择下首次越过上边界的总概率求根，使其等于 `1 - beta`。搜索范围要求所有启用边界的分析具有非负均值漂移，且至少一次可越过的上边界具有正漂移。这一范围内把握度随规模非递减。若早期无效性边界使目标把握度无法达到，返回明确错误。
+
+`trial` 为缩放后的入组计划，`information` 保留各期分层预计人数、事件、双假设信息量与得分漂移，`operating_characteristics` 返回已选尺度上的上、下边界及首次越界概率。`sample_size` 取末次分析日期的累计预计入组数。若原定入组在该日期后继续，`information.planned_enrollment` 为原计划完成后的缩放人数。`event_targets` 为备择下各期的累计预计事件数。预计人数与事件数使用连续量。整数样本规划、自动无效性花费和 MaxCombo 属于后续范围。
+
+## 与 R 参考的口径
+
+gsDesign2 1.2.0 的 `gs_design_wlr` 在固定日历上使用 `gs_info_wlr` 的得分漂移；由信息分数反推出的新期中时点则使用平均风险比的负对数。这里全程使用加权得分漂移。gsDesign2 在其 `h0_info` 设置下，根据缩放后的共享尺度信息量与原备择信息量之比换算入组率。Python 在所选尺度上直接求共同倍数，并以该入组率重算真实的两套矩。R 的 `h1_info` 输出报表内两列信息量使用同一备择尺度，Python 的原始矩始终保留零与备择两列。 [gsDesign2 1.2.0 包装函数源码](https://github.com/Merck/gsDesign2/blob/v1.2.0/R/gs_design_wlr.R) · [分尺度越界概率](group-sequential-weighted-logrank.md#越界概率)
+
+## 本地验证
+
+五个人工案例覆盖固定日历、单期闭式样本量、两种信息量目标日历、日历下限、分段且两臂不同的脱落，以及固定与 α 花费疗效边界。R 4.5.3 参考使用分段积分、`uniroot` 和 mvtnorm 1.4.2 的确定性正态矩形积分。独立 R 参考与 Python 的倍数最大绝对差低于 `1.5e-10`、预计入组人数低于 `2e-8`、边界低于 `6e-11`。两组固定日历再调用 gsDesign2 1.2.0 的公开 `h1_info` 接口，核对规模、事件、漂移、两套概率和边界。包的默认得分积分与分段独立参考有数值差异，两组公开接口的规模倍数差低于 `1.1e-4`，预计入组人数差低于 `0.017`。 [R 参考脚本](../../validation/group_sequential_weighted_logrank_design/oracle.R) · [人工案例](../../validation/group_sequential_weighted_logrank_design/cases.json)
+
+```sh
+R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 \
+  BIOMED_WLR_REFERENCE_LIB="$PWD/.r-lib/wlr-reference" \
+  .venv/bin/python -m pytest -q -W error tests/test_group_sequential_weighted_logrank_design.py
+```

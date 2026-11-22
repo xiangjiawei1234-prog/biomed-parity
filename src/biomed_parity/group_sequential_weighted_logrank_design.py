@@ -1,0 +1,168 @@
+"""Continuous sample size and event requirements for weighted log-rank trials."""
+
+from dataclasses import dataclass
+from typing import Literal
+
+import numpy as np
+from numpy.typing import ArrayLike, NDArray
+from scipy.optimize import brentq
+
+from .group_sequential import _crossings, _information_vector
+from .group_sequential_survival import SurvivalTrial, _scalar, _with_accrual_scale
+from .group_sequential_weighted_logrank import (
+    FlemingHarringtonWeight,
+    ModestLogrankWeight,
+    WeightedLogrankInformation,
+    WeightedLogrankPower,
+    _timeline,
+    weighted_logrank_information,
+    weighted_logrank_power,
+)
+
+
+@dataclass(frozen=True)
+class WeightedLogrankDesign:
+    """Scaled enrollment plan, projected information and crossing probabilities."""
+
+    trial: SurvivalTrial
+    accrual_multiplier: float
+    information: WeightedLogrankInformation
+    operating_characteristics: WeightedLogrankPower
+    target_power: float
+
+    @property
+    def event_targets(self) -> NDArray[np.float64]:
+        """Cumulative projected events under the alternative at each look."""
+        return self.information.counts.total_events
+
+    @property
+    def sample_size(self) -> float:
+        """Expected cumulative enrollment by the final analysis."""
+        return float(self.information.counts.total_enrollment[-1])
+
+    @property
+    def power(self) -> float:
+        return self.operating_characteristics.power
+
+
+def _planned_timing(project, times, fractions, use_alternative):
+    reference = project(times)
+    if len(fractions) == 1:
+        return reference
+    measure = "information" if use_alternative else "null_information"
+    by_time = getattr(reference, measure)
+    final = times[-1]
+    maximum = by_time[-1]
+    if not np.isfinite(maximum) or maximum <= 0:
+        raise ValueError("the final analysis must have positive finite information")
+    adjusted = list(times) if len(times) > 1 else [0.0] * (len(fractions) - 1) + [final]
+    minima = by_time if len(times) > 1 else np.zeros(len(fractions))
+
+    def information_at(time):
+        return getattr(project(time), measure)[0] if time > 0 else 0.0
+
+    for look, fraction in enumerate(fractions[:-1]):
+        target = fraction * maximum
+        if minima[look] < target:
+            adjusted[look] = brentq(lambda time: information_at(time) - target, adjusted[look], final)
+    return reference if np.array_equal(adjusted, times) else project(adjusted)
+
+
+def _accrual_multiplier(information, operating, alternative_information, target_power):
+    upper = operating.upper_boundaries
+    lower = operating.lower_boundaries
+    fractions = operating.alternative.information_fractions
+    active = ~(np.isneginf(lower) & np.isposinf(upper))
+    drift = np.where(active, information.theta * np.sqrt(alternative_information), 0.0)
+    if np.any(drift < 0):
+        raise ValueError("sample-size search requires nonnegative drift at all active analyses")
+    maximum = np.max(drift[np.isfinite(upper)], initial=0.0)
+    if maximum <= 0:
+        raise ValueError("sample-size search requires positive drift at an active efficacy analysis")
+    limiting_lower = np.where((drift > 0) & np.isfinite(lower), -np.inf, lower)
+    limiting_upper = np.where((drift > 0) & np.isfinite(upper), -np.inf, upper)
+    limit = _crossings(fractions, limiting_lower, limiting_upper)[0].sum()
+    if target_power >= limit:
+        raise ValueError("the stopping boundaries cannot attain the target power at finite enrollment")
+    direction = drift / maximum
+
+    def objective(strength):
+        shift = direction * strength
+        return _crossings(fractions, lower - shift, upper - shift)[0].sum() - target_power
+
+    if objective(0.0) >= 0:
+        raise ValueError("target power must exceed the efficacy probability at zero drift")
+    high = 1.0
+    while objective(high) < 0:
+        high *= 2
+        if not np.isfinite(high):
+            raise ValueError("the stopping boundaries do not give a finite sample size")
+    strength = brentq(objective, 0.0, high, xtol=1e-12, rtol=1e-12)
+    with np.errstate(over="ignore", under="ignore"):
+        multiplier = np.square(strength / maximum)
+    if not np.isfinite(multiplier) or multiplier <= 0:
+        raise ValueError("the required accrual multiplier is outside the representable range")
+    return float(multiplier)
+
+
+def weighted_logrank_design(
+    trial: SurvivalTrial,
+    *,
+    analysis_times: ArrayLike,
+    information_fractions: ArrayLike | None = None,
+    hazard_ratios: ArrayLike | None = None,
+    weight: str | FlemingHarringtonWeight | ModestLogrankWeight = "logrank",
+    information_scale: Literal["null", "alternative", "separate"] = "null",
+    upper_boundaries: ArrayLike | None = None,
+    lower_boundaries: ArrayLike | None = None,
+    alpha: float = 0.025,
+    beta: float = 0.1,
+    spending: str = "ldof",
+    parameter: float | None = None,
+    binding: bool = False,
+) -> WeightedLogrankDesign:
+    """Solve one common accrual multiplier at fixed information/calendar timing.
+
+    Provide calendar looks alone, a final calendar time with information
+    fractions, or a calendar minimum for each fraction. The fractions are
+    defined under the null for the null and separate scales and under the
+    alternative for the alternative scale. Fixed stopping boundaries and
+    alpha-spent efficacy with fixed futility are supported.
+
+    Drift must be nonnegative at each active analysis so that power is
+    nondecreasing with enrollment, with positive drift at an efficacy look.
+    The returned enrollment and event projections are continuous expectations.
+    """
+    times = _timeline(analysis_times, "analysis_times")
+    fractions = (
+        np.ones(1) if information_fractions is None else _information_vector(np.atleast_1d(information_fractions))
+    )
+    if len(times) > 1 and len(fractions) > 1 and times.shape != fractions.shape:
+        raise ValueError("provide one final analysis time or a calendar minimum for each information fraction")
+    beta = _scalar(beta, "beta", positive=True)
+    if beta >= 0.5 or 1 - beta == 1:
+        raise ValueError("beta must be in (0, 0.5) and yield a target power below 1")
+    if information_scale not in ("null", "alternative", "separate"):
+        raise ValueError("information_scale must be 'null', 'alternative' or 'separate'")
+
+    def project(schedule):
+        return weighted_logrank_information(trial, analysis_times=schedule, hazard_ratios=hazard_ratios, weight=weight)
+
+    baseline = _planned_timing(project, times, fractions, information_scale == "alternative")
+    operating = weighted_logrank_power(
+        baseline, upper_boundaries=upper_boundaries, lower_boundaries=lower_boundaries,
+        information_scale=information_scale, alpha=alpha, spending=spending, parameter=parameter, binding=binding,
+    )
+    alternative = baseline.null_information if information_scale == "null" else baseline.information
+    target_power = 1 - beta
+    multiplier = _accrual_multiplier(baseline, operating, alternative, target_power)
+    with np.errstate(over="ignore", under="ignore"):
+        scaled_trial = _with_accrual_scale(trial, multiplier)
+    information = weighted_logrank_information(
+        scaled_trial, analysis_times=baseline.analysis_times, hazard_ratios=hazard_ratios, weight=weight,
+    )
+    achieved = weighted_logrank_power(
+        information, upper_boundaries=operating.upper_boundaries, lower_boundaries=operating.lower_boundaries,
+        information_scale=information_scale,
+    )
+    return WeightedLogrankDesign(scaled_trial, multiplier, information, achieved, target_power)

@@ -1,6 +1,3 @@
-args <- commandArgs(trailingOnly = TRUE)
-if (length(args) != 1L) stop("usage: Rscript oracle.R cases.json")
-cases <- jsonlite::read_json(args[1], simplifyVector = FALSE)
 suppressPackageStartupMessages(library(gsDesign2))
 
 design_inputs <- function(case) {
@@ -139,7 +136,10 @@ independent_power <- function(info, settings) {
         if (any(lo >= hi)) return(0)
         if (length(lo) == 1) return(pnorm(hi) - pnorm(lo))
         # Miwa uses deterministic integration for these small normal rectangles.
-        as.numeric(mvtnorm::pmvnorm(lower = pmax(lo, -12), upper = pmin(hi, 12), corr = corr,
+        lo <- pmax(lo, -12)
+        hi <- pmin(hi, 12)
+        if (any(lo >= hi)) return(0)
+        as.numeric(mvtnorm::pmvnorm(lower = lo, upper = hi, corr = corr,
                                     algorithm = mvtnorm::Miwa(steps = 512)))
     }
     at_look <- function(k, lo, hi, corr, side) {
@@ -177,19 +177,24 @@ independent_power <- function(info, settings) {
     list(upper = summarize("upper", upper), lower = summarize("lower", lower))
 }
 
-results <- lapply(cases, function(case) {
-    info <- independent_moments(case)
-    result <- list(id = case$id, information = info)
-    if (!is.null(case$power)) result$power <- independent_power(info, case$power)
-    if (is.null(case$experimental_dropout)) {
-        inputs <- design_inputs(case)
-        result$gsDesign2 <- list(information = do.call(gs_info_wlr, inputs))
-        if (!is.null(case$power)) result$gsDesign2$power <- reference_power(inputs, case)
-    }
-    result
-})
-cat(jsonlite::toJSON(list(R = as.character(getRversion()),
-                          gsDesign2 = as.character(packageVersion("gsDesign2")),
-                          npsurvSS = as.character(packageVersion("npsurvSS")),
-                          mvtnorm = as.character(packageVersion("mvtnorm")), cases = results),
-                     auto_unbox = TRUE, digits = 17, pretty = TRUE, na = "string"), "\n", sep = "")
+if (sys.nframe() == 0L) {
+    args <- commandArgs(trailingOnly = TRUE)
+    if (length(args) != 1L) stop("usage: Rscript oracle.R cases.json")
+    cases <- jsonlite::read_json(args[1], simplifyVector = FALSE)
+    results <- lapply(cases, function(case) {
+        info <- independent_moments(case)
+        result <- list(id = case$id, information = info)
+        if (!is.null(case$power)) result$power <- independent_power(info, case$power)
+        if (is.null(case$experimental_dropout)) {
+            inputs <- design_inputs(case)
+            result$gsDesign2 <- list(information = do.call(gs_info_wlr, inputs))
+            if (!is.null(case$power)) result$gsDesign2$power <- reference_power(inputs, case)
+        }
+        result
+    })
+    cat(jsonlite::toJSON(list(R = as.character(getRversion()),
+                              gsDesign2 = as.character(packageVersion("gsDesign2")),
+                              npsurvSS = as.character(packageVersion("npsurvSS")),
+                              mvtnorm = as.character(packageVersion("mvtnorm")), cases = results),
+                         auto_unbox = TRUE, digits = 17, pretty = TRUE, na = "string"), "\n", sep = "")
+}
