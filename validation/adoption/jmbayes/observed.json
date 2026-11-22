@@ -1,0 +1,156 @@
+{
+  "jmbayes": "0.8.0",
+  "system": "macOS arm64, CPU",
+  "long": {
+    "python": "3.12.7",
+    "numpy": "2.1.3",
+    "torch": "2.15.0",
+    "pandas": "3.1.1",
+    "n_subjects": 100,
+    "n_visits": 453,
+    "fit_options": {
+      "n_iter": 1200,
+      "n_burnin": 500,
+      "dtype": "float32"
+    },
+    "maximum_follow_up": 4.32486351057887,
+    "requested_horizons": [
+      1.5,
+      2.0,
+      3.0,
+      4.5
+    ],
+    "max_rhat": {
+      "gaussian": 1.017654572368013,
+      "binomial": 1.7275342662268758
+    },
+    "hazard_ratios": [
+      {
+        "index": "z",
+        "HR": 0.6162647561207649,
+        "2.5%": 0.45260205594947717,
+        "97.5%": 0.8821994723662966,
+        "P": 0.0
+      },
+      {
+        "index": "value(marker)",
+        "HR": 1.646568494493752,
+        "2.5%": 1.0305799505093893,
+        "97.5%": 2.607168724770642,
+        "P": 0.041428571428571426
+      },
+      {
+        "index": "value(binary_marker)",
+        "HR": 2.3304045138845693,
+        "2.5%": 0.7654036877972972,
+        "97.5%": 9.900673490560964,
+        "P": 0.22142857142857142
+      }
+    ],
+    "default": [
+      {
+        "id": 4,
+        "exit": 1.5,
+        "pred_CIF": 0.0,
+        "low_CIF": 0.0,
+        "upp_CIF": 0.0
+      },
+      {
+        "id": 4,
+        "exit": 2.0,
+        "pred_CIF": 0.21879843067474883,
+        "low_CIF": 0.0971766498036283,
+        "upp_CIF": 0.3322554556784094
+      },
+      {
+        "id": 4,
+        "exit": 3.0,
+        "pred_CIF": 0.6082474031504324,
+        "low_CIF": 0.3792068092135583,
+        "upp_CIF": 0.8050463307805072
+      }
+    ],
+    "r_sampling": [
+      {
+        "id": 4,
+        "exit": 1.5,
+        "pred_CIF": 0.0,
+        "low_CIF": 0.0,
+        "upp_CIF": 0.0
+      },
+      {
+        "id": 4,
+        "exit": 2.0,
+        "pred_CIF": 0.2084900069676906,
+        "low_CIF": 0.10989126571215846,
+        "upp_CIF": 0.3243206222100117
+      },
+      {
+        "id": 4,
+        "exit": 3.0,
+        "pred_CIF": 0.5909328309459166,
+        "low_CIF": 0.3835306543685644,
+        "upp_CIF": 0.7928086556238422
+      }
+    ],
+    "runtime_warnings": [
+      "divide by zero encountered in matmul",
+      "invalid value encountered in matmul",
+      "overflow encountered in matmul"
+    ]
+  },
+  "short": {
+    "python": "3.12.7",
+    "numpy": "2.1.3",
+    "torch": "2.15.0",
+    "pandas": "3.1.1",
+    "n_subjects": 100,
+    "n_visits": 453,
+    "fit_options": {
+      "n_iter": 160,
+      "n_burnin": 80,
+      "dtype": "float64"
+    },
+    "maximum_follow_up": 4.32486351057887,
+    "requested_horizons": [
+      1.5,
+      2.0,
+      3.0,
+      4.5
+    ],
+    "max_rhat": {
+      "gaussian": 50.394260066796924,
+      "binomial": 1.707420763000503
+    },
+    "hazard_ratios": [
+      {
+        "index": "z",
+        "HR": 0.6439174422697402,
+        "2.5%": 0.547093767441061,
+        "97.5%": 0.8380846256019435,
+        "P": 0.0
+      },
+      {
+        "index": "value(marker)",
+        "HR": 1.6761407072795387,
+        "2.5%": 1.1707043539568456,
+        "97.5%": 2.3301645141353062,
+        "P": 0.0
+      },
+      {
+        "index": "value(binary_marker)",
+        "HR": 1.5299761416293876,
+        "2.5%": 0.9555709352380211,
+        "97.5%": 2.2652245754276117,
+        "P": 0.1125
+      }
+    ],
+    "prediction_error": "Matrix is not positive definite",
+    "runtime_warnings": [
+      "divide by zero encountered in matmul",
+      "invalid value encountered in divide",
+      "invalid value encountered in matmul",
+      "overflow encountered in matmul"
+    ]
+  }
+}
