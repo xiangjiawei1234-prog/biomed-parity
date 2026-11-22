@@ -32,12 +32,13 @@ class RoystonParmarFit:
     timescale: TimeScale
     log_likelihood: float
     n_observations: int
+    relative_survival: bool = False
 
     def predict(
         self, time: ArrayLike, design: ArrayLike | None = None, *,
         ancillary: Mapping[int, ArrayLike] | None = None, entry: ArrayLike | None = None,
     ) -> RoystonParmarResult:
-        """Predict distribution values at supplied profile rows, optionally after entry."""
+        """Predict model distribution values, which are net values for a relative fit."""
         ancillary = {} if ancillary is None else ancillary
         if not isinstance(ancillary, Mapping) or set(ancillary) - set(self.ancillary_coefficients):
             raise ValueError("ancillary prediction inputs must use fitted gamma indices")
@@ -112,6 +113,33 @@ def _survival_intervals(left, right, entry, weights):
     return _ObservationIntervals(np.maximum(lower, entry), upper, entry, exact, weights, keep)
 
 
+class _BackgroundHazard(NamedTuple):
+    event: NDArray[np.bool_]
+    log_event_hazard: NDArray[np.float64]
+    interval: NDArray[np.bool_]
+    log_interval_survival: NDArray[np.float64]
+
+
+def _background_hazard(values, intervals):
+    if values is None:
+        return None
+    try:
+        values = np.broadcast_to(_real_array(values, "background_hazard"), intervals.keep.shape)[intervals.keep]
+    except ValueError as error:
+        raise ValueError("background_hazard must be numeric and scalar or have one value per observation") from error
+    failures = np.isfinite(intervals.right)
+    censored = failures & ~intervals.exact
+    if not np.isfinite(values[failures]).all() or np.any(values[failures] < 0) or np.any(values[censored] > 1):
+        raise ValueError("background_hazard must give nonnegative event rates and interval probabilities in [0, 1]")
+    background_events = intervals.exact & (values > 0)
+    background_intervals = censored & (values > 0)
+    with np.errstate(divide="ignore"):
+        return _BackgroundHazard(
+            background_events, np.log(values[background_events]),
+            background_intervals, np.log1p(-values[background_intervals]),
+        )
+
+
 class _LinkTerms(NamedTuple):
     log_survival: NDArray[np.float64]
     log_cdf: NDArray[np.float64]
@@ -141,7 +169,7 @@ def _link_terms(eta, scale):
         np.where(finite, np.exp(log_cdf_score), 0), density_score)
 
 
-def _log_likelihood_terms(eta_low, eta_high, eta_entry, sloped, exact, log_jacobian, scale):
+def _log_likelihood_terms(eta_low, eta_high, eta_entry, sloped, exact, log_jacobian, scale, background=None):
     with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
         low, high, entry = (_link_terms(eta, scale) for eta in (eta_low, eta_high, eta_entry))
         use_cdf = high.log_cdf < -_LOG_TWO
@@ -158,6 +186,22 @@ def _log_likelihood_terms(eta_low, eta_high, eta_entry, sloped, exact, log_jacob
         score_low[exact] = low.density_score[exact]
         score_high[exact] = 0
         score_slope = np.divide(1, sloped, out=np.zeros_like(sloped), where=exact)
+        if background is not None:
+            e = background.event
+            log_background_density = low.log_survival[e] + background.log_event_hazard
+            log_total_density = np.logaddexp(log_difference[e], log_background_density)
+            log_derivative = low.log_density[e] + log_jacobian[e]
+            score_slope[e] = np.exp(log_derivative - log_total_density)
+            score_low[e] = (np.exp(log_difference[e] - log_total_density) * low.density_score[e]
+                            + np.exp(log_background_density - log_total_density) * low.survival_score[e])
+            log_difference[e] = log_total_density
+
+            c = background.interval
+            log_ratio = high.log_survival[c] - low.log_survival[c] + background.log_interval_survival
+            log_difference[c] = low.log_survival[c] + _log_complement(np.minimum(log_ratio, 0))
+            interval_probability = -np.expm1(log_ratio)
+            score_low[c] = low.survival_score[c] / interval_probability
+            score_high[c] = -np.exp(log_ratio) * high.survival_score[c] / interval_probability
         value = log_difference - entry.log_survival
     return value, score_low, score_high, -entry.survival_score, score_slope
 
@@ -182,14 +226,20 @@ def royston_parmar_log_likelihood(
     left: ArrayLike, right: ArrayLike, gamma: ArrayLike, *, knots: ArrayLike = _DEFAULT_KNOTS,
     scale: RoystonParmarScale = "hazard", timescale: TimeScale = "log",
     entry: ArrayLike | None = None, weights: ArrayLike | None = None,
+    background_hazard: ArrayLike | None = None,
 ) -> float:
     """Weighted likelihood for exact events and left, right, or interval censoring.
 
     Equal endpoints are exact events, zero lower bounds indicate left
     censoring, and infinite upper bounds indicate right censoring. Entry
-    conditions each observation on survival past its entry time.
+    conditions each observation on survival past its entry time. With
+    background_hazard, exact events take a known population hazard, finite
+    censoring intervals a population death probability, and right-censored
+    rows ignore the value. The log likelihood omits population survival
+    constants independent of the spline parameters.
     """
     intervals = _survival_intervals(left, right, entry, weights)
+    background = _background_hazard(background_hazard, intervals)
     _, gamma, knots = _broadcast_inputs(np.zeros(intervals.keep.shape), gamma, knots, scale, timescale)
     if gamma.ndim != 2:
         raise ValueError("gamma and knots require one row per observation or one common vector")
@@ -199,7 +249,7 @@ def royston_parmar_log_likelihood(
         upper, _ = _score_at(intervals.right, gamma, knots, timescale)
         at_entry, _ = _score_at(intervals.entry, gamma, knots, timescale)
         values, *_ = _log_likelihood_terms(lower, upper, at_entry, slopes, intervals.exact,
-            _jacobian(intervals, timescale), scale)
+            _jacobian(intervals, timescale), scale, background)
     return float(intervals.weights @ values) if np.isfinite(values).all() else -np.inf
 
 
@@ -349,7 +399,7 @@ def fit_royston_parmar(
     n_internal_knots: int | None = None, boundary_knots: ArrayLike | None = None,
     scale: RoystonParmarScale = "hazard", timescale: TimeScale = "log", entry: ArrayLike | None = None,
     weights: ArrayLike | None = None, ancillary: Mapping[int, ArrayLike] | None = None,
-    initial: ArrayLike | None = None,
+    initial: ArrayLike | None = None, background_hazard: ArrayLike | None = None,
 ) -> RoystonParmarFit:
     """Fit an RP regression with common knots supplied in the selected time units.
 
@@ -359,8 +409,11 @@ def fit_royston_parmar(
     index order. Design matrices exclude the intercept. Set
     n_internal_knots to request automatic knot selection. With no knot
     arguments the default no-interior-knot design retains (-10, 10).
+    Supply background_hazard to estimate the excess-risk distribution under
+    known population hazards, using the same convention as the log likelihood.
     """
     intervals = _survival_intervals(left, right, entry, weights)
+    background = _background_hazard(background_hazard, intervals)
     if not np.isfinite(intervals.right).any():
         raise ValueError("fitting requires at least one observed event or finite censoring interval")
     if n_internal_knots is not None or boundary_knots is not None:
@@ -399,7 +452,7 @@ def fit_royston_parmar(
 
     def loss(beta):
         values, l, r, e, d = _log_likelihood_terms(low.predictor(beta), high.predictor(beta),
-            at_entry.predictor(beta), derivative @ beta, intervals.exact, log_jacobian, scale)
+            at_entry.predictor(beta), derivative @ beta, intervals.exact, log_jacobian, scale, background)
         if not np.isfinite(values).all() or not all(np.isfinite(a).all() for a in (l, r, e, d)):
             return np.inf, np.full_like(beta, np.nan)
         gradient = (low.basis.T @ (relative_weights * l) + high.basis.T @ (relative_weights * r)
@@ -446,4 +499,5 @@ def fit_royston_parmar(
             ancillary_coefficients[j] = parameters[start:stop]
             start = stop
     return RoystonParmarFit(parameters[:knots.size], parameters[knots.size:location_stop], ancillary_coefficients,
-        covariance, knots.copy(), scale, timescale, -total * float(best.fun), intervals.left.size)
+        covariance, knots.copy(), scale, timescale, -total * float(best.fun), intervals.left.size,
+        background_hazard is not None)
