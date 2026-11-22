@@ -22,6 +22,7 @@
 | [组序贯设计](methods/group-sequential.md) | gsDesign 3.11.0 | 13 个边界案例，含对称双侧、约束性和非约束性无效边界、越界概率与条件把握度。极端花费及密集期中分析另核对积分误差 |
 | [生存终点样本量与日历](methods/group-sequential-survival.md) | gsDesign 3.11.0 | 15 个固定和组序贯场景，含分层入组、不同脱落率、事件目标和日历反算 |
 | [非比例风险加权 log-rank](methods/group-sequential-weighted-logrank.md) | gsDesign2 1.2.0、npsurvSS 1.1.0、mvtnorm | 5 个分层、非恒定风险或分段脱落的设计，独立核对得分矩、边界与越界概率 |
+| [加权 log-rank 样本量反算](methods/group-sequential-weighted-logrank-design.md) | gsDesign2 1.2.0、独立 R 求根 | 5 组连续入组量设计，核对分析时间、事件数、越界概率及目标把握度 |
 | [组序贯重复推断](methods/group-sequential-inference.md) | gsDesign 3.11.0 | 10 组重复及序贯 p 值与正态重复区间 |
 | [精确二项组序贯](methods/group-sequential-binomial.md) | gsDesign 3.11.0 | 10 组越界、条件概率、伤害、整数疗效界和 SPRT |
 | [精确二项疗效推断](methods/group-sequential-binomial-inference.md) | gsDesign 3.11.0、4.0.0 | 6 组重复和序贯 p 值及区间，5 组固定期次 Clopper–Pearson 区间 |
@@ -43,6 +44,7 @@
 | [调查权重校准](methods/survey-calibration.md) | survey 4.5 | 15 组线性、raking 和 logit，有界、重复权重和一阶段校准总量 |
 | [调查 jackknife 权重生成](methods/survey-jackknife.md) | survey 4.5 | 13 组 JK1/JKn、有限总体修正、孤立 PSU、均值与总量 |
 | [调查 BRR/Fay 权重生成](methods/survey-brr.md) | survey 4.5 | 17 组 PSU 配对、拆分、合并、权重与协方差，另对照 186 个 Hadamard 矩阵 |
+| [调查 Bootstrap 权重生成](methods/survey-bootstrap.md) | survey 4.5 | 10 组方案、176 组抽样及 1,470 个因子，核对完整与调查域均值、总量与方差 |
 | [重复权重 GLM](methods/survey-glm.md) | survey 4.5 | 7 组 Gaussian 和二元 quasibinomial，核对 17 个结果字段 |
 | [REML Meta 分析](methods/meta-reml.md) | metafor 5.0-1 | 19 个区间和假设检验场景，含 Knapp–Hartung 和异质性剖面似然 |
 | [多层 Meta 分析](methods/meta-multilevel.md) | metafor 5.0-1，clubSandwich 0.7.0 | 8 个相关采样及多层场景，含方差剖面区间、CR2 和 HTZ |

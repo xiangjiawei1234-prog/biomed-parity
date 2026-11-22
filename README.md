@@ -44,6 +44,7 @@
 | 临床试验设计 | `group_sequential.efficacy_boundaries`、`symmetric_boundaries`、`efficacy_futility_boundaries`、`crossing_probabilities`、`conditional_power` | gsDesign 3.11.0 | 13 个边界方案（HSD/LDOF、单侧/双侧、约束/非约束无效界）；25 组越界概率与条件把握度 |
 | 临床试验设计 | `group_sequential_survival.fixed_survival_design`、`group_sequential_survival_design` | gsDesign 3.11.0 | 15 组固定和组序贯设计，含分层入组、脱落、事件数量和分析日历 |
 | 临床试验设计 | `group_sequential_weighted_logrank.weighted_logrank_information`、`weighted_logrank_power` | gsDesign2 1.2.0、npsurvSS 1.1.0 | 5 组非比例风险设计，含分层、分段脱落、得分矩、信息及越界概率 |
+| 临床试验设计 | `group_sequential_weighted_logrank_design.weighted_logrank_design` | gsDesign2 1.2.0、独立 R 反算 | 5 个固定日历或按信息量分析的样本量与事件数反算 |
 | 临床试验设计 | `group_sequential_inference.repeated_pvalues`、`repeated_confidence_intervals` | gsDesign 3.11.0 | 10 组正态重复推断，含信息时间调整、单侧和对称区间 |
 | 临床试验设计 | `group_sequential_binomial` 的精确越界、整数疗效界和 SPRT | gsDesign 3.11.0 | 10 组单样本二项边界、条件越界和伤害停止 |
 | 临床试验设计 | `group_sequential_binomial_inference` | gsDesign 3.11.0、4.0.0 | 6 组序贯 p 值及区间、5 组固定期次疗效区间 |
@@ -76,6 +77,7 @@
 | 抽样调查 | `survey_calibration.calibrate`、`calibrate_replicates`、`calibrated_total` | survey 4.5 | 15 组线性、raking 和 logit 校准，含有限界、重复权重和 Taylor 方差 |
 | 抽样调查 | `survey_jackknife.as_svrepdesign` | survey 4.5 | 13 组 JK1/JKn 权重生成、有限总体修正和孤立 PSU |
 | 抽样调查 | `survey_brr.brr_replicate_design`、`brr_hadamard` | survey 4.5 | 17 组 BRR/Fay 设计与处理规则，186 个自动矩阵逐元素对照 |
+| 抽样调查 | `survey_bootstrap.as_svrepdesign` | survey 4.5 | 10 组 Canty–Davison、Rao–Wu、Preston 权重生成，含确定性 PSU 和三阶段设计 |
 | 抽样调查 | `survey_glm.svyglm` | survey 4.5 | 7 组重复权重 Gaussian 与二元 quasibinomial 回归 |
 | 证据综合 | `meta_analysis.meta_reml` | metafor 5.0-1 | 19 组区间与检验；Knapp–Hartung、预测区间、异质性剖面似然 |
 | 证据综合 | `meta_multilevel.meta_multilevel`、`meta_cluster_robust` | metafor 5.0-1、clubSandwich 0.7.0 | 8 个嵌套/交叉方案；嵌套与交叉随机项、已知相关核、CR0–CR2、HTZ |

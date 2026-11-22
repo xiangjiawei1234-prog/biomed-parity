@@ -299,7 +299,8 @@
         "binomialSPRT",
         "toBinomialExact",
         "gsDesign2::gs_info_wlr",
-        "gsDesign2::gs_power_wlr"
+        "gsDesign2::gs_power_wlr",
+        "gsDesign2::gs_design_wlr"
       ],
       "license": "GPL-3.0-or-later",
       "assessment": "workflow_gap",
@@ -314,7 +315,7 @@
         "标准正态模型中单侧和双侧边界、累计花费与效能",
         "绑定和非绑定无效界值、条件效能",
         "分层入组、事件进度及实际分析时间",
-        "非比例风险及分段脱落下加权 log-rank 得分矩和组序贯越界概率"
+        "非比例风险及分段脱落下加权 log-rank 得分矩、越界概率和入组量反算"
       ],
       "sources": [
         {
@@ -344,6 +345,10 @@
         {
           "label": "非比例风险加权 log-rank 组序贯",
           "url": "https://merck.github.io/gsDesign2/reference/gs_power_wlr.html"
+        },
+        {
+          "label": "加权 log-rank 组序贯样本量",
+          "url": "https://merck.github.io/gsDesign2/reference/gs_design_wlr.html"
         },
         {
           "label": "Python gsdesign",
@@ -524,7 +529,7 @@
       ],
       "gap": "svy 已公开提供线性化、复制权重、校准、分类表和设计校正 GLM，并记录部分与 R 不同的约定。审阅的候选工作流未展示 `twophase` 两阶段抽样和调查设计校正 Cox 的整套行为。",
       "validation_targets": [
-        "同设计的 Taylor 与 BRR/Fay、Jackknife 估计和方差",
+        "同设计的 Taylor 与 BRR/Fay、Jackknife、Bootstrap 估计和方差",
         "域估计及孤立 PSU 约定",
         "两阶段设计和调查加权 Cox 回归"
       ],
