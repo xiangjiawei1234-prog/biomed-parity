@@ -56,6 +56,8 @@
 | [自动选结点](methods/royston-parmar-regression.md#自动选结点) | flexsurv 2.3.2 | 4 组结点、系数及似然，含两种时间尺度、分数权重与不同删失形式 |
 | [样条生存的边际标准化](methods/royston-parmar-standardization.md) | flexsurv 2.3.2 | 3 组、9 个估计量组合，核对加权生存、风险、RMST、分位数、对比与 delta 区间 |
 | [样条边际标准化的参数 Bootstrap](methods/royston-parmar-bootstrap.md) | flexsurv 2.3.2、2.4.0 | 3 组、972 个逐次预测，含两种对比、标准误和 80%、90%、95% 区间 |
+| [高斯纵向–生存联合最大似然](methods/joint-gaussian.md) | JM 1.5-2、独立 R 积分和优化 | 3 组固定参数似然与 3 组拟合，含随机斜率、延迟进入、条件似然与协方差 |
+| [联合模型地标风险](methods/joint-prediction.md) | JMbayes2 0.6-6、独立 R 积分 | 5 组独立风险场景及 1,200 组公开模型抽样，核对风险均值和逐次条件概率 |
 | [区间删失非参数生存](methods/interval-censoring.md) | icenReg 2.0.16 | 8 组开闭端点、最大交集、质量和似然 |
 | [区间删失半参数回归](methods/interval-regression.md) | icenReg 2.0.16 | 6 组比例风险和比例优势，核对权重、系数、似然及生存 |
 | [区间删失病例 Bootstrap](methods/interval-bootstrap.md) | icenReg 2.0.16 | 2 组 26 次成功重拟合及 1 次失败，核对系数、协方差与 Wald 推断 |
@@ -84,6 +86,7 @@
 - [edgePython 与 InMoose](../validation/adoption/inmoose/README.md) 对照 edgeR，有效样本为两个 96 × 8 矩阵。edgePython 0.5.1 在 v4、legacy、固定和自动离散度场景的 4,032 个比较值通过。
 - [pylimma、InMoose 与 edgePython](../validation/adoption/limma/README.md) 对照普通拟合、分块随机相关和质量权重。方阵权重的兼容做法单列。
 - [PyDESeq2](methods/deseq2-adoption.md) 在 12 样本、240 匿名特征的合成矩阵上与 R 得到相同的两套 Wald 显著集合。报告另含 VST 的差异和 LRT 接口核对。
+- [jmbayes 0.8.0](../validation/adoption/jmbayes/README.md) 在 100 位人工受试者的连续及二元标志物上运行了贝叶斯拟合和动态预测。保留两种预测模式、收敛诊断和预测异常的运行记录。
 
 ## 复现
 

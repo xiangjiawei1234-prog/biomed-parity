@@ -12,6 +12,7 @@ from biomed_parity.joint_gaussian import (
     fit_gaussian_joint,
     gaussian_joint_log_likelihood,
 )
+from biomed_parity.joint_prediction import JointPredictionDraw, dynamic_survival_prediction
 
 
 REFERENCE_DIR = Path(__file__).resolve().parents[1] / "validation" / "joint_gaussian"
@@ -114,6 +115,27 @@ def test_periods_without_events_are_on_the_boundary():
     short_fit = fit_gaussian_joint(*observed, **options, max_iterations=1)
     assert not short_fit.converged
     assert short_fit.covariance is None
+
+
+def test_fit_predicts_new_subject_using_both_design_rows():
+    case = CASES["fit"][0]
+    data = EXPECTED["fit"][case["id"]]
+    observed, options = _data_options(case, data)
+    result = fit_gaussian_joint(*observed, **options, compute_covariance=False)
+    p = result.parameters
+    x, z = 1., -0.7
+    history = ([0.1, 0.7], [1.4, 1.7], 1.0, [1., 1.3, 4.2])
+    prediction = result.predict_survival(*history, longitudinal_covariates=[x], survival_covariates=[z])
+    draw = JointPredictionDraw(
+        p.longitudinal_intercept + x * p.longitudinal_coefficients[0], p.longitudinal_slope,
+        p.residual_sd, p.random_effect_covariance, p.baseline_rates, p.association,
+        z * p.survival_coefficients[0],
+    )
+    reference = dynamic_survival_prediction(*history, [draw], baseline_breakpoints=case["breakpoints"])
+    np.testing.assert_array_equal(prediction.risk, reference.risk)
+    assert prediction.risk_credible_intervals is None
+    with pytest.raises(ValueError, match="survival_covariates must match"):
+        result.predict_survival(*history, longitudinal_covariates=[x])
 
 
 @pytest.mark.parametrize(

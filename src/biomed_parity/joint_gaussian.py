@@ -10,6 +10,8 @@ from scipy.linalg import cho_factor, cho_solve
 from scipy.optimize import minimize
 from scipy.special import exprel, logsumexp, roots_hermitenorm
 
+from .joint_prediction import DynamicSurvivalPrediction, JointPredictionDraw, dynamic_survival_prediction
+
 
 @dataclass(frozen=True)
 class GaussianJointParameters:
@@ -46,6 +48,35 @@ class GaussianJointFit:
     message: str
     covariance: NDArray[np.float64] | None
     parameter_names: tuple[str, ...]
+
+    def predict_survival(
+        self,
+        measurement_times: ArrayLike,
+        measurements: ArrayLike,
+        landmark: float,
+        horizons: ArrayLike,
+        *,
+        longitudinal_covariates: ArrayLike = (),
+        survival_covariates: ArrayLike = (),
+        quadrature_order: int = 48,
+    ) -> DynamicSurvivalPrediction:
+        """Predict conditional risks for one subject at the fitted parameters."""
+        p = self.parameters
+        marker = _finite(longitudinal_covariates, "longitudinal_covariates")
+        survival = _finite(survival_covariates, "survival_covariates")
+        if marker.shape != np.shape(p.longitudinal_coefficients):
+            raise ValueError("longitudinal_covariates must match the fitted longitudinal coefficient vector")
+        if survival.shape != np.shape(p.survival_coefficients):
+            raise ValueError("survival_covariates must match the fitted survival coefficient vector")
+        draw = JointPredictionDraw(
+            p.longitudinal_intercept + float(np.dot(marker, p.longitudinal_coefficients)),
+            p.longitudinal_slope, p.residual_sd, p.random_effect_covariance, p.baseline_rates,
+            p.association, float(np.dot(survival, p.survival_coefficients)),
+        )
+        return dynamic_survival_prediction(
+            measurement_times, measurements, landmark, horizons, [draw],
+            baseline_breakpoints=self.baseline_breakpoints, quadrature_order=quadrature_order,
+        )
 
 
 def _finite(value, name):

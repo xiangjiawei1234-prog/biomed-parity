@@ -22,6 +22,12 @@ components = gaussian_joint_log_likelihood(*observed, fit.parameters, **design)
 print(fit.parameters.association, fit.parameters.baseline_rates)
 print(dict(zip(fit.parameter_names, fit.covariance.diagonal() ** 0.5)))
 print(components.individual[:3])
+
+prediction = fit.predict_survival(
+    [0.1, 0.7], [1.4, 1.7], landmark=1.0, horizons=[1.0, 1.3, 4.2],
+    longitudinal_covariates=[1.0], survival_covariates=[-0.7],
+)
+print(prediction.risk)
 ```
 
 ## 模型与数据
@@ -31,6 +37,7 @@ print(components.individual[:3])
 - 事件处于断点时归入新时段。给定参数时可传入零基线率与半正定潜在协方差。一个无事件、无入组前暴露的时段，其基线率估计为零。有入组前暴露时，无事件时段的风险仍可能由入组选择与纵向分布联合估得。
 - 条件事件风险为基线风险乘以 `exp(固定生存偏移 + association × 当前纵向均值)`。解析累计风险按各时段积分。`individual` 包含纵向密度、给定纵向史的边际生存贡献和延迟进入条件化项，`longitudinal` 为未按入组选择条件化的边际纵向密度。延迟进入项使用进入时点对群体随机效应分布积分的生存概率。
 - `GaussianJointFit` 返回估计、总对数似然、收敛标志和优化信息。协方差来自边际似然的观测信息矩阵，按 `parameter_names` 排列于原尺度，随机效应协方差矩阵使用下三角元素。对结构性零率保留零行列。在求解未收敛、可估风险落在边界附近或信息矩阵非正定时，返回 `None`。可通过 `compute_covariance=False` 跳过计算。
+- `fit.predict_survival` 将新受试者的两组协变量代入相应固定效应，再按给定测量与地标生存史计算远期风险。该接口给出拟合参数下的点估计。 [给定多组参数的预测与区间](joint-prediction.md)
 - 使用高斯–Hermite 求积对共享随机效应积分。关联效应、时间尺度或随机斜率较大时，可以提高 `quadrature_order`，比较积分和拟合结果的稳定性。当前路径覆盖单高斯标志物、当前值关联与单事件右删失。多标志物、非高斯观测、斜率关联、复发和竞争事件、贝叶斯拟合属于后续范围。
 
 ## 本地验证
