@@ -28,7 +28,8 @@
         "三种闭式参数分布的 fitdistr 平滑，以及平滑 AUC 与固定特异度灵敏度的 Bootstrap 区间",
         "配对与独立样本的平滑曲线完整及部分 AUC、Bootstrap 标准误与检验",
         "普通及高斯卷积对数凹密度的 ROC 曲线、完整及部分 AUC",
-        "两种对数凹平滑的 AUC 和灵敏度区间、配对及独立样本检验"
+        "两种对数凹平滑的 AUC 和灵敏度区间、配对及独立样本检验",
+        "经验及平滑曲线在固定灵敏度或特异度上的配对和独立样本 Bootstrap 比较"
       ],
       "evidence": [
         "docs/methods/roc-delong.md",
@@ -37,10 +38,11 @@
         "docs/methods/roc-smoothing.md",
         "docs/methods/roc-multiclass.md",
         "docs/methods/roc-smooth-bootstrap.md",
-        "docs/methods/roc-parametric.md"
+        "docs/methods/roc-parametric.md",
+        "docs/methods/roc-point-test.md"
       ],
       "remaining": [
-        "其他参数分布、函数型密度、两曲线逐坐标比较与绘图"
+        "其他参数分布、函数型密度、曲线整体差异检验与绘图"
       ]
     },
     "survrm2-rmst2": {

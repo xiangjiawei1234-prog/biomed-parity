@@ -1,6 +1,6 @@
 # 本地验证记录
 
-2026-11-21 在 macOS arm64 本机运行。主要环境为 Python 3.12.7、NumPy 2.1.3、SciPy 1.14.1、pytest 9.2.0 和 R 4.5.3。在 0.3.1 发布提交 `18c1b3a` 上开启实时 R 对照并将 Python 警告视为错误，**1,408 项测试全部通过**。主要环境和最低依赖环境的默认套件均有 1,339 项通过，69 个实时 R 测试按配置跳过。该版本的 wheel 和源码包均构建成功，产物含预期的运行模块及源码对照资料。下面列有后续方法的专项验证，参考输入使用人工构造数据。
+在 macOS arm64 本机运行。主要环境为 Python 3.12.7、NumPy 2.1.3、SciPy 1.14.1、pytest 9.2.0 和 R 4.5.3。开发快照 `7d19bf0` 开启实时 R 对照并将 Python 警告视为错误，**1,454 项测试全部通过**。主要环境和最低依赖环境的默认套件均有 1,382 项通过，72 个实时 R 测试按配置跳过。该快照的 wheel 和源码包构建成功。下面列有后续方法的专项验证，参考输入使用人工构造数据。
 
 | 统计入口 | R 参考 | 覆盖 |
 | --- | --- | --- |
@@ -8,6 +8,7 @@
 | [ROC DeLong](methods/roc-delong.md) | pROC 1.19.1 | 28 个 AUC、区间、配对及不配对场景 |
 | [部分 AUC 与 Bootstrap](methods/roc-bootstrap.md) | pROC 1.19.1 | 41 个完整/部分面积场景，61 次指定分层重抽样，含配对 Bootstrap 检验 |
 | [ROC 坐标与阈值区间](methods/roc-thresholds.md) | pROC 1.19.1 | 47 个坐标场景与 13 个固定重抽样区间场景；8214 行快照，坐标字段逐位一致 |
+| [固定操作点 ROC 比较](methods/roc-point-test.md) | pROC 1.19.1、MASS 7.3-65、logcondens 2.1.9 | 8 个场景和 344 次抽样，核对经验与平滑曲线、配对与独立比较 |
 | [平滑 ROC](methods/roc-smoothing.md) | pROC 1.19.1 | 37 个场景，含二正态、七种核密度、给定密度表、完整与部分 AUC |
 | [对数凹 ROC](methods/roc-smoothing.md#对数凹密度-roc) | pROC 1.19.1、logcondens 2.1.9 | 11 组，覆盖原估计和高斯卷积、完整与部分 AUC 及常数分数拒绝 |
 | [参数分布平滑 ROC](methods/roc-parametric.md) | pROC 1.19.1、MASS 7.3-65 | 17 个场景，含正态、对数正态、指数及混用分布 |
