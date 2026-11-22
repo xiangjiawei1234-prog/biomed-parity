@@ -1,0 +1,170 @@
+import json
+import os
+from pathlib import Path
+import subprocess
+
+import numpy as np
+import pytest
+
+from biomed_parity.group_sequential_maxcombo import maxcombo_information, maxcombo_power
+from biomed_parity.group_sequential_survival import SurvivalTrial
+from biomed_parity.group_sequential_weighted_logrank import (
+    FlemingHarringtonWeight,
+    weighted_logrank_information,
+    weighted_logrank_power,
+)
+
+
+REFERENCE = Path(__file__).resolve().parents[1] / "validation" / "group_sequential_maxcombo"
+CASES = json.loads((REFERENCE / "cases.json").read_text())
+EXPECTED = {row["id"]: row for row in json.loads((REFERENCE / "expected.json").read_text())["cases"]}
+TRIAL_FIELDS = (
+    "control_hazards", "hazard_durations", "control_dropout", "experimental_dropout",
+    "accrual_rates", "accrual_durations", "allocation_ratio",
+)
+
+
+def _check_operating_characteristics(result, expected):
+    np.testing.assert_allclose(result.upper_boundaries, expected["upper_boundaries"], rtol=0, atol=3e-4)
+    np.testing.assert_allclose(
+        result.lower_boundaries, np.asarray(expected["lower_boundaries"], dtype=float), rtol=0, atol=0,
+    )
+    for scenario in ("null", "alternative", "calibration_null"):
+        crossings = getattr(result, scenario)
+        for output in ("upper", "lower", "continuing"):
+            np.testing.assert_allclose(
+                getattr(crossings, output), expected[scenario][output], rtol=0, atol=3e-5,
+            )
+        np.testing.assert_allclose(
+            (crossings.upper + crossings.lower).cumsum() + crossings.continuing, 1., rtol=0, atol=6e-16,
+        )
+
+
+def _check_public(info, result, expected):
+    package = sorted(expected["information"], key=lambda row: (row["analysis"], row["test"]))
+    n = len(info.weights)
+    columns = {
+        "time": (np.repeat(info.analysis_times, n), 1e-9),
+        "n": (np.repeat(info.counts.total_enrollment, n), 0.04),
+        "event": (np.repeat(info.counts.total_events, n), 1e-9),
+        "delta": (info.mean_score.ravel() / info.planned_enrollment, 4e-6),
+        "info": (info.information.ravel(), 0.10),
+        "info0": (info.null_information.ravel(), 0.10),
+    }
+    for name, (actual, tolerance) in columns.items():
+        np.testing.assert_allclose(actual, [row[name] for row in package], rtol=0, atol=tolerance)
+    for side in ("upper", "lower"):
+        rows = [row for row in expected["bounds"] if row["bound"] == side]
+        actual = getattr(result.alternative, side).cumsum()
+        np.testing.assert_allclose(actual, [row["probability"] for row in rows], rtol=0, atol=8e-4)
+        actual = getattr(result.calibration_null, side).cumsum()
+        np.testing.assert_allclose(actual, [row["probability0"] for row in rows], rtol=0, atol=8e-5)
+
+
+def _check_case(case, expected):
+    trial = SurvivalTrial(**{field: case[field] for field in TRIAL_FIELDS if field in case})
+    info = maxcombo_information(
+        trial, [FlemingHarringtonWeight(*weight) for weight in case["weights"]],
+        hazard_ratios=case["hazard_ratios"], analysis_times=case["analysis_times"],
+        event_targets=case.get("event_targets"), active=case["active"],
+    )
+    fields = {
+        "time": info.analysis_times, "n": info.counts.total_enrollment, "event": info.counts.total_events,
+        **{name: getattr(info, name) for name in (
+            "mean_score", "covariance", "null_covariance", "information", "null_information",
+        )},
+    }
+    for name, actual in fields.items():
+        np.testing.assert_allclose(actual, expected["information"][name], atol=1e-9, rtol=1e-9)
+    np.testing.assert_allclose(np.diag(info.covariance), info.information[info.active], atol=0, rtol=0)
+    np.testing.assert_allclose(np.diag(info.null_covariance), info.null_information[info.active], atol=0, rtol=0)
+    assert np.linalg.eigvalsh(info.covariance).min() > -1e-12
+    assert np.linalg.eigvalsh(info.null_covariance).min() > -1e-12
+    options = dict(
+        upper_boundaries=case["upper"], lower_boundaries=np.asarray(case["lower"], dtype=float),
+        binding=case.get("binding", False), spending=case.get("spending", "hsd"),
+    )
+    result = maxcombo_power(info, **options)
+    _check_operating_characteristics(result, expected["power"])
+    if case["upper"] is None:
+        assert result.design_type1_error == pytest.approx(0.025, abs=3e-5)
+    if case["id"] == "null-equal-hazards":
+        assert result.type1_error == result.power
+    if "gsDesign2" in expected:
+        compatible = maxcombo_power(info, **options, convention="gsdesign2")
+        _check_operating_characteristics(compatible, expected["reference_convention"])
+        _check_public(info, compatible, expected["gsDesign2"])
+
+
+@pytest.mark.parametrize("case", CASES, ids=lambda case: case["id"])
+def test_maxcombo_against_r_snapshot(case):
+    _check_case(case, EXPECTED[case["id"]])
+
+
+@pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="live R parity is opt-in")
+def test_maxcombo_against_live_r():
+    env = os.environ.copy()
+    reference = env.get("BIOMED_WLR_REFERENCE_LIB")
+    if reference:
+        env["R_LIBS_USER"] = os.pathsep.join(filter(None, (reference, env.get("R_LIBS_USER"))))
+    else:
+        probe = subprocess.run(
+            ["Rscript", "--vanilla", "-e", 'quit(status = as.integer(!requireNamespace("gsDesign2", quietly=TRUE)))'],
+            env=env, capture_output=True, timeout=30,
+        )
+        if probe.returncode:
+            pytest.skip("install gsDesign2 or set BIOMED_WLR_REFERENCE_LIB for live MaxCombo checks")
+    result = subprocess.run(
+        ["Rscript", "--vanilla", str(REFERENCE / "oracle.R"), str(REFERENCE / "cases.json")],
+        env=env, capture_output=True, check=True, text=True, timeout=120,
+    )
+    expected = {row["id"]: row for row in json.loads(result.stdout)["cases"]}
+    for case in CASES:
+        _check_case(case, expected[case["id"]])
+
+
+def test_one_component_gives_the_canonical_weighted_logrank_design():
+    trial = SurvivalTrial(control_hazards=0.13, accrual_rates=8., accrual_durations=10.)
+    times = [12., 20., 27.]
+    weight = FlemingHarringtonWeight(0.3, 0.7)
+    single = weighted_logrank_information(trial, weight=weight, analysis_times=times)
+    combo = maxcombo_information(trial, [weight], analysis_times=times)
+    np.testing.assert_allclose(combo.mean_score[:, 0], single.mean_score, rtol=2e-12)
+    np.testing.assert_allclose(combo.information[:, 0], single.information, rtol=2e-12)
+    upper, lower = [2.9, 2.5, 2.1], [-np.inf, -0.3, 0.2]
+    actual = maxcombo_power(combo, upper_boundaries=upper, lower_boundaries=lower)
+    expected = weighted_logrank_power(
+        single, upper_boundaries=upper, lower_boundaries=lower, information_scale="separate",
+    )
+    for hypothesis in ("null", "alternative"):
+        for field in ("upper", "lower", "continuing"):
+            np.testing.assert_allclose(
+                getattr(getattr(actual, hypothesis), field), getattr(getattr(expected, hypothesis), field),
+                rtol=0, atol=3e-5,
+            )
+
+
+def test_perfect_duplicate_components_require_no_correlation_repair():
+    trial = SurvivalTrial(control_hazards=0.05, accrual_durations=10., accrual_rates=12.)
+    ordinary = FlemingHarringtonWeight()
+    info = maxcombo_information(trial, [ordinary, ordinary], analysis_times=[19.])
+    result = maxcombo_power(info, upper_boundaries=[2.1], lower_boundaries=[0.3])
+    single = maxcombo_power(
+        maxcombo_information(trial, [ordinary], analysis_times=[19.]),
+        upper_boundaries=[2.1], lower_boundaries=[0.3],
+    )
+    np.testing.assert_allclose(result.type1_error, single.type1_error, rtol=0, atol=2e-15)
+    np.testing.assert_allclose(result.power, single.power, rtol=0, atol=2e-15)
+
+
+def test_maximum_futility_and_efficacy_cannot_share_a_reversed_boundary():
+    info = maxcombo_information(SurvivalTrial(), [FlemingHarringtonWeight()], analysis_times=[15.])
+    with pytest.raises(ValueError, match="lower boundaries must not exceed"):
+        maxcombo_power(info, upper_boundaries=[0.2], lower_boundaries=[0.4])
+
+
+def test_an_empty_look_is_rejected():
+    with pytest.raises(ValueError, match="at least one test at each look"):
+        maxcombo_information(
+            SurvivalTrial(), [FlemingHarringtonWeight()], analysis_times=[12.], active=[[False]],
+        )
