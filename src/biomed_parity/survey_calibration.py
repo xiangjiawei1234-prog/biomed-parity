@@ -8,6 +8,7 @@ from numbers import Integral
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
+from scipy.optimize import minimize
 from scipy.special import expit
 
 from ._survival_inputs import _encode_labels
@@ -90,7 +91,7 @@ def _calibration_basis(weights, matrix, sigma2):
     return standardized, scales, singular_values[keep], vectors[keep]
 
 
-def _calibration_bounds(bounds, size, calfun):
+def _calibration_bounds(bounds, size, calfun, *, weights=None):
     if bounds is None:
         if calfun == "logit":
             raise ValueError("logit calibration requires finite bounds with lower < 1 < upper")
@@ -98,16 +99,32 @@ def _calibration_bounds(bounds, size, calfun):
     try:
         lower, upper = (np.asarray(side) for side in bounds)
     except (TypeError, ValueError) as error:
-        raise ValueError("bounds must contain lower and upper multiplier limits") from error
+        raise ValueError("bounds must contain lower and upper limits") from error
     for side in (lower, upper):
         if side.shape not in ((), (1,), (size,)) or side.dtype.kind not in "buif" or np.isnan(side).any():
             raise ValueError("each bound must be a number or have one value per weight")
     lower, upper = (np.broadcast_to(side.astype(float), (size,)) for side in (lower, upper))
     if np.isposinf(lower).any() or np.isneginf(upper).any() or np.any(lower > upper):
         raise ValueError("lower bounds must not exceed upper bounds and must admit finite multipliers")
+    if weights is not None:
+        positive = weights > 0
+        inactive = (0., 2.) if calfun == "logit" else (-np.inf, np.inf)
+        with np.errstate(over="ignore"):
+            lower, upper = (
+                np.divide(side, weights, out=np.full(size, value), where=positive)
+                for side, value in zip((lower, upper), inactive, strict=True)
+            )
+        if calfun == "raking":
+            if np.any(upper[positive] < 0):
+                raise ValueError("absolute raking bounds must admit nonnegative weights")
+            lower[positive] = np.maximum(lower[positive], 0.)
+        if np.isposinf(lower).any() or np.isneginf(upper).any():
+            raise ValueError("absolute bounds require representable calibration multipliers")
     if calfun == "logit" and (
         not (np.isfinite(lower).all() and np.isfinite(upper).all()) or np.any((lower >= 1) | (upper <= 1))
     ):
+        if weights is not None:
+            raise ValueError("absolute logit bounds must strictly bracket each positive input weight")
         raise ValueError("logit calibration requires finite bounds with lower < 1 < upper")
     if np.isneginf(lower).all() and np.isposinf(upper).all():
         return None
@@ -179,8 +196,8 @@ def _bounded_distance(eta, bounds, calfun):
     return np.clip(raw, lower, upper), np.where(active, raw, 0)
 
 
-def _bounded_calibration(weights, matrix, basis, population, scales, sigma2, limits, maxit, bounds, calfun):
-    initial_scale = _initial_weight_scale(weights, matrix, population, scales)
+def _bounded_calibration(weights, matrix, basis, population, scales, sigma2, limits, maxit, bounds, calfun, *, rescale):
+    initial_scale = _initial_weight_scale(weights, matrix, population, scales) if rescale else 1.0
     if initial_scale != 1:
         warnings.warn(f"bounds are applied after rescaling weights by {initial_scale:.3g}", RuntimeWarning, stacklevel=3)
     base = weights * initial_scale
@@ -208,6 +225,92 @@ def _bounded_calibration(weights, matrix, basis, population, scales, sigma2, lim
         iteration += 1
 
 
+def _absolute_calibration(weights, matrix, basis, population, scales, sigma2, bounds, multipliers, maxit, calfun):
+    positive = weights > 0
+    reduced = np.einsum("ni,ki->nk", matrix[positive], basis)
+    target = basis @ (population / scales)
+    normalizer = max(float(weights.max()), float(np.max(np.abs(target))))
+    target = target / normalizer
+    base = weights[positive] / normalizer
+    variance = sigma2[positive]
+    lower, upper = (limit[positive] for limit in bounds)
+
+    if calfun == "logit":
+        span = upper - lower
+        inverse_slope = (upper - 1) * ((1 - lower) / span)
+        origin = np.log(1 - lower) - np.log(upper - 1)
+        origin_softplus = np.logaddexp(0., origin)
+    elif calfun == "raking":
+        with np.errstate(divide="ignore"):
+            cut_lower, cut_upper = np.log(lower), np.log(upper)
+    else:
+        cut_lower, cut_upper = lower - 1, upper - 1
+
+    def distance(predictor):
+        if calfun == "logit":
+            log_odds = origin + predictor / inverse_slope
+            probability = expit(log_odds)
+            multiplier = lower + span * probability
+            derivative = (span / inverse_slope) * probability * expit(-log_odds)
+            primitive = (lower * predictor + span * inverse_slope
+                         * (np.logaddexp(0., log_odds) - origin_softplus))
+            return multiplier, derivative, primitive
+
+        clipped = np.clip(predictor, cut_lower, cut_upper)
+        active = (predictor > cut_lower) & (predictor < cut_upper)
+        if calfun == "raking":
+            multiplier = np.exp(clipped)
+            primitive = multiplier
+            derivative = np.where(active, multiplier, 0.)
+        else:
+            multiplier = 1 + clipped
+            primitive = clipped * (1 + 0.5 * clipped)
+            derivative = active
+        multiplier = np.clip(multiplier, lower, upper)
+        extension = np.multiply(multiplier, predictor - clipped,
+                                out=np.zeros_like(multiplier), where=multiplier != 0)
+        return multiplier, derivative, primitive + extension
+
+    _, _, constant = distance(np.zeros_like(base))
+
+    def evaluate(coef):
+        with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+            predictor = np.einsum("ni,i->n", reduced, coef) / variance
+            adjustment, derivative, primitive = distance(predictor)
+            value = np.dot(base * variance, primitive - constant) - np.dot(target, coef)
+            gradient = np.einsum("ni,n->i", reduced, base * adjustment) - target
+        return value, gradient, derivative, adjustment
+
+    def loss(coef):
+        value, gradient, _, _ = evaluate(coef)
+        return value, gradient
+
+    # The dual has one variable per independent control, even with many rows.
+    # An infeasible benchmark can leave the dual unbounded. Final convergence
+    # is checked against the achieved controls after applying the weight limits.
+    with np.errstate(over="ignore", invalid="ignore"):
+        result = minimize(loss, np.zeros(len(basis)), method="BFGS", jac=True,
+                          options={"maxiter": int(maxit), "gtol": 1e-13})
+    coef = result.x
+    iterations = int(result.nit)
+    _, gradient, derivative, adjustment = evaluate(coef)
+    for _ in range(min(5, maxit - iterations)):
+        error = np.max(np.abs(gradient))
+        if error < 1e-14 or not (np.isfinite(gradient).all() and np.isfinite(derivative).all()):
+            break
+        information = np.einsum("ni,n,nj->ij", reduced, base * derivative / variance, reduced)
+        step = np.linalg.lstsq(information, gradient, rcond=256 * np.finfo(float).eps)[0]
+        candidate = coef - step
+        _, candidate_gradient, candidate_derivative, candidate_adjustment = evaluate(candidate)
+        iterations += 1
+        if not np.max(np.abs(candidate_gradient)) < error:
+            break
+        coef, gradient, derivative, adjustment = candidate, candidate_gradient, candidate_derivative, candidate_adjustment
+    updated = multipliers.copy()
+    if np.isfinite(adjustment).all():
+        updated[positive] = np.clip(adjustment, lower, upper)
+    return updated, iterations
+
 def calibrate(
     weights: ArrayLike,
     variables: ArrayLike,
@@ -219,6 +322,7 @@ def calibrate(
     epsilon: ArrayLike = 1e-7,
     maxit: int = 50,
     force: bool = False,
+    bounds_const: bool = False,
 ) -> SurveyCalibrationResult:
     """Calibrate existing sample weights using linear, raking, or logit distances.
 
@@ -226,8 +330,10 @@ def calibrate(
     Include a column of ones to benchmark the population size. ``variance``
     specifies positive variance factors by row or coefficients evaluated on
     ``variables``. Supply ``bounds=(lower, upper)`` as scalars or per-row
-    multiplier limits. Logit calibration requires finite bounds strictly
-    bracketing one. Iterative distances allow consistent redundant controls.
+    multiplier limits. With ``bounds_const=True`` these limits apply to the
+    final weights, and zero input weights stay zero. Logit calibration
+    requires finite bounds strictly bracketing the initial multiplier or
+    weight on the selected scale. Iterative distances allow consistent redundant controls.
     A control that is zero in the sample and in the population is redundant.
     Iteration stops when each absolute residual divided by
     ``1 + abs(population)`` is below ``epsilon``. ``force`` returns the last
@@ -239,10 +345,12 @@ def calibrate(
         raise ValueError("maxit must be a positive integer")
     if not isinstance(force, (bool, np.bool_)):
         raise ValueError("force must be Boolean")
+    if not isinstance(bounds_const, (bool, np.bool_)):
+        raise ValueError("bounds_const must be Boolean")
     weights, matrix, population, sigma2, limits = _calibration_inputs(
         weights, variables, population, variance, epsilon,
     )
-    bounds = _calibration_bounds(bounds, weights.size, calfun)
+    bounds = _calibration_bounds(bounds, weights.size, calfun, weights=weights if bounds_const else None)
     informative = np.any(matrix != 0, axis=0) | (population != 0)
     multipliers = np.ones(weights.size)
     if bounds is not None:
@@ -260,9 +368,14 @@ def calibrate(
             if np.any(np.abs(unsupported) / (1 + np.abs(controls)) >= limits[informative]):
                 raise ValueError("population controls are inconsistent with the positive-weight sample")
 
-        if bounds is not None:
+        if bounds is not None and bounds_const and rank:
+            multipliers, iterations = _absolute_calibration(
+                weights, work, basis, controls, scales, sigma2, bounds, multipliers, maxit, calfun,
+            )
+        elif bounds is not None:
             multipliers, iterations = _bounded_calibration(
                 weights, work, basis, controls, scales, sigma2, limits[informative], maxit, bounds, calfun,
+                rescale=not bounds_const,
             )
         elif rank and calfun == "linear":
             discrepancy = controls / scales - work.T @ weights
@@ -298,19 +411,25 @@ def calibrate_replicates(
     variance: ArrayLike | None = None,
     epsilon: ArrayLike = 1e-7,
     maxit: int = 50,
+    bounds_const: bool = False,
 ) -> SurveyReplicateDesign:
     """Calibrate the full-sample weights and each replicate to the same totals.
 
-    When bounded full-sample calibration succeeds, replicates that miss the
-    tolerance keep their current weights and emit a numbered warning.
+    Absolute limits are applied to the full sample and each replicate's
+    nonzero analysis weights. When bounded full-sample calibration succeeds,
+    replicates that miss the tolerance emit a numbered warning and return
+    their final iterate.
     """
     if not isinstance(design, SurveyReplicateDesign):
         raise TypeError("design must be a SurveyReplicateDesign")
-    settings = dict(calfun=calfun, bounds=bounds, variance=variance, epsilon=epsilon, maxit=maxit)
+    settings = dict(calfun=calfun, bounds=bounds, variance=variance, epsilon=epsilon, maxit=maxit,
+                    bounds_const=bounds_const)
     sampling = calibrate(design.sampling_weights, variables, population, **settings)
     original = design.analysis_weights
     replicates = np.empty_like(original)
-    bounded = _calibration_bounds(bounds, original.shape[0], calfun) is not None
+    bounded = _calibration_bounds(
+        bounds, original.shape[0], calfun, weights=design.sampling_weights if bounds_const else None,
+    ) is not None
     for index, weights in enumerate(original.T):
         try:
             if bounded:
@@ -353,6 +472,7 @@ def calibrated_total(
     variance: ArrayLike | None = None,
     epsilon: ArrayLike = 1e-7,
     maxit: int = 50,
+    bounds_const: bool = False,
 ) -> SurveyCalibratedTotal:
     """Estimate totals and GREG Taylor covariance for a one-stage design.
 
@@ -361,7 +481,7 @@ def calibrated_total(
     stratum, with a negligible first-stage sampling fraction.
     """
     calibration = calibrate(weights, variables, population, calfun=calfun, bounds=bounds, variance=variance,
-                            epsilon=epsilon, maxit=maxit)
+                            epsilon=epsilon, maxit=maxit, bounds_const=bounds_const)
     weights, controls, _, sigma2, _ = _calibration_inputs(weights, variables, population, variance, epsilon)
     n = weights.size
     data = _numeric(values, "values")
@@ -377,7 +497,9 @@ def calibrated_total(
 
     # R projects totals using the original design weights, with an additional
     # variance factor for unbounded linear calibration.
-    regression = calfun == "linear" and _calibration_bounds(bounds, n, calfun) is None
+    regression = calfun == "linear" and _calibration_bounds(
+        bounds, n, calfun, weights=weights if bounds_const else None,
+    ) is None
     projection_weights = np.sqrt(weights / sigma2) if regression else np.sqrt(weights)
     scales = np.max(np.abs(controls[weights > 0]), axis=0)
     scaled_controls = controls / np.where(scales > 0, scales, 1)
