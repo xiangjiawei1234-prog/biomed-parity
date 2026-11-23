@@ -34,10 +34,13 @@
 | 生存分析 | `joint_prediction.dynamic_survival_prediction` | JMbayes2 0.6-6、独立 R 积分 | 5 组地标预测与 1,200 组参数抽样对照，含相关随机斜率及极罕见生存 |
 | 生存分析 | `joint_prediction_accuracy.dynamic_roc`、`dynamic_brier` | JMbayes2 0.6-6、survival 3.8-6 | 3 组模型权重与 IPCW、ROC、AUC、逐点或积分 Brier |
 | 生存分析 | `joint_prediction_decisions.dynamic_decision_curve` | JMbayes2 0.6-6 | 3 组地标决策曲线、净获益、期望损失和 Beta 加权代价 |
+| 生存分析 | `joint_prediction_epce.dynamic_epce`、`joint_prediction_calibration.dynamic_calibration` | JMbayes2 0.6-6、survival 3.8-6 | 地标交叉熵、Cox 校准曲线、ICI/E50/E90 和区间 |
 | 诊断准确性 | `roc.delong_auc`、`delong_paired_test`、`delong_unpaired_test` | pROC 1.19.1 | 28 个场景；AUC 方差、区间、配对与独立检验 |
 | 诊断准确性 | `roc_bootstrap.roc_auc`、`bootstrap_auc_ci`、`bootstrap_paired_test` | pROC 1.19.1 | 41 个完整/部分 AUC 场景；61 次指定分层重抽样与配对检验 |
 | 诊断准确性 | `roc_thresholds.roc_coords`、`bootstrap_roc_coords` | pROC 1.19.1 | 47 个坐标场景 + 13 个固定重抽样区间场景；8214 行快照，坐标字段逐位一致 |
 | 诊断准确性 | `roc_point_test.bootstrap_roc_point_test` | pROC 1.19.1 | 8 组固定灵敏度或特异度比较，核对 344 次抽样 |
+| 诊断准确性 | `roc_venkatraman.venkatraman_roc_test` | pROC 1.19.1 | 9 组全曲线比较、247 次固定置换，含配对和独立样本 |
+| 诊断准确性 | `smooth_roc` 密度函数、`roc_parametric.ParametricDensityModel` | pROC 1.19.1、MASS 7.3-65 | 6 组函数型或参数密度、5 组 Bootstrap 与 135 次指定抽样 |
 | 诊断准确性 | `roc_smoothing.smooth_roc` | pROC 1.19.1、logcondens 2.1.9 | 37 个二正态、核密度及给定密度场景。另有 11 个对数凹场景 |
 | 诊断准确性 | `roc_parametric.smooth_parametric_roc` | pROC 1.19.1、MASS 7.3-65 | 17 个场景，含正态、对数正态、指数分布与混合分布族 |
 | 诊断准确性 | `roc_smooth_bootstrap.bootstrap_smooth_auc_ci`、`bootstrap_smooth_sensitivity_ci` | pROC 1.19.1、MASS 7.3-65 | 18 个场景与 780 次固定重抽样 |
@@ -49,6 +52,7 @@
 | 临床试验设计 | `group_sequential_survival.fixed_survival_design`、`group_sequential_survival_design` | gsDesign 3.11.0 | 15 组固定和组序贯设计，含分层入组、脱落、事件数量和分析日历 |
 | 临床试验设计 | `group_sequential_weighted_logrank.weighted_logrank_information`、`weighted_logrank_power` | gsDesign2 1.2.0、npsurvSS 1.1.0 | 5 组非比例风险设计，含分层、分段脱落、得分矩、信息及越界概率 |
 | 临床试验设计 | `group_sequential_weighted_logrank_design.weighted_logrank_design` | gsDesign2 1.2.0、独立 R 反算 | 5 个固定日历或按信息量分析的样本量与事件数反算 |
+| 临床试验设计 | `group_sequential_maxcombo.maxcombo_information`、`maxcombo_power`、`group_sequential_maxcombo_design.maxcombo_design` | gsDesign2 1.2.0、独立 R | 相关权重及跨期协方差、越界、固定日历反算 |
 | 临床试验设计 | `group_sequential_inference.repeated_pvalues`、`repeated_confidence_intervals` | gsDesign 3.11.0 | 10 组正态重复推断，含信息时间调整、单侧和对称区间 |
 | 临床试验设计 | `group_sequential_binomial` 的精确越界、整数疗效界和 SPRT | gsDesign 3.11.0 | 10 组单样本二项边界、条件越界和伤害停止 |
 | 临床试验设计 | `group_sequential_binomial_inference` | gsDesign 3.11.0、4.0.0 | 6 组序贯 p 值及区间、5 组固定期次疗效区间 |
@@ -79,6 +83,7 @@
 | 抽样调查 | `survey_twophase.survey_twophase` | survey 4.5 | 10 种设计；两阶段均值与总量、分层、整群与有限总体校正 |
 | 抽样调查 | `survey_replicates.svrepdesign` | survey 4.5 | 14 组给定重复权重设计，含均值、总量、协方差和调查域 |
 | 抽样调查 | `survey_calibration.calibrate`、`calibrate_replicates`、`calibrated_total` | survey 4.5 | 15 组线性、raking 和 logit 校准，含有限界、重复权重和 Taylor 方差 |
+| 抽样调查 | `survey_calibration` 的 `bounds_const`、`survey_calibration_stages` | survey 4.5 | 4 组绝对权重界及 8 组整群和多阶段控制、递归 Taylor 方差 |
 | 抽样调查 | `survey_jackknife.as_svrepdesign` | survey 4.5 | 13 组 JK1/JKn 权重生成、有限总体修正和孤立 PSU |
 | 抽样调查 | `survey_brr.brr_replicate_design`、`brr_hadamard` | survey 4.5 | 17 组 BRR/Fay 设计与处理规则，186 个自动矩阵逐元素对照 |
 | 抽样调查 | `survey_bootstrap.as_svrepdesign` | survey 4.5 | 10 组 Canty–Davison、Rao–Wu、Preston 权重生成，含确定性 PSU 和三阶段设计 |

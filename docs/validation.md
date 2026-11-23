@@ -9,6 +9,8 @@
 | [部分 AUC 与 Bootstrap](methods/roc-bootstrap.md) | pROC 1.19.1 | 41 个完整/部分面积场景，61 次指定分层重抽样，含配对 Bootstrap 检验 |
 | [ROC 坐标与阈值区间](methods/roc-thresholds.md) | pROC 1.19.1 | 47 个坐标场景与 13 个固定重抽样区间场景；8214 行快照，坐标字段逐位一致 |
 | [固定操作点 ROC 比较](methods/roc-point-test.md) | pROC 1.19.1、MASS 7.3-65、logcondens 2.1.9 | 8 个场景和 344 次抽样，核对经验与平滑曲线、配对与独立比较 |
+| [Venkatraman 全曲线比较](methods/roc-venkatraman.md) | pROC 1.19.1 | 9 组、247 次 R 置换和 59 次合并比率复查，含六种并列秩方法 |
+| [ROC 自定义密度](methods/roc-custom-density.md) | pROC 1.19.1、MASS 7.3-65 | 6 组点估计与 5 种 Bootstrap 路线，含似然参数、协方差和 135 次固定抽样 |
 | [平滑 ROC](methods/roc-smoothing.md) | pROC 1.19.1 | 37 个场景，含二正态、七种核密度、给定密度表、完整与部分 AUC |
 | [对数凹 ROC](methods/roc-smoothing.md#对数凹密度-roc) | pROC 1.19.1、logcondens 2.1.9 | 11 组，覆盖原估计和高斯卷积、完整与部分 AUC 及常数分数拒绝 |
 | [参数分布平滑 ROC](methods/roc-parametric.md) | pROC 1.19.1、MASS 7.3-65 | 17 个场景，含正态、对数正态、指数及混用分布 |
@@ -23,6 +25,7 @@
 | [生存终点样本量与日历](methods/group-sequential-survival.md) | gsDesign 3.11.0 | 15 个固定和组序贯场景，含分层入组、不同脱落率、事件目标和日历反算 |
 | [非比例风险加权 log-rank](methods/group-sequential-weighted-logrank.md) | gsDesign2 1.2.0、npsurvSS 1.1.0、mvtnorm | 5 个分层、非恒定风险或分段脱落的设计，独立核对得分矩、边界与越界概率 |
 | [加权 log-rank 样本量反算](methods/group-sequential-weighted-logrank-design.md) | gsDesign2 1.2.0、独立 R 求根 | 5 组连续入组量设计，核对分析时间、事件数、越界概率及目标把握度 |
+| [MaxCombo 越界与样本量](methods/group-sequential-maxcombo.md) | gsDesign2 1.2.0、独立 R 计算 | 5 个协方差和越界案例及 4 个固定日历反算案例，均含公开入口对照 |
 | [组序贯重复推断](methods/group-sequential-inference.md) | gsDesign 3.11.0 | 10 组重复及序贯 p 值与正态重复区间 |
 | [精确二项组序贯](methods/group-sequential-binomial.md) | gsDesign 3.11.0 | 10 组越界、条件概率、伤害、整数疗效界和 SPRT |
 | [精确二项疗效推断](methods/group-sequential-binomial-inference.md) | gsDesign 3.11.0、4.0.0 | 6 组重复和序贯 p 值及区间，5 组固定期次 Clopper–Pearson 区间 |
@@ -42,6 +45,8 @@
 | [两阶段调查](methods/survey-twophase.md) | survey 4.5 | 10 种设计的均值和总量，含交叉分层、两级整群与普查 |
 | [重复权重调查设计](methods/survey-replicates.md) | survey 4.5 | 14 组均值、总量、复制估计、协方差、标准误和自由度 |
 | [调查权重校准](methods/survey-calibration.md) | survey 4.5 | 15 组线性、raking 和 logit，有界、重复权重和一阶段校准总量 |
+| [绝对校准权重界](methods/survey-absolute-calibration.md) | survey 4.5 | 4 组完整与复制权重、Taylor 总量与协方差，另核对 20,000 行设计 |
+| [整群及多阶段校准](methods/survey-calibration-stages.md) | survey 4.5 | 8 组场景，含整群共同乘数、嵌套阶段基准及递归 Taylor 方差 |
 | [调查 jackknife 权重生成](methods/survey-jackknife.md) | survey 4.5 | 13 组 JK1/JKn、有限总体修正、孤立 PSU、均值与总量 |
 | [调查 BRR/Fay 权重生成](methods/survey-brr.md) | survey 4.5 | 17 组 PSU 配对、拆分、合并、权重与协方差，另对照 186 个 Hadamard 矩阵 |
 | [调查 Bootstrap 权重生成](methods/survey-bootstrap.md) | survey 4.5 | 10 组方案、176 组抽样及 1,470 个因子，核对完整与调查域均值、总量与方差 |
@@ -65,6 +70,8 @@
 | [联合模型地标风险](methods/joint-prediction.md) | JMbayes2 0.6-6、独立 R 积分 | 5 组独立风险场景及 1,200 组公开模型抽样，核对风险均值和逐次条件概率 |
 | [地标 ROC、AUC 和 Brier](methods/joint-prediction-accuracy.md) | JMbayes2 0.6-6、survival 3.8-6 | 3 组及 12 套 1,001 点阈值网格，核对模型权重、IPCW、兼容模式和积分分数 |
 | [时间依赖决策曲线](methods/joint-prediction-decisions.md) | JMbayes2 0.6-6 | 3 组两种删失权重和两套约定，核对净获益、损失和 Beta 加权损失 |
+| [地标预测交叉熵](methods/joint-prediction-epce.md) | JMbayes2 0.6-6、独立 R | 3 组、两种短区间精度，含延迟进入与精确事件风险率 |
+| [地标 Cox 校准](methods/joint-prediction-calibration.md) | JMbayes2 0.6-6、survival 3.8-6 | 4 组独立 R、3 组公开校准场景，含置信区间、ICI、E50、E90 |
 | [区间删失非参数生存](methods/interval-censoring.md) | icenReg 2.0.16 | 8 组开闭端点、最大交集、质量和似然 |
 | [区间删失半参数回归](methods/interval-regression.md) | icenReg 2.0.16 | 6 组比例风险和比例优势，核对权重、系数、似然及生存 |
 | [区间删失病例 Bootstrap](methods/interval-bootstrap.md) | icenReg 2.0.16 | 2 组 26 次成功重拟合及 1 次失败，核对系数、协方差与 Wald 推断 |

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "as_of": "2026-11-22",
+  "as_of": "2026-11-23",
   "categories": [
     {
       "id": "survival",
@@ -104,7 +104,8 @@
         "AUC、方差、协方差和区间",
         "配对和不配对样本的估计、检验统计量、自由度与 p 值",
         "不同方向、分数并列、完全分离、零方差与非默认备择",
-        "二正态、核密度与多分类的 AUC 定义"
+        "二正态、核密度、自定义参数模型与多分类的 AUC 定义",
+        "Venkatraman 全曲线置换和并列秩处理"
       ],
       "sources": [
         {
@@ -300,7 +301,10 @@
         "toBinomialExact",
         "gsDesign2::gs_info_wlr",
         "gsDesign2::gs_power_wlr",
-        "gsDesign2::gs_design_wlr"
+        "gsDesign2::gs_design_wlr",
+        "gsDesign2::gs_info_combo",
+        "gsDesign2::gs_power_combo",
+        "gsDesign2::gs_design_combo"
       ],
       "license": "GPL-3.0-or-later",
       "assessment": "workflow_gap",
@@ -315,7 +319,8 @@
         "标准正态模型中单侧和双侧边界、累计花费与效能",
         "绑定和非绑定无效界值、条件效能",
         "分层入组、事件进度及实际分析时间",
-        "非比例风险及分段脱落下加权 log-rank 得分矩、越界概率和入组量反算"
+        "非比例风险及分段脱落下加权 log-rank 得分矩、越界概率和入组量反算",
+        "MaxCombo 相关权重跨期协方差、MaxCombo 越界及入组量反算"
       ],
       "sources": [
         {
@@ -349,6 +354,14 @@
         {
           "label": "加权 log-rank 组序贯样本量",
           "url": "https://merck.github.io/gsDesign2/reference/gs_design_wlr.html"
+        },
+        {
+          "label": "MaxCombo 组序贯样本量",
+          "url": "https://merck.github.io/gsDesign2/reference/gs_design_combo.html"
+        },
+        {
+          "label": "观察数据的 MaxCombo 参考",
+          "url": "https://cran.r-project.org/web/packages/maxcombo/index.html"
         },
         {
           "label": "Python gsdesign",
@@ -531,7 +544,8 @@
       "validation_targets": [
         "同设计的 Taylor 与 BRR/Fay、Jackknife、Bootstrap 估计和方差",
         "域估计及孤立 PSU 约定",
-        "两阶段设计和调查加权 Cox 回归"
+        "两阶段设计和调查加权 Cox 回归",
+        "绝对权重约束、整群常数乘数、局部基准及递归多阶段方差"
       ],
       "sources": [
         {
@@ -1038,6 +1052,8 @@
         "tvNB",
         "tvEC",
         "tvIWEC",
+        "tvEPCE",
+        "calibration_metrics",
         "JM::jointModel"
       ],
       "license": "GPL-3.0-or-later",
@@ -1051,7 +1067,8 @@
       "validation_targets": [
         "连续纵向与单事件的联合似然和风险积分",
         "带重复观测历史的动态预测及后验区间",
-        "ROC、Brier、净获益、期望损失及复杂纵向和事件类型"
+        "ROC、Brier、净获益、损失、交叉熵和动态校准",
+        "复杂纵向测量类型与事件数据"
       ],
       "sources": [
         {

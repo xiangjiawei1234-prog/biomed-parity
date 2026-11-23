@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "as_of": "2026-11-22",
+  "as_of": "2026-11-23",
   "methods": {
     "survival-survdiff": {
       "status": "native_validated",
@@ -29,7 +29,9 @@
         "配对与独立样本的平滑曲线完整及部分 AUC、Bootstrap 标准误与检验",
         "普通及高斯卷积对数凹密度的 ROC 曲线、完整及部分 AUC",
         "两种对数凹平滑的 AUC 和灵敏度区间、配对及独立样本检验",
-        "经验及平滑曲线在固定灵敏度或特异度上的配对和独立样本 Bootstrap 比较"
+        "经验及平滑曲线在固定灵敏度或特异度上的配对和独立样本 Bootstrap 比较",
+        "Venkatraman 成对和独立全曲线置换检验、并列秩和两种患病比权重",
+        "函数型核密度、用户参数似然和观察信息协方差，含五种 Bootstrap 工作流"
       ],
       "evidence": [
         "docs/methods/roc-delong.md",
@@ -39,10 +41,12 @@
         "docs/methods/roc-multiclass.md",
         "docs/methods/roc-smooth-bootstrap.md",
         "docs/methods/roc-parametric.md",
-        "docs/methods/roc-point-test.md"
+        "docs/methods/roc-point-test.md",
+        "docs/methods/roc-venkatraman.md",
+        "docs/methods/roc-custom-density.md"
       ],
       "remaining": [
-        "其他参数分布、函数型密度、曲线整体差异检验与绘图"
+        "额外自动带宽选择、旧版密度计算网格和绘图接口"
       ]
     },
     "survrm2-rmst2": {
@@ -105,7 +109,8 @@
         "单样本精确二项越界及条件推断、整数疗效花费、无效与伤害界、截断 SPRT",
         "精确二项重复与序贯 p 值、固定期次及反演疗效区间",
         "非比例风险下分层加权 log-rank 得分矩、信息量和首次越界，含分段脱落与固定无效界",
-        "从目标把握度反算共同入组率倍数、入组人数和逐期事件数，含固定日历或信息时间"
+        "从目标把握度反算共同入组率倍数、入组人数和逐期事件数，含固定日历或信息时间",
+        "MaxCombo 零假设及备择协方差、任意期次活跃权重、越界概率和固定日历样本量反算"
       ],
       "evidence": [
         "docs/methods/group-sequential.md",
@@ -114,11 +119,13 @@
         "docs/methods/group-sequential-binomial.md",
         "docs/methods/group-sequential-binomial-inference.md",
         "docs/methods/group-sequential-weighted-logrank.md",
-        "docs/methods/group-sequential-weighted-logrank-design.md"
+        "docs/methods/group-sequential-weighted-logrank-design.md",
+        "docs/methods/group-sequential-maxcombo.md",
+        "docs/methods/group-sequential-maxcombo-design.md"
       ],
       "remaining": [
         "正态伤害界和二项无效/伤害界校准、预测把握度及其他阶段排序规则",
-        "整数样本规划、无效边界自动花费、允许任意替代漂移的日历设计及 MaxCombo"
+        "整数样本规划、无效边界自动花费、允许任意替代漂移的日历设计及 MaxCombo 观察数据检验"
       ]
     },
     "rms-clinical-modeling": {
@@ -182,7 +189,9 @@
         "as.svrepdesign 一阶段 JK1/JKn 重复权重、FPC 和孤立 PSU 策略",
         "已给重复权重的 Gaussian 与二元 quasibinomial 回归、设计自由度与协方差",
         "一阶段 BRR/Fay、自动或自定义 Hadamard 模式及 PSU 配对和拆并",
-        "Canty–Davison、Rao–Wu 与多阶段 Preston Bootstrap 生成，含有限总体和固定抽样方案"
+        "Canty–Davison、Rao–Wu 与多阶段 Preston Bootstrap 生成，含有限总体和固定抽样方案",
+        "完整与复制分析权重的绝对界、一阶段 Taylor 协方差与控制约束",
+        "整群共同校准乘数、嵌套阶段局部总量、递归多阶段 Taylor 协方差"
       ],
       "evidence": [
         "docs/methods/survey-cox.md",
@@ -192,10 +201,12 @@
         "docs/methods/survey-jackknife.md",
         "docs/methods/survey-glm.md",
         "docs/methods/survey-brr.md",
-        "docs/methods/survey-bootstrap.md"
+        "docs/methods/survey-bootstrap.md",
+        "docs/methods/survey-absolute-calibration.md",
+        "docs/methods/survey-calibration-stages.md"
       ],
       "remaining": [
-        "不等概率抽样的 Bootstrap、绝对权重界及多阶段校准、其他 GLM 分布与线性化推断、复杂抽样预测曲线"
+        "不等概率抽样的 Bootstrap、其他 GLM 分布及线性化推断、复杂抽样预测曲线"
       ]
     },
     "mice-multiple-imputation": {
@@ -364,6 +375,8 @@
         "地标动态风险、地标后验积分、参数抽样的边际风险区间及最大似然拟合对象的预测",
         "地标 ROC、AUC、逐点及积分 Brier，对照模型权重和 IPCW 及上游兼容约定",
         "时间依赖决策曲线、净获益、期望损失以及 Beta 阈值分布的加权损失",
+        "地标期望预测交叉熵、精确事件风险率和上游短区间近似",
+        "Cox 样条地标校准、逐点校准区间、ICI、E50、E90 及延迟进入",
         "已运行 jmbayes 0.8.0 的连续与二元标志物联合拟合、动态预测和收敛诊断"
       ],
       "evidence": [
@@ -371,10 +384,12 @@
         "docs/methods/joint-prediction.md",
         "docs/methods/joint-prediction-accuracy.md",
         "docs/methods/joint-prediction-decisions.md",
+        "docs/methods/joint-prediction-epce.md",
+        "docs/methods/joint-prediction-calibration.md",
         "validation/adoption/jmbayes/README.md"
       ],
       "remaining": [
-        "期望预测交叉熵、动态校准及联合抽样下的潜在个体风险区间",
+        "联合抽样下的潜在个体风险区间及交叉验证下的组合预测",
         "混合测量分布、多标志物、贝叶斯抽样及复杂多事件流程"
       ]
     }
