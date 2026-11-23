@@ -1,0 +1,10 @@
+[
+  {"id": "cluster_linear_first", "mode": "aggregate", "stage": 1, "calfun": "linear", "variance": true},
+  {"id": "cluster_raking_second", "mode": "aggregate", "stage": 2, "calfun": "raking", "bounds": [0.55, 1.8]},
+  {"id": "cluster_logit_second", "mode": "aggregate", "stage": 2, "calfun": "logit", "bounds": [0.55, 1.8]},
+  {"id": "replicate_linear_combined", "mode": "replicate", "stage": 2, "calfun": "linear", "combined": true, "variance": true},
+  {"id": "replicate_logit_factors", "mode": "replicate", "stage": 1, "calfun": "logit", "combined": false, "bounds": [0.45, 2.15]},
+  {"id": "within_first_stratified", "mode": "within", "stage": 1, "variance": true},
+  {"id": "within_second_nested", "mode": "within", "stage": 2, "variance": true},
+  {"id": "within_second_ultimate_cluster", "mode": "within", "stage": 2, "ultimate": true}
+]
