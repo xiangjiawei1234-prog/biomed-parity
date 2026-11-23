@@ -1,0 +1,41 @@
+[
+  {
+    "id": "few_events_and_horizon_ties",
+    "seed": 7249,
+    "n": 58,
+    "landmark": 1.0,
+    "horizon": 3.2,
+    "rate": 0.14,
+    "boundaries": true
+  },
+  {
+    "id": "many_events_delayed_entry",
+    "seed": 8213,
+    "n": 126,
+    "landmark": 2.0,
+    "horizon": 6.2,
+    "rate": 0.44,
+    "delayed": true
+  },
+  {
+    "id": "one_df_custom_grid",
+    "seed": 2029,
+    "n": 63,
+    "landmark": 0.0,
+    "horizon": 4.6,
+    "rate": 0.29,
+    "df": 1,
+    "grid": [0.6, 0.15, 0.89, 0.09, 0.53],
+    "confidence_level": 0.8
+  },
+  {
+    "id": "tied_internal_knots",
+    "seed": 3159,
+    "n": 106,
+    "landmark": 1.5,
+    "horizon": 4.9,
+    "rate": 0.29,
+    "df": 4,
+    "tied_risk": true
+  }
+]
