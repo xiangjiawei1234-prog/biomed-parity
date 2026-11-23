@@ -32,7 +32,7 @@ print(roc.auc, roc.control_fit.estimates)
 
 17 个场景覆盖 7 组人工数据。12 个数值场景比较两组拟合参数、标准误、协方差、对数似然、整条曲线与 AUC，并覆盖不同支持范围、两种方向、单点网格、重复网格值、两种部分面积轴、校正和百分制。另有 3 个双方均拒绝的场景，2 个 pROC 返回缺失 AUC 而 Python 报错的场景。数值容差为相对 `3e-14`、绝对 `5e-15`，百分制坐标和 AUC 的绝对容差乘以 100。实测最大绝对误差为归一化曲线坐标 `3.6e-15`、AUC `2.5e-15`、参数 `4.9e-15`、对数似然 `4.9e-14`。[用例](../../validation/roc_parametric/cases.json) · [R 4.5.3 / pROC 1.19.1 / MASS 7.3-65 快照](../../validation/roc_parametric/expected.json) · [R 参考脚本](../../validation/roc_parametric/oracle.R)
 
-零方差正态样本或网格内没有某一组的正密度时会抛出 `ValueError`。密度计算在对数尺度归一化，以避免普通密度求值中的下溢。支持范围为上述闭式模型的未加权二分类点估计。其它 MASS 参数分布、用户提供密度函数与拟合起始值属于独立工作。
+零方差正态样本或网格内没有某一组的正密度时会抛出 `ValueError`。密度计算在对数尺度归一化，以避免普通密度求值中的下溢。上述闭式模型覆盖未加权二分类点估计。用户提供的对数密度、起始值和参数约束可通过 `ParametricDensityModel` 拟合。 [自定义参数分布](roc-custom-density.md#自定义参数分布)
 
 ```sh
 python -m pytest -q tests/test_roc_parametric.py

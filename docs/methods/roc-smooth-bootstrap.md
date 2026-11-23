@@ -24,7 +24,7 @@ pointwise = bootstrap_smooth_sensitivity_ci(
 
 ## 参数化平滑区间
 
-两种区间函数均可用 `method="fitdistr"`，通过 `control_distribution` 和 `case_distribution` 分别选择对照和病例分布。两组默认均为 `"normal"`，也可选 `"lognormal"`（别名 `"log-normal"`）或 `"exponential"`。每次重抽样重新估计两组参数，并用当次抽样的合并分数范围构建网格。正态或对数正态样本缺乏变异、指数样本均值为零或网格内某组没有正密度时，计入 `omitted_resamples`。[分布要求与平滑网格](roc-parametric.md)
+两种区间函数均可用 `method="fitdistr"`，通过 `control_distribution` 和 `case_distribution` 分别选择对照和病例分布。两组默认均为 `"normal"`，也可选 `"lognormal"`（别名 `"log-normal"`）或 `"exponential"`。每次重抽样重新估计两组参数，并用当次抽样的合并分数范围构建网格。正态或对数正态样本缺乏变异、指数样本均值为零或网格内某组没有正密度时，计入 `omitted_resamples`。[分布要求与平滑网格](roc-parametric.md) · [自定义参数分布和密度函数](roc-custom-density.md)
 
 ```python
 area = bootstrap_smooth_auc_ci(

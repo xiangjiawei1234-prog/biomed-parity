@@ -1,5 +1,6 @@
 """Binormal, density, and log-concave smoothing of binary ROC curves."""
 
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from math import hypot, pi, sqrt
 from numbers import Integral, Real
@@ -19,6 +20,7 @@ SmoothingMethod = Literal["binormal", "density", "logcondens", "logcondens.smoot
 DensityKernel = Literal[
     "gaussian", "rectangular", "triangular", "epanechnikov", "biweight", "cosine", "optcosine"
 ]
+DensityEstimator = Callable[..., ArrayLike | Mapping[str, ArrayLike]]
 
 _KERNEL_SUPPORT = {
     "rectangular": sqrt(3),
@@ -123,7 +125,7 @@ def _binned_density(scores, spectrum, internal_grid, output_grid):
     return np.interp(output_grid, internal_grid, np.maximum(convolution[:size], 0))
 
 
-def _kernel_densities(labels, scores, n, bw, adjust, cut, kernel, control_density, case_density):
+def _density_estimates(labels, scores, n, bw, adjust, cut, kernel, control_density, case_density):
     if not isinstance(kernel, str) or (kernel != "gaussian" and kernel not in _KERNEL_SUPPORT):
         raise ValueError("kernel must be one of the seven supported density kernels")
     if not isinstance(cut, Real) or not np.isfinite(cut) or cut < 0:
@@ -137,6 +139,12 @@ def _kernel_densities(labels, scores, n, bw, adjust, cut, kernel, control_densit
     span = upper - lower
     if not np.isfinite(span) or span <= 0 or start > stop:
         raise ValueError("density smoothing requires a finite, resolvable score grid")
+
+    settings = dict(n=n, lower=start, upper=stop, bw=bandwidth, kernel=kernel)
+    control_density = _evaluated_density(control_density, controls, "density_controls", settings)
+    case_density = _evaluated_density(case_density, cases, "density_cases", settings)
+    if control_density is not None and case_density is not None:
+        return control_density, case_density, bandwidth
 
     # R density evaluates an FFT convolution on a larger power-of-two grid,
     # then interpolates both densities back onto the same output grid.
@@ -164,6 +172,17 @@ def _tabulated_density(values, name):
         or not np.isfinite(values).all() or np.any(values < 0)):
         raise ValueError(f"{name} must be a nonempty one-dimensional vector of finite nonnegative densities")
     return values.astype(np.result_type(values.dtype, np.float64), copy=False)
+
+
+def _evaluated_density(values, sample, name, settings):
+    if not callable(values):
+        return _tabulated_density(values, name)
+    density = values(sample, **settings)
+    if isinstance(density, Mapping):
+        density = density.get("y")
+    if density is None:
+        raise ValueError(f"{name} must return numeric densities or a mapping with a numeric 'y' entry")
+    return _tabulated_density(density, f"{name} output")
 
 
 def _density_cumulative(density, *, reverse):
@@ -224,8 +243,8 @@ def smooth_roc(
     kernel: DensityKernel = "gaussian",
     adjust: float = 1.0,
     cut: float = 3.0,
-    density_controls: ArrayLike | None = None,
-    density_cases: ArrayLike | None = None,
+    density_controls: ArrayLike | DensityEstimator | None = None,
+    density_cases: ArrayLike | DensityEstimator | None = None,
     partial_auc: tuple[float, float] | None = None,
     focus: Focus = "specificity",
     standardize: bool = False,
@@ -237,10 +256,12 @@ def smooth_roc(
     Labels use 0 for controls and 1 for cases. Rates are ordered by
     increasing specificity and include two anchors. With method="density",
     density_controls and density_cases can supply values on the same evenly
-    spaced grid, ordered by increasing score. If either is omitted, estimate
-    it on the common n-point kernel grid. With both supplied, their length
-    sets the number of fitted points and bandwidth is None. Percent mode
-    uses the 0–100 convention.
+    spaced grid, ordered by increasing score. A callback receives its class
+    scores and the keyword arguments n, lower, upper, bw, and kernel, and
+    returns a density vector or a mapping with a y entry. Omitted densities
+    use the common n-point kernel grid. When both densities are provided as
+    numeric vectors, their length sets the number of fitted points and
+    bandwidth is None. Percent mode uses the 0–100 convention.
 
     The log-concave methods use pROC's high-score curve convention, even
     when the original ROC direction resolves to ">".
@@ -249,8 +270,10 @@ def smooth_roc(
         raise ValueError("method must be 'binormal', 'density', 'logcondens', or 'logcondens.smooth'")
     if method != "density" and (density_controls is not None or density_cases is not None):
         raise ValueError("density_controls and density_cases require method='density'")
-    uses_kernel = method == "density" and (density_controls is None or density_cases is None)
-    if method != "density" or uses_kernel:
+    uses_grid = method == "density" and any(
+        value is None or callable(value) for value in (density_controls, density_cases)
+    )
+    if method != "density" or uses_grid:
         minimum_n = 1 if method == "density" else 2
         if not isinstance(n, Integral) or isinstance(n, bool) or n < minimum_n:
             raise ValueError(f"n must be an integer of at least {minimum_n} for {method} smoothing")
@@ -264,12 +287,13 @@ def smooth_roc(
     if method == "binormal":
         sp, se, coefficients = _binormal(labels, scores, direction, percent, int(n))
     elif method == "density":
-        controls = _tabulated_density(density_controls, "density_controls")
-        cases = _tabulated_density(density_cases, "density_cases")
-        if uses_kernel:
-            controls, cases, bandwidth = _kernel_densities(
-                labels, scores, int(n), bw, adjust, cut, kernel, controls, cases,
+        if uses_grid:
+            controls, cases, bandwidth = _density_estimates(
+                labels, scores, int(n), bw, adjust, cut, kernel, density_controls, density_cases,
             )
+        else:
+            controls = _tabulated_density(density_controls, "density_controls")
+            cases = _tabulated_density(density_cases, "density_cases")
         sp, se = _density_rates(controls, cases, direction)
     else:
         sp, se = log_concave_rates(scores[labels == 0], scores[labels == 1], int(n),

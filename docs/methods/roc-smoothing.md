@@ -50,7 +50,7 @@ R_LIBS_USER="$PWD/.r-lib" Rscript --vanilla validation/roc_smoothing/oracle.R va
 
 水平双正态拟合采用负斜率趋近零时的端点极限，保持曲线方向。pROC 在无穷分位点上的结果依赖 `lm` 对理论零斜率的浮点舍入，可出现相反的端点顺序或报错。密度方法要求两组在所选输出网格上有正质量，过稀的网格可能无法分辨窄核。
 
-反向评分且对照质量全部位于首个表格单元时，网格坐标和完整 AUC 与 R 对照。以灵敏度为横轴的部分 AUC 采用几何积分，退化曲线的结果可能与 pROC 不同。当前密度表入口仍要求原始二分类分数。函数型密度、`SJ`/`ucv`/`bcv` 带宽及 R 4.4 之前的密度坐标仍待迁移。其他入口详见 [参数分布平滑](roc-parametric.md) · [平滑曲线 Bootstrap](roc-smooth-bootstrap.md) · [多分类 ROC](roc-multiclass.md)。
+反向评分且对照质量全部位于首个表格单元时，网格坐标和完整 AUC 与 R 对照。以灵敏度为横轴的部分 AUC 采用几何积分，退化曲线的结果可能与 pROC 不同。当前密度表入口仍要求原始二分类分数。函数型密度已支持共享网格与 Bootstrap。后续涵盖 `SJ`/`ucv`/`bcv` 带宽及 R 4.4 之前的密度坐标。 [自定义密度](roc-custom-density.md)其他入口详见 [参数分布平滑](roc-parametric.md) · [平滑曲线 Bootstrap](roc-smooth-bootstrap.md) · [多分类 ROC](roc-multiclass.md)。
 
 ## 对数凹密度 ROC
 

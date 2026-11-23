@@ -11,7 +11,7 @@ from .roc import Alternative, _binary_inputs, _p_value, _validate_alternative
 from .roc_bootstrap import Focus, RocDirection, _paired_auc_statistic, roc_auc
 from .roc_parametric import ParametricDistribution
 from .roc_smooth_bootstrap import BootstrapSmoothingMethod, _comparison_draws, _fitter, _refit_draws
-from .roc_smoothing import DensityKernel
+from .roc_smoothing import DensityEstimator, DensityKernel
 from .roc_thresholds import _axis_interpolation, _empirical_points
 
 
@@ -27,11 +27,14 @@ class ROCPointSmoothing:
     cut: float = 3.0
     control_distribution: ParametricDistribution = "normal"
     case_distribution: ParametricDistribution = "normal"
+    density_controls: DensityEstimator | None = None
+    density_cases: DensityEstimator | None = None
 
     def _refitter(self, percent):
         fitter = _fitter(
             self.method, self.bw, self.kernel, self.adjust, self.cut,
             self.control_distribution, self.case_distribution,
+            self.density_controls, self.density_cases,
         )
 
         def fit(labels, scores, direction):

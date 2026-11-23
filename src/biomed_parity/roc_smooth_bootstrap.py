@@ -13,7 +13,7 @@ from scipy.stats import norm
 from .roc import Alternative, _binary_inputs, _p_value, _validate_alternative
 from .roc_bootstrap import Focus, RocDirection, _paired_auc_statistic
 from .roc_parametric import ParametricDistribution, smooth_parametric_roc
-from .roc_smoothing import DensityKernel, SmoothingMethod, smooth_roc
+from .roc_smoothing import DensityEstimator, DensityKernel, SmoothingMethod, smooth_roc
 from .roc_thresholds import _draws
 
 BootstrapSmoothingMethod = SmoothingMethod | Literal["fitdistr"]
@@ -76,13 +76,20 @@ def _probabilities(confidence_level):
     return (tail, 0.5, 1 - tail)
 
 
-def _fitter(method, bw, kernel, adjust, cut, control_distribution, case_distribution):
+def _fitter(method, bw, kernel, adjust, cut, control_distribution, case_distribution,
+    density_controls=None, density_cases=None):
+    if density_controls is not None or density_cases is not None:
+        if method != "density":
+            raise ValueError("density_controls and density_cases require method='density'")
+        if any(value is not None and not callable(value) for value in (density_controls, density_cases)):
+            raise ValueError("bootstrap smoothing requires callable densities that can be refitted")
     if method == "fitdistr":
         return partial(smooth_parametric_roc, control_distribution=control_distribution,
             case_distribution=case_distribution)
     if method not in ("binormal", "density", "logcondens", "logcondens.smooth"):
         raise ValueError("method must be 'binormal', 'density', 'fitdistr', 'logcondens', or 'logcondens.smooth'")
-    return partial(smooth_roc, method=method, bw=bw, kernel=kernel, adjust=adjust, cut=cut)
+    return partial(smooth_roc, method=method, bw=bw, kernel=kernel, adjust=adjust, cut=cut,
+        density_controls=density_controls, density_cases=density_cases)
 
 
 def _refit_samples(labels, estimate, stratified, n_resamples, random_state, indices):
@@ -132,6 +139,8 @@ def bootstrap_smooth_auc_ci(
     cut: float = 3.0,
     control_distribution: ParametricDistribution = "normal",
     case_distribution: ParametricDistribution = "normal",
+    density_controls: DensityEstimator | None = None,
+    density_cases: DensityEstimator | None = None,
     partial_auc: tuple[float, float] | None = None,
     focus: Focus = "specificity",
     standardize: bool = False,
@@ -148,10 +157,12 @@ def bootstrap_smooth_auc_ci(
     Sampling is stratified by default. Fixed zero-based index rows override
     n_resamples. All draws use the direction resolved on the original sample.
     With method="fitdistr", independently refit the chosen class distributions.
+    With method="density", callbacks are evaluated again in each draw.
     """
     probabilities = _probabilities(confidence_level)
     labels, scores = _binary_inputs(labels, scores)
-    fit = _fitter(method, bw, kernel, adjust, cut, control_distribution, case_distribution)
+    fit = _fitter(method, bw, kernel, adjust, cut, control_distribution, case_distribution,
+        density_controls, density_cases)
     settings = dict(direction=direction, n=n, partial_auc=partial_auc, focus=focus, standardize=standardize,
         allow_below_chance=allow_below_chance, percent=percent)
     observed = fit(labels, scores, **settings)
@@ -184,6 +195,8 @@ def bootstrap_smooth_sensitivity_ci(
     cut: float = 3.0,
     control_distribution: ParametricDistribution = "normal",
     case_distribution: ParametricDistribution = "normal",
+    density_controls: DensityEstimator | None = None,
+    density_cases: DensityEstimator | None = None,
     percent: bool = False,
     stratified: bool = True,
     confidence_level: float = 0.95,
@@ -205,7 +218,8 @@ def bootstrap_smooth_sensitivity_ci(
         or not np.isfinite(targets).all() or np.any((targets < 0) | (targets > scale))):
         raise ValueError(f"specificity must contain finite values in [0, {scale:g}]")
     targets = targets.astype(float)
-    fit = _fitter(method, bw, kernel, adjust, cut, control_distribution, case_distribution)
+    fit = _fitter(method, bw, kernel, adjust, cut, control_distribution, case_distribution,
+        density_controls, density_cases)
     settings = dict(direction=direction, n=n, percent=percent)
     observed = fit(labels, scores, **settings)
     settings["direction"] = observed.direction
@@ -235,6 +249,8 @@ def bootstrap_smooth_paired_test(
     cut: float = 3.0,
     control_distribution: ParametricDistribution = "normal",
     case_distribution: ParametricDistribution = "normal",
+    density_controls: DensityEstimator | None = None,
+    density_cases: DensityEstimator | None = None,
     partial_auc: tuple[float, float] | None = None,
     focus: Focus = "specificity",
     standardize: bool = False,
@@ -255,7 +271,8 @@ def bootstrap_smooth_paired_test(
     _validate_alternative(alternative)
     labels, scores_1 = _binary_inputs(labels, scores_1)
     _, scores_2 = _binary_inputs(labels, scores_2)
-    fit = _fitter(method, bw, kernel, adjust, cut, control_distribution, case_distribution)
+    fit = _fitter(method, bw, kernel, adjust, cut, control_distribution, case_distribution,
+        density_controls, density_cases)
     settings = dict(direction=direction, n=n, partial_auc=partial_auc, focus=focus, standardize=standardize,
         allow_below_chance=allow_below_chance, percent=percent)
     return SmoothPairedAucResult(*_smooth_auc_test(
@@ -321,6 +338,8 @@ def bootstrap_smooth_unpaired_test(
     cut: float = 3.0,
     control_distribution: ParametricDistribution = "normal",
     case_distribution: ParametricDistribution = "normal",
+    density_controls: DensityEstimator | None = None,
+    density_cases: DensityEstimator | None = None,
     partial_auc: tuple[float, float] | None = None,
     focus: Focus = "specificity",
     standardize: bool = False,
@@ -343,7 +362,8 @@ def bootstrap_smooth_unpaired_test(
     _validate_alternative(alternative)
     first = _binary_inputs(labels_1, scores_1)
     second = _binary_inputs(labels_2, scores_2)
-    fit = _fitter(method, bw, kernel, adjust, cut, control_distribution, case_distribution)
+    fit = _fitter(method, bw, kernel, adjust, cut, control_distribution, case_distribution,
+        density_controls, density_cases)
     settings = dict(direction=direction, n=n, partial_auc=partial_auc, focus=focus, standardize=standardize,
         allow_below_chance=allow_below_chance, percent=percent)
     return SmoothUnpairedAucResult(*_smooth_auc_test(
