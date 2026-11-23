@@ -1,9 +1,5 @@
 # Cross-weight score covariance and Gaussian first crossings from independent R
 # quadrature, plus direct gsDesign2 results on compatible public designs.
-args <- commandArgs(trailingOnly = TRUE)
-if (length(args) != 1L) stop("usage: Rscript oracle.R cases.json")
-source(file.path(dirname(dirname(args[1])), "group_sequential_weighted_logrank", "oracle.R"))
-
 as_vector <- function(x) as.numeric(unlist(x))
 as_matrix <- function(x) do.call(rbind, lapply(x, as_vector))
 
@@ -191,16 +187,21 @@ package_reference <- function(case) {
     list(information = info, bounds = projection$bound)
 }
 
-cases <- jsonlite::read_json(args[1], simplifyVector = FALSE)
-output <- lapply(cases, function(case) {
-    info <- project_combination(case)
-    result <- list(id = case$id, information = info, power = independent_crossings(case, info))
-    if (isTRUE(case$public)) {
-        result$gsDesign2 <- package_reference(case)
-        result$reference_convention <- independent_crossings(case, info, "gsdesign2")
-    }
-    result
-})
-cat(jsonlite::toJSON(list(R = as.character(getRversion()), gsDesign2 = as.character(packageVersion("gsDesign2")),
-                          mvtnorm = as.character(packageVersion("mvtnorm")), cases = output),
-                      auto_unbox = TRUE, digits = 17, pretty = TRUE, na = "string"), "\n", sep = "")
+if (sys.nframe() == 0L) {
+    args <- commandArgs(trailingOnly = TRUE)
+    if (length(args) != 1L) stop("usage: Rscript oracle.R cases.json")
+    source(file.path(dirname(dirname(args[1])), "group_sequential_weighted_logrank", "oracle.R"))
+    cases <- jsonlite::read_json(args[1], simplifyVector = FALSE)
+    output <- lapply(cases, function(case) {
+        info <- project_combination(case)
+        result <- list(id = case$id, information = info, power = independent_crossings(case, info))
+        if (isTRUE(case$public)) {
+            result$gsDesign2 <- package_reference(case)
+            result$reference_convention <- independent_crossings(case, info, "gsdesign2")
+        }
+        result
+    })
+    cat(jsonlite::toJSON(list(R = as.character(getRversion()), gsDesign2 = as.character(packageVersion("gsDesign2")),
+                              mvtnorm = as.character(packageVersion("mvtnorm")), cases = output),
+                          auto_unbox = TRUE, digits = 17, pretty = TRUE, na = "string"), "\n", sep = "")
+}

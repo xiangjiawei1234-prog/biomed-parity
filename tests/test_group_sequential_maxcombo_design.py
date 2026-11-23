@@ -1,0 +1,152 @@
+import json
+import os
+from pathlib import Path
+import subprocess
+
+import numpy as np
+import pytest
+from scipy.special import ndtri
+
+from biomed_parity.group_sequential_maxcombo import maxcombo_information
+from biomed_parity.group_sequential_maxcombo_design import maxcombo_design
+from biomed_parity.group_sequential_survival import SurvivalTrial
+from biomed_parity.group_sequential_weighted_logrank import FlemingHarringtonWeight
+
+
+FIXTURES = Path(__file__).resolve().parents[1] / "validation" / "group_sequential_maxcombo_design"
+CASES = json.loads((FIXTURES / "cases.json").read_text())
+EXPECTED = {row["id"]: row for row in json.loads((FIXTURES / "expected.json").read_text())["cases"]}
+TRIAL_FIELDS = (
+    "control_hazards", "hazard_durations", "control_dropout", "experimental_dropout",
+    "accrual_rates", "accrual_durations", "allocation_ratio",
+)
+
+
+def _design(case):
+    trial = SurvivalTrial(**{field: case[field] for field in TRIAL_FIELDS if field in case})
+    weights = [FlemingHarringtonWeight(*powers) for powers in case["weights"]]
+    return maxcombo_design(
+        trial, weights, analysis_times=case["analysis_times"], hazard_ratios=case["hazard_ratios"],
+        active=case["active"], upper_boundaries=case["upper"],
+        lower_boundaries=np.asarray(case["lower"], dtype=float), spending=case.get("spending", "hsd"),
+        binding=case.get("binding", False), convention=case["convention"], beta=case["beta"],
+    )
+
+
+def _check_case(case, expected):
+    result = _design(case)
+    baseline = expected["information"]
+    operating = result.operating_characteristics
+    reference_operating = expected["operating_characteristics"]
+    assert result.target_power == expected["target_power"]
+    assert result.power == pytest.approx(result.target_power, abs=8e-6)
+    assert result.accrual_multiplier == pytest.approx(expected["multiplier"], rel=3e-4)
+    assert result.sample_size == pytest.approx(baseline["n"][-1], rel=3e-4)
+
+    np.testing.assert_allclose(result.trial.accrual_rates, expected["accrual_rates"], rtol=3e-4, atol=1e-10)
+    np.testing.assert_allclose(result.event_targets, baseline["event"], rtol=3e-4, atol=1e-10)
+    np.testing.assert_allclose(result.information.analysis_times, baseline["time"], rtol=0, atol=1e-12)
+    for field in ("mean_score", "covariance", "null_covariance", "information", "null_information"):
+        np.testing.assert_allclose(getattr(result.information, field), baseline[field], rtol=3e-4, atol=1e-9)
+    np.testing.assert_allclose(operating.upper_boundaries, reference_operating["upper_boundaries"], atol=3e-4)
+    np.testing.assert_array_equal(
+        operating.lower_boundaries, np.asarray(reference_operating["lower_boundaries"], dtype=float),
+    )
+    for hypothesis in ("null", "alternative", "calibration_null"):
+        for field in ("upper", "lower", "continuing"):
+            np.testing.assert_allclose(
+                getattr(getattr(operating, hypothesis), field), reference_operating[hypothesis][field],
+                rtol=0, atol=4e-5,
+            )
+    if case["upper"] is None:
+        assert operating.design_type1_error == pytest.approx(.025, abs=3e-5)
+    if case["id"] == "ldof-while-still-accruing":
+        assert result.sample_size < result.information.planned_enrollment
+    if "gsDesign2" in expected:
+        package = expected["gsDesign2"]
+        np.testing.assert_allclose(result.trial.accrual_rates[:, 0], package["accrual_rates"], rtol=4e-3)
+        np.testing.assert_allclose(result.event_targets, [row["event"] for row in package["analysis"]], rtol=4e-3)
+        np.testing.assert_allclose(
+            result.information.counts.total_enrollment, [row["n"] for row in package["analysis"]], rtol=4e-3,
+        )
+        for side in ("upper", "lower"):
+            table = [row for row in package["bounds"] if row["bound"] == side]
+            np.testing.assert_allclose(
+                getattr(operating.alternative, side).cumsum(), [row["probability"] for row in table], atol=1e-3,
+            )
+
+
+@pytest.mark.parametrize("case", CASES, ids=lambda case: case["id"])
+def test_maxcombo_design_matches_r_snapshot(case):
+    _check_case(case, EXPECTED[case["id"]])
+
+
+@pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="live R parity is opt-in")
+def test_maxcombo_design_matches_live_r():
+    env = os.environ.copy()
+    reference = env.get("BIOMED_WLR_REFERENCE_LIB")
+    if reference:
+        env["R_LIBS_USER"] = os.pathsep.join(filter(None, (reference, env.get("R_LIBS_USER"))))
+    else:
+        probe = subprocess.run(
+            ["Rscript", "--vanilla", "-e", 'quit(status = as.integer(!requireNamespace("gsDesign2", quietly=TRUE)))'],
+            env=env, capture_output=True, timeout=30,
+        )
+        if probe.returncode:
+            pytest.skip("install gsDesign2 or set BIOMED_WLR_REFERENCE_LIB for live MaxCombo checks")
+    read = subprocess.run(
+        ["Rscript", "--vanilla", str(FIXTURES / "oracle.R"), str(FIXTURES / "cases.json")],
+        env=env, capture_output=True, check=True, text=True, timeout=120,
+    )
+    outcomes = {row["id"]: row for row in json.loads(read.stdout)["cases"]}
+    for case in CASES:
+        _check_case(case, outcomes[case["id"]])
+
+
+@pytest.mark.parametrize("target", [.4, .75])
+def test_single_test_size_matches_closed_normal_calculation_and_rescaling(target):
+    weight = FlemingHarringtonWeight(0, 1)
+    trial = SurvivalTrial(accrual_rates=[5, 8], accrual_durations=[3, 7])
+    timing = dict(analysis_times=[23.0], hazard_ratios=0.66)
+    baseline = maxcombo_information(trial, [weight], **timing)
+
+    options = dict(**timing, upper_boundaries=[2.0], beta=1-target)
+    fit = maxcombo_design(trial, [weight], **options)
+    expected = ((2.0 + ndtri(target)) / baseline.drift[0])**2
+    assert fit.accrual_multiplier == pytest.approx(expected, rel=2e-9)
+    assert fit.sample_size == pytest.approx(expected * baseline.counts.total_enrollment[0], rel=2e-9)
+    assert fit.power == pytest.approx(target, abs=2e-9)
+
+    different = SurvivalTrial(accrual_rates=[15, 24], accrual_durations=trial.accrual_durations)
+    refit = maxcombo_design(different, [weight], **options)
+    assert refit.accrual_multiplier == pytest.approx(expected / 3, rel=2e-9)
+    np.testing.assert_allclose(refit.event_targets, fit.event_targets, rtol=2e-9)
+    np.testing.assert_allclose(refit.trial.accrual_rates, fit.trial.accrual_rates, rtol=2e-9)
+
+
+def test_disabled_look_can_have_negative_drift():
+    trial = SurvivalTrial(control_hazards=[.07, .09], hazard_durations=[5])
+    weights = [FlemingHarringtonWeight()]
+    options = dict(hazard_ratios=[1.2, .5], beta=.25)
+    first_disabled = maxcombo_design(
+        trial, weights, analysis_times=[4, 28], upper_boundaries=[np.inf, 2.3], **options,
+    )
+    final_only = maxcombo_design(trial, weights, analysis_times=[28], upper_boundaries=[2.3], **options)
+    assert first_disabled.information.drift[0] < 0
+    assert first_disabled.sample_size == pytest.approx(final_only.sample_size, rel=1e-12)
+    np.testing.assert_array_equal(first_disabled.operating_characteristics.alternative.upper[:1], [0])
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        ({"hazard_ratios": 1.0}, "positive drift"),
+        ({"hazard_ratios": 1.2}, "nonnegative drift"),
+        ({"upper_boundaries": [np.inf], "lower_boundaries": [0.2]}, "cannot attain"),
+        ({"upper_boundaries": [-2.0]}, "zero drift"),
+        ({"beta": 1.0}, "beta must be"),
+    ],
+)
+def test_sample_size_search_rejects_unsuitable_targets_and_drifts(options, message):
+    with pytest.raises(ValueError, match=message):
+        maxcombo_design(SurvivalTrial(), [FlemingHarringtonWeight()], analysis_times=[24.], **options)

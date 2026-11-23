@@ -1,0 +1,43 @@
+# 固定日历下的 MaxCombo 样本量反算
+
+`maxcombo_design` 根据指定的分析时间、Fleming–Harrington 组件和目标把握度，反算所需的共同入组率倍数。各入组期与各分层的入组率乘同一个倍数，风险、脱落率、分配比例和分析时间沿用设计输入。返回末期预计入组人数、各分析期累计事件数、缩放后的入组计划及零假设和备择下的逐期越界概率。 [gsDesign2 样本量入口](https://merck.github.io/gsDesign2/reference/gs_design_combo.html) · [MaxCombo 得分与越界概率](group-sequential-maxcombo.md)
+
+```python
+from biomed_parity.group_sequential_maxcombo_design import maxcombo_design
+from biomed_parity.group_sequential_survival import SurvivalTrial
+from biomed_parity.group_sequential_weighted_logrank import FlemingHarringtonWeight
+
+trial = SurvivalTrial(
+    control_hazards=[0.046, 0.060],
+    hazard_durations=[4],
+    control_dropout=0.003,
+    accrual_durations=[5, 7],
+    accrual_rates=[25, 38],
+)
+result = maxcombo_design(
+    trial, [FlemingHarringtonWeight(0, 0), FlemingHarringtonWeight(0, 0.6)],
+    hazard_ratios=[1, 0.60], analysis_times=[8, 18, 32],
+    active=[[True, False], [True, False], [True, True]],
+    upper_boundaries=[3.1, 2.6, 2.28], lower_boundaries=[-1.5, -0.3, 0.1],
+    beta=0.15,
+)
+print(result.sample_size, result.event_targets, result.power)
+print(result.trial.accrual_rates)
+```
+
+## 日历与求解
+
+- `analysis_times` 是固定、严格递增的日历时点。`active` 按分析期指定参与最大 Z 统计量的组件。可传入固定疗效边界，或用 Hwang–Shih–DeCani 或 Lan–DeMets O’Brien–Fleming 花费校准上界。无效边界固定，`binding` 决定无效停止是否纳入零假设边界校准。
+- 得分的均值和协方差与入组量成比例，标准化备择均值与入组量的平方根成比例。用固定的观察期和边界求解累计疗效概率达到 `1 - beta` 的入组倍数。受监测的备择漂移须非负，至少一项漂移须为正。两条停止边界均为无穷且方向相反的期次可完全跳过。
+- `sample_size` 是末次分析时已入组的人数。末次分析早于入组结束时，`information.planned_enrollment` 仍表示全计划入组量。分层、分段与两臂脱落的相对结构保留。可在 `information` 查看同一方案的逐期计数和得分矩。
+- 默认 `convention="separate"` 使用两种假设各自的得分协方差。`convention="gsdesign2"` 使用 gsDesign2 1.2.0 的共享相关及早期漂移换算。固定日历和共同倍数为连续规划入口。整数入组安排、按事件进度或信息量调整分析时间以及自动无效花费属于扩展范围。
+
+## 本地验证
+
+独立 R 分段积分、联合正态越界和数值求根覆盖四组人工设计。包含四组件线性相关、早期普通 log-rank 与末期组合、分层脱落及有约束无效停止、末次分析早于入组结束。与独立参考相比，本机末期预计样本量最大绝对差约为 `1.5e-4` 人，逐期概率最大差约为 `7.4e-6`。另用 gsDesign2 1.2.0 的 `gs_design_combo` 核对两组在预计入组结束后完成的固定边界设计，样本量差小于 `0.09` 人，累计越界概率差小于 `5.9e-4`。 [R 验证脚本](../../validation/group_sequential_maxcombo_design/oracle.R) · [参考结果](../../validation/group_sequential_maxcombo_design/expected.json)
+
+```sh
+R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 \
+  BIOMED_WLR_REFERENCE_LIB="$PWD/.r-lib/wlr-reference" \
+  .venv/bin/python -m pytest -q -W error tests/test_group_sequential_maxcombo_design.py
+```

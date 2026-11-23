@@ -1,0 +1,294 @@
+[
+  {
+    "id": "fixed-four-components-singular",
+    "control_hazards": [
+      0.055,
+      0.063
+    ],
+    "hazard_durations": [
+      5
+    ],
+    "hazard_ratios": [
+      1,
+      0.58
+    ],
+    "control_dropout": 0.005,
+    "accrual_rates": [
+      10,
+      15
+    ],
+    "accrual_durations": [
+      3,
+      6
+    ],
+    "allocation_ratio": 1,
+    "analysis_times": [
+      25
+    ],
+    "weights": [
+      [
+        0,
+        0
+      ],
+      [
+        1,
+        0
+      ],
+      [
+        0,
+        1
+      ],
+      [
+        1,
+        1
+      ]
+    ],
+    "active": [
+      [
+        true,
+        true,
+        true,
+        true
+      ]
+    ],
+    "lower": [
+      0.1
+    ],
+    "upper": [
+      2.5
+    ],
+    "public": true,
+    "beta": 0.2,
+    "convention": "gsdesign2"
+  },
+  {
+    "id": "early-logrank-late-combination",
+    "control_hazards": [
+      0.046,
+      0.06
+    ],
+    "hazard_durations": [
+      4
+    ],
+    "hazard_ratios": [
+      1,
+      0.6
+    ],
+    "control_dropout": 0.003,
+    "accrual_rates": [
+      25,
+      38
+    ],
+    "accrual_durations": [
+      5,
+      7
+    ],
+    "allocation_ratio": 1,
+    "analysis_times": [
+      8,
+      18,
+      32
+    ],
+    "weights": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0.6
+      ],
+      [
+        0.8,
+        0.4
+      ]
+    ],
+    "active": [
+      [
+        true,
+        false,
+        false
+      ],
+      [
+        true,
+        false,
+        false
+      ],
+      [
+        true,
+        true,
+        true
+      ]
+    ],
+    "lower": [
+      -1.5,
+      -0.3,
+      0.1
+    ],
+    "upper": [
+      3.1,
+      2.6,
+      2.28
+    ],
+    "public": true,
+    "beta": 0.15,
+    "convention": "gsdesign2"
+  },
+  {
+    "id": "stratified-fixed-calendar-hsd",
+    "control_hazards": [
+      [
+        0.052,
+        0.044
+      ],
+      [
+        0.085,
+        0.06
+      ]
+    ],
+    "hazard_durations": [
+      5
+    ],
+    "hazard_ratios": [
+      [
+        0.55,
+        1
+      ],
+      [
+        0.72,
+        0.65
+      ]
+    ],
+    "control_dropout": [
+      [
+        0.005,
+        0.025
+      ],
+      [
+        0.01,
+        0.008
+      ]
+    ],
+    "experimental_dropout": [
+      [
+        0.007,
+        0.013
+      ],
+      [
+        0.018,
+        0.012
+      ]
+    ],
+    "accrual_rates": [
+      [
+        8,
+        12
+      ],
+      [
+        15,
+        12
+      ]
+    ],
+    "accrual_durations": [
+      4,
+      6
+    ],
+    "allocation_ratio": 1.4,
+    "analysis_times": [
+      8,
+      17.0
+    ],
+    "weights": [
+      [
+        0,
+        0
+      ],
+      [
+        0.2,
+        0.7
+      ]
+    ],
+    "active": [
+      [
+        false,
+        true
+      ],
+      [
+        true,
+        true
+      ]
+    ],
+    "lower": [
+      -0.25,
+      0.2
+    ],
+    "upper": null,
+    "spending": "hsd",
+    "binding": true,
+    "beta": 0.2,
+    "convention": "separate"
+  },
+  {
+    "id": "ldof-while-still-accruing",
+    "control_hazards": [
+      0.063,
+      0.073
+    ],
+    "hazard_durations": [
+      3
+    ],
+    "hazard_ratios": [
+      0.78,
+      0.53
+    ],
+    "control_dropout": [
+      0.008,
+      0.013
+    ],
+    "experimental_dropout": [
+      0.011,
+      0.006
+    ],
+    "accrual_rates": [
+      12,
+      21
+    ],
+    "accrual_durations": [
+      7,
+      11
+    ],
+    "allocation_ratio": 1.25,
+    "analysis_times": [
+      8,
+      13
+    ],
+    "weights": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0.8
+      ]
+    ],
+    "active": [
+      [
+        true,
+        false
+      ],
+      [
+        true,
+        true
+      ]
+    ],
+    "lower": [
+      "-Inf",
+      0.1
+    ],
+    "upper": null,
+    "beta": 0.25,
+    "convention": "separate",
+    "spending": "ldof"
+  }
+]

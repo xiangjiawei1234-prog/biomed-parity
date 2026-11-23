@@ -48,7 +48,7 @@ print(result.alternative.upper, result.power, result.type1_error, result.design_
 
 `convention="gsdesign2"` 复现 1.2.0 中两种假设共用备择相关矩阵、用对应期和末期预计入组规模换算备择漂移的约定。Python 始终按分析期向对应的组件施加边界，并允许有限与负无穷下界混用。各期存在多个组件且旧版 R 计算依赖输入排列的设计，采用独立 R 矩计算和正态积分核验。 [gsDesign2 1.2.0 参考源码](https://github.com/Merck/gsDesign2/blob/v1.2.0/R/gs_power_combo.R)
 
-多元正态积分的精度受组件相关、联合维度和极端概率影响。可以通过 `max_points` 增大积分预算，并以 `integration_tolerance` 调整目标容差。有限的前期无效边界通过容斥法处理，计算开销随这类前期的数量增加。当前范围包括预先指定的权重与分析、单侧疗效和固定无效边界。权重的 `tau` 截断、自动无效花费、样本量反算及观测数据上的 MaxCombo 检验属于后续范围。
+多元正态积分的精度受组件相关、联合维度和极端概率影响。可以通过 `max_points` 增大积分预算，并以 `integration_tolerance` 调整目标容差。有限的前期无效边界通过容斥法处理，计算开销随这类前期的数量增加。当前范围包括预先指定的权重与分析、单侧疗效和固定无效边界。权重的 `tau` 截断、自动无效花费及观测数据上的 MaxCombo 检验属于后续范围。 [固定日历的样本量反算](group-sequential-maxcombo-design.md)
 
 ## 本地验证
 
