@@ -107,7 +107,7 @@ def test_horizontal_binormal_fit_has_deterministic_endpoints():
         ({"n": 1}, "at least 2"),
         ({"n": 2.5}, "integer"),
         ({"method": "density", "n": 0}, "at least 1"),
-        ({"method": "density", "bw": "SJ"}, "bw"),
+        ({"method": "density", "bw": "unknown"}, "bw"),
         ({"method": "density", "bw": -0.1}, "positive bandwidth"),
         ({"method": "density", "kernel": "uniform"}, "kernel"),
         ({"method": "density", "adjust": 0.0}, "adjust"),

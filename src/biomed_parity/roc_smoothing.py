@@ -13,6 +13,7 @@ from scipy.special import ndtr, ndtri
 
 from ._log_concave import log_concave_rates
 from .roc import _binary_inputs
+from .roc_bandwidth import select_density_bandwidth
 from .roc_bootstrap import Focus, RocDirection, _AreaSpec, _restricted_trapezoids
 from .roc_thresholds import _empirical_points, _resolve_direction
 
@@ -69,15 +70,16 @@ def _binormal(labels, scores, direction, percent, n):
 
 def _bandwidth(scores, bw, adjust):
     if isinstance(bw, str):
-        if bw not in ("nrd0", "nrd"):
-            raise ValueError("bw must be 'nrd0', 'nrd', or a positive number")
-        with np.errstate(over="ignore", invalid="ignore"):
-            spread = scores.std(ddof=1)
-            lower, upper = np.quantile(scores, (0.25, 0.75))
-            scale = min(spread, (upper - lower) / 1.34)
-        if bw == "nrd0" and scale == 0:
-            scale = spread or abs(scores[0]) or 1.0
-        bw = (0.9 if bw == "nrd0" else 1.06) * scale * scores.size**-0.2
+        if bw in ("nrd0", "nrd"):
+            with np.errstate(over="ignore", invalid="ignore"):
+                spread = scores.std(ddof=1)
+                lower, upper = np.quantile(scores, (0.25, 0.75))
+                scale = min(spread, (upper - lower) / 1.34)
+            if bw == "nrd0" and scale == 0:
+                scale = spread or abs(scores[0]) or 1.0
+            bw = (0.9 if bw == "nrd0" else 1.06) * scale * scores.size**-0.2
+        else:
+            bw = select_density_bandwidth(scores, bw)
     if not isinstance(adjust, Real) or not np.isfinite(adjust) or adjust <= 0:
         raise ValueError("adjust must be finite and positive")
     if not isinstance(bw, Real) or not np.isfinite(bw) or bw <= 0:
@@ -261,7 +263,8 @@ def smooth_roc(
     returns a density vector or a mapping with a y entry. Omitted densities
     use the common n-point kernel grid. When both densities are provided as
     numeric vectors, their length sets the number of fitted points and
-    bandwidth is None. Percent mode uses the 0–100 convention.
+    bandwidth is None. Data-selected bandwidth choices are nrd0, nrd, ucv,
+    bcv, SJ (SJ-ste), and SJ-dpi. Percent mode uses the 0–100 convention.
 
     The log-concave methods use pROC's high-score curve convention, even
     when the original ROC direction resolves to ">".
