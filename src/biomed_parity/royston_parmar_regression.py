@@ -292,7 +292,7 @@ class _TimeDesign(NamedTuple):
     at_infinity: NDArray[np.bool_]
 
     def predictor(self, coefficients):
-        eta = self.basis @ coefficients
+        eta = np.einsum("ij,j->i", self.basis, coefficients)
         eta[self.at_zero], eta[self.at_infinity] = -np.inf, np.inf
         return eta
 
@@ -452,12 +452,14 @@ def fit_royston_parmar(
 
     def loss(beta):
         values, l, r, e, d = _log_likelihood_terms(low.predictor(beta), high.predictor(beta),
-            at_entry.predictor(beta), derivative @ beta, intervals.exact, log_jacobian, scale, background)
+            at_entry.predictor(beta), np.einsum("ij,j->i", derivative, beta),
+            intervals.exact, log_jacobian, scale, background)
         if not np.isfinite(values).all() or not all(np.isfinite(a).all() for a in (l, r, e, d)):
             return np.inf, np.full_like(beta, np.nan)
-        gradient = (low.basis.T @ (relative_weights * l) + high.basis.T @ (relative_weights * r)
-            + at_entry.basis.T @ (relative_weights * e) + derivative.T @ (relative_weights * d))
-        return -float(relative_weights @ values), -gradient
+        gradient = sum(np.einsum("ij,i->j", basis, relative_weights * component)
+                       for basis, component in ((low.basis, l), (high.basis, r),
+                                                (at_entry.basis, e), (derivative, d)))
+        return -float(np.dot(relative_weights, values)), -gradient
 
     if initial is None:
         observed = np.where(np.isfinite(intervals.right), intervals.left / 2 + intervals.right / 2, intervals.left)

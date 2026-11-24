@@ -202,7 +202,7 @@ def _quantile_target(probability, scale, lower_tail, log_p):
     return target
 
 
-def _monotone_grid(gamma, knots, timescale):
+def _monotone_grid(gamma, knots, timescale, *, require_positive_tail=True):
     grid = knots if timescale == "log" else np.r_[0.0, knots[knots > 0]]
 
     def basis(x):
@@ -212,8 +212,10 @@ def _monotone_grid(gamma, knots, timescale):
     eta, endpoint_slopes = basis(grid)
     if not np.isfinite(eta).all() or not np.isfinite(endpoint_slopes).all():
         raise ValueError("the spline must be finite at the quantile brackets")
-    if endpoint_slopes[-1] <= 0:
+    if require_positive_tail and endpoint_slopes[-1] <= 0:
         raise ValueError("quantiles require a positive right-tail spline slope")
+    if endpoint_slopes[-1] < 0:
+        raise ValueError("the spline must have a nonnegative right-tail slope")
     if timescale == "log" and endpoint_slopes[0] < 0:
         raise ValueError("quantiles require a nondecreasing spline")
 
