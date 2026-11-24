@@ -1,0 +1,69 @@
+[
+  {
+    "id": "single-logrank-with-staggered-calendar",
+    "time": [11, 2, 4, 7, 18, 25, 13, 16, 5, 28, 21, 32],
+    "event": [1, 1, 1, 0, 1, 0, 0, 1, 1, 0, 1, 0],
+    "group": [0, 0, 0, 1, 0, 1, 1, 1, 0, 1, 1, 0],
+    "calendar_entry": [0, 3, 2, 7, 6, 4, 1, 5, 2, 6, 0, 1],
+    "weights": [[0, 0]],
+    "alternative": "greater",
+    "alpha": 0.025,
+    "public_maxcombo": true
+  },
+  {
+    "id": "four-fh-with-failure-and-censor-ties",
+    "time": [2, 2, 2, 4, 4, 6, 6, 7, 9, 9, 10, 12, 12, 15, 18, 18],
+    "event": [1, 0, 1, 0, 1, 1, 0, 1, 0, 1, 0, 1, 1, 0, 1, 1],
+    "group": ["control", "experimental", "experimental", "control", "control", "experimental", "control", "control", "experimental", "experimental", "experimental", "control", "experimental", "control", "experimental", "control"],
+    "weights": [[0, 0], [0, 1], [1, 0], [1, 1]],
+    "alternative": "greater",
+    "alpha": 0.025,
+    "public_maxcombo": true,
+    "public_simtrial": true
+  },
+  {
+    "id": "combined-strata-with-one-arm-stratum",
+    "time": [2, 4, 4, 9, 12, 15, 3, 3, 5, 7, 13, 13, 5, 8, 9],
+    "event": [0, 1, 1, 1, 0, 1, 1, 0, 1, 1, 1, 0, 1, 0, 1],
+    "group": [1, 1, 0, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 0, 0],
+    "strata": ["b", "b", "b", "b", "b", "b", "a", "a", "a", "a", "a", "a", "c", "c", "c"],
+    "strata_order": ["b", "a", "c"],
+    "weights": [[0, 0], [0.6, 0.2], [1.25, 0]],
+    "alternative": "greater",
+    "alpha": 0.05,
+    "public_simtrial": true
+  },
+  {
+    "id": "late-entry-and-two-sided-custom",
+    "time": [2, 5, 6, 7, 9, 10, 12, 12, 14, 15, 17, 19, 20, 24],
+    "entry": [0, 1, 4, 3, 6, 5, 0, 7, 8, 10, 12, 8, 12, 14],
+    "event": [1, 1, 1, 1, 0, 1, 0, 1, 0, 1, 1, 0, 1, 0],
+    "group": ["B", "B", "A", "B", "A", "A", "B", "A", "B", "A", "B", "B", "A", "B"],
+    "group_order": ["B", "A"],
+    "weights": [[0, 0], [0, 0.8], "custom"],
+    "alternative": "two-sided",
+    "alpha": 0.04
+  },
+  {
+    "id": "near-time-ties",
+    "time": [1, 1.000000005, 2, 2, 3, 4, 5, 5, 6, 6, 8, 12],
+    "event": [1, 1, 1, 0, 1, 0, 1, 1, 0, 1, 0, 1],
+    "group": [0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1, 1],
+    "weights": [[0, 0], [0.7, 0.4]],
+    "alternative": "greater",
+    "alpha": 0.025,
+    "public_maxcombo": true,
+    "public_simtrial": true,
+    "near_ties": true
+  },
+  {
+    "id": "harm-direction-with-duplicate-custom-weights",
+    "time": [1, 3, 3, 4, 5, 7, 9, 9, 10, 12, 13, 17, 17, 20],
+    "event": [1, 1, 0, 0, 1, 1, 1, 0, 1, 0, 1, 0, 1, 1],
+    "group": [1, 0, 1, 0, 1, 1, 1, 0, 0, 0, 0, 1, 1, 0],
+    "weights": ["custom", "duplicate_custom", [0.3, 0.7]],
+    "alternative": "less",
+    "alpha": 0.05,
+    "public_maxcombo": true
+  }
+]
