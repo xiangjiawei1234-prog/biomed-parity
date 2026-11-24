@@ -1,0 +1,10 @@
+[
+  {"id": "poisson_jk1_offset", "family": "poisson", "seed": 448, "scheme": "JK1", "offset": true, "mse": true},
+  {"id": "poisson_quasi_same_mean", "family": "quasipoisson", "seed": 448, "scheme": "JK1", "offset": true, "mse": true},
+  {"id": "fractional_quasipoisson_domain", "family": "quasipoisson", "seed": 299, "scheme": "other", "offset": true, "fractional": true, "missing": true, "domain": true, "rescale": true, "df_resid": 5},
+  {"id": "poisson_rank_deficient_replicate", "family": "poisson", "seed": 993, "scheme": "other", "bad_replicate": true, "mse": true, "rescale": false},
+  {"id": "gamma_fay_offset", "family": "gamma", "seed": 432, "scheme": "Fay", "offset": true, "combined": true, "zero_sampling_only": true},
+  {"id": "gamma_intercept_rescaled", "family": "gamma", "seed": 827, "scheme": "other", "intercept_only": true, "rescale": true, "mse": true},
+  {"id": "grouped_trials_combined", "family": "quasibinomial", "seed": 702, "scheme": "other", "offset": true, "combined": true, "zero_sampling_only": true, "mse": true},
+  {"id": "grouped_trials_jk1_missing", "family": "quasibinomial", "seed": 276, "scheme": "JK1", "missing": true, "domain": true}
+]

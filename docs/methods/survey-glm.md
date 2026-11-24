@@ -1,6 +1,6 @@
 # survey 的复制权重广义线性模型
 
-`biomed_parity.survey_glm.svyglm` 使用与 R `survey::svyglm` 对应的复制权重设计拟合高斯恒等链接回归，或 `family="quasibinomial"` 的二元逻辑回归。可使用调查发布的复制权重，也可使用 `as_svrepdesign` 生成的一阶段 JK1 或 JKn 复制权重。 [R 手册](https://search.r-project.org/CRAN/refmans/survey/html/svyglm.html) · [复制权重设计](survey-replicates.md) · [Jackknife 权重构造](survey-jackknife.md)
+`biomed_parity.survey_glm.svyglm` 使用与 R `survey::svyglm` 对应的复制权重设计拟合高斯、准二项、Poisson、准 Poisson 或 Gamma 回归。可使用调查发布的复制权重，也可使用 `as_svrepdesign` 生成的一阶段 JK1 或 JKn 复制权重。 [R 手册](https://search.r-project.org/CRAN/refmans/survey/html/svyglm.html) · [复制权重设计](survey-replicates.md) · [Jackknife 权重构造](survey-jackknife.md) · [计数、Gamma 与分组准二项](survey-glm-families.md)
 
 ```python
 from biomed_parity.survey_glm import svyglm
@@ -26,7 +26,7 @@ print(fit.coefficients, fit.standard_errors)
 
 标准误取自设计协方差的对角线。`naive_covariance` 是未乘离散参数的全样本模型协方差。`dispersion` 为全样本加权 Pearson 统计量除以完整观测数，对应 survey 4.5 的复制设计模型摘要。设计自由度使用显式 `degf`，或在应用 `subset` 后、删除模型缺失行之前计算。默认残差自由度为设计自由度加 1 再减去系数个数。`df_resid` 可覆盖区间与检验的自由度，设为 `np.inf` 时使用正态极限。默认残差自由度不为正时，p 值和 Wald 区间为 `NaN`。
 
-目前覆盖数值矩阵的两种模型、训练样本拟合值和系数的 Wald 推断。Taylor 线性化、其他链接函数或分布、分组二项结局、预测标准误及似然区间仍待验证。
+目前覆盖训练样本拟合值、系数的设计 Wald 推断及数值矩阵输入。Taylor 线性化、其他链接函数或分布、预测标准误及似然区间仍待验证。
 
 R 4.5.3 与 survey 4.5 的七个人工用例覆盖合并权重及乘数、bootstrap、JK1、Fay、调查域及缺失行、零权重、复制秩不足，以及 17 个输出字段。 [验证用例](../../validation/survey_glm/cases.json) · [R 对照脚本](../../validation/survey_glm/oracle.R) · [对照结果](../../validation/survey_glm/expected.json)
 
