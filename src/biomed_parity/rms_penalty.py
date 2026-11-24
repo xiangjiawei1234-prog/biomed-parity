@@ -8,11 +8,12 @@ from typing import Literal
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
-from ._logistic import _information
-from .rms_logistic import PenalizedLogisticFit, _finite_array, fit_penalized_logistic
+from ._logistic import _deviance, _information
+from .rms_logistic import PenalizedLogisticFit, _case_weights, _finite_array, _null_intercept, fit_penalized_logistic
 
 _TERM_TYPES = ("simple", "nonlinear", "interaction", "nonlinear.interaction")
 PenaltyCriterion = Literal["aicc", "aic", "bic"]
+PenaltyNullModel = Literal["with_offset", "intercept_only"]
 
 
 @dataclass(frozen=True)
@@ -32,6 +33,7 @@ class LogisticPenaltyTrace:
     best_fit: PenalizedLogisticFit
     adjusted_covariance: NDArray[np.float64]
     coefficients: NDArray[np.float64] | None
+    null_model: PenaltyNullModel = "with_offset"
 
     @property
     def best_penalty(self) -> float | dict[str, float]:
@@ -90,6 +92,10 @@ def trace_logistic_penalties(
     include_zero: bool = True,
     complex_more: bool = True,
     keep_coefficients: bool = False,
+    weights: ArrayLike | None = None,
+    normwt: bool = False,
+    offset: ArrayLike = 0,
+    null_model: PenaltyNullModel = "with_offset",
 ) -> LogisticPenaltyTrace:
     """Tune binary logistic penalties on a scalar or named term-type grid.
 
@@ -98,12 +104,17 @@ def trace_logistic_penalties(
     preceding type's factor, starting with zero for simple terms.
     The criterion is maximized in the likelihood-ratio convention of
     rms::pentrace. Exact ties select the first grid row.
+    All candidates use the same case weights and logit offsets. BIC and
+    AICc use the original row count. Use ``null_model="intercept_only"``
+    to reproduce rms's likelihood-ratio scores when offsets are present.
     """
     x = _finite_array(x, "x")
     if x.ndim != 2 or x.shape[1] == 0:
         raise ValueError("x must have at least one slope column")
     if not isinstance(criterion, str) or criterion not in ("aicc", "aic", "bic"):
         raise ValueError("criterion must be 'aicc', 'aic', or 'bic'")
+    if not isinstance(null_model, str) or null_model not in ("with_offset", "intercept_only"):
+        raise ValueError("null_model must be 'with_offset' or 'intercept_only'")
     flags = (include_zero, complex_more, keep_coefficients)
     if not all(isinstance(flag, (bool, np.bool_)) for flag in flags):
         raise ValueError("include_zero, complex_more, and keep_coefficients must be boolean")
@@ -117,11 +128,23 @@ def trace_logistic_penalties(
     coefficients = np.empty((len(grid), p + 1)) if keep_coefficients else None
     best_fit = None
     objective = -np.inf
+    reference_deviance = None
+    analysis_weights = None
+    response = np.asarray(y)
     for i, factor in enumerate(factors):
         fit = fit_penalized_logistic(
             x, y, penalty=factor, penalty_matrix=penalty_matrix, categorical_blocks=categorical_blocks,
+            weights=weights, normwt=normwt, offset=offset,
         )
-        df[i], lr[i] = fit.effective_df, fit.likelihood_ratio
+        if i == 0:
+            analysis_weights = _case_weights(weights, response, normwt)
+            if null_model == "intercept_only":
+                # The rms offset fit still benchmarks its LR against a model without offset.
+                response = response.astype(float)
+                intercept = _null_intercept(response, analysis_weights, np.zeros(n))
+                reference_deviance = _deviance(2 * response - 1, intercept, analysis_weights)
+        df[i] = fit.effective_df
+        lr[i] = fit.likelihood_ratio if reference_deviance is None else reference_deviance - fit.deviance
         aic[i] = lr[i] - 2 * df[i]
         bic[i] = lr[i] - np.log(n) * df[i]
         remaining = n - df[i] - 1
@@ -135,8 +158,8 @@ def trace_logistic_penalties(
 
     design = np.column_stack((np.ones(n), x))
     design_times_covariance = np.einsum("ij,jk->ik", design, best_fit.covariance)
-    adjusted = _information(design_times_covariance, best_fit.linear_predictor)
+    adjusted = _information(design_times_covariance, best_fit.linear_predictor, analysis_weights)
     return LogisticPenaltyTrace(
         names, grid, df, lr, aic, bic, aicc, criterion, best_index, float(objective),
-        best_fit, adjusted, coefficients,
+        best_fit, adjusted, coefficients, null_model,
     )

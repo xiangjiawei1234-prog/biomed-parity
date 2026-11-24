@@ -20,7 +20,21 @@ fit_case <- function(case) {
   formula <- switch(case$design, quadratic = y ~ gTrans(x, quadratic) + z,
                     factor_spline = y ~ rcs(x, knots) * arm + z,
                     factor_interaction = y ~ x * arm)
-  fit <- lrm(formula, data = d, x = TRUE, y = TRUE, gradtol = 1e-9, eps = 1e-11)
+  weights <- switch(case$weighting %||% "none",
+                    frequency = ifelse(i %% 11 == 0, 0, 1 + i %% 4),
+                    fractional = 0.3 + (i %% 7) * 0.41, NULL)
+  offset <- if (isTRUE(case$use_offset)) cos(i * .28) * .7 - 0.13 * d$x else NULL
+  initial_call <- list(formula, data = d, x = TRUE, y = TRUE, gradtol = 1e-9, eps = 1e-11)
+  if (!is.null(weights)) {
+    initial_call$weights <- weights
+    initial_call$normwt <- isTRUE(case$normwt)
+  }
+  if (!is.null(offset)) {
+    d$off <- offset
+    initial_call[[1L]] <- update(formula, . ~ . + offset(off))
+    initial_call$data <- d
+  }
+  fit <- do.call(lrm, initial_call)
   stopifnot(!fit$fail)
   penalties <- if (is.null(names(case$penalties))) unlist(case$penalties) else lapply(case$penalties, unlist)
   criterion <- case$criterion %||% "aicc"
@@ -28,6 +42,11 @@ fit_case <- function(case) {
   call <- list(fit, penalty = penalties, which = which, keep.coef = TRUE,
                complex.more = case$complex_more %||% TRUE, noaddzero = !(case$include_zero %||% TRUE),
                maxit = 50, gradtol = 1e-9, eps = 1e-11)
+  if (!is.null(weights)) {
+    call$weights <- weights
+    call$normwt <- isTRUE(case$normwt)
+  }
+  if (!is.null(offset)) call$offset <- offset
   if (!is.null(case$penalty_matrix)) call$penalty.matrix <- do.call(rbind, lapply(case$penalty_matrix, unlist))
   trace <- do.call(pentrace, call)
   results <- trace$results.all
@@ -35,7 +54,7 @@ fit_case <- function(case) {
   best <- trace$fit
   covariance <- as.matrix(infoMxop(best$info.matrix, invert = TRUE))
   effective_diagonal <- if (is.null(best$penalty.matrix)) rep(1, length(coef(best))) else trace$diag
-  list(
+  result <- list(
     id = case$id, x = unname(fit$x), y = unname(fit$y), penalty_names = as.list(penalty_names),
     penalties = unname(as.matrix(results[penalty_names])), effective_df = results$df,
     likelihood_ratio = results$aic + 2 * results$df, aic = results$aic, bic = results$bic, aicc = results$aic.c,
@@ -45,6 +64,20 @@ fit_case <- function(case) {
     best_effective_df_diagonal = unname(effective_diagonal),
     adjusted_covariance = unname(as.matrix(trace$var.adj))
   )
+  if (!is.null(weights)) result$weights <- unname(weights)
+  if (!is.null(offset)) {
+    result$offset <- unname(offset)
+    null_weights <- if (is.null(weights)) rep(1, nrow(d)) else weights
+    if (isTRUE(case$normwt)) null_weights <- null_weights * length(null_weights) / sum(null_weights)
+    design <- matrix(1, nrow(d), 1L)
+    result$offset_null_deviance <- stats::glm.fit(
+      design, d$y, family = quasibinomial(), weights = null_weights, offset = offset
+    )$deviance
+    result$intercept_null_deviance <- stats::glm.fit(design, d$y, family = quasibinomial(),
+      weights = null_weights
+    )$deviance
+  }
+  result
 }
 
 result <- list(

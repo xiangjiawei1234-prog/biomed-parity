@@ -25,7 +25,9 @@ print(trace.best_penalty, trace.best_fit.coefficients)
 
 设 `LR` 为用未惩罚偏差计算的似然比，`d` 为斜率的有效自由度，`n` 为样本行数。与 rms 一致，三种得分分别为 `LR - 2*d`、`LR - log(n)*d`、`LR - 2*d*(1 + (d+1)/(n-d-1))`，按得分较大者选取。分母非正时该网格点不参与 AICc 选择。得分完全相等时采用最先出现的行。 [rms::pentrace 源码](https://github.com/harrelfe/rms/blob/master/R/pentrace.s)
 
-`best_index` 为所选行的 0 基下标，`best_fit` 保存拟合系数和未调整的惩罚信息逆。`adjusted_covariance` 是 Gray 调整后的 `V I V`，其中 `V` 是所选模型的惩罚信息矩阵逆，`I` 是在该拟合点计算的未惩罚信息矩阵。设 `keep_coefficients=True` 可保留每个网格点的系数。当前范围为无权重和偏移的二元固定设计网格搜索。
+`best_index` 为所选行的 0 基下标，`best_fit` 保存拟合系数和未调整的惩罚信息逆。`adjusted_covariance` 是 Gray 调整后的 `V I V`，其中 `V` 是所选模型的惩罚信息矩阵逆，`I` 是在该拟合点计算的未惩罚信息矩阵。设 `keep_coefficients=True` 可保留每个网格点的系数。
+
+`weights` 适用于每个候选和 Gray 协方差，可传频数或分数；`normwt=True` 将权重和归一化至原始行数。BIC 和 AICc 使用同一原始行数，包含零权重行。偏移量按 logit 尺度传给各候选。`null_model="with_offset"` 用携带同一偏移量的截距模型作为基准。`null_model="intercept_only"` 使用 rms 8.2-1 的无偏移截距基准，例如需要逐字段复现 `pentrace` 的得分时。两种基准在同一数据上产生一个对所有候选相同的得分位移，选择顺序相同。
 
 ## 本地验证
 
@@ -34,4 +36,4 @@ R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 .venv/bin/python -m pytest -q -W err
 R_LIBS_USER="$PWD/.r-lib" .venv/bin/python validation/rms_penalty/verify.py
 ```
 
-R 4.5.3 和 rms 8.2-1 的四个合成案例涵盖 25 个网格点，核对零惩罚、自定义相关惩罚矩阵、样条和类别交互项、倍数继承及三种选择准则。比较选中行、系数、得分、有效自由度和两种系数协方差，绝对容差为 `3e-9`，相对容差为 `2e-9`。 [R 验证脚本](../../validation/rms_penalty/oracle.R)
+R 4.5.3 和 rms 8.2-1 的七组人工数据涵盖 38 个网格点。除零惩罚、自定义矩阵、类别交互和三种准则外，还核对频数权重、零权重行、归一化分数权重和偏移量。新增场景的似然比最大绝对差为 `1.07e-9`，Gray 协方差误差低于 `1e-15`。两个偏移场景另以 R `glm.fit` 对照条件基准的偏差。 [R 验证脚本](../../validation/rms_penalty/oracle.R)
