@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "as_of": "2026-11-23",
+  "as_of": "2026-11-24",
   "methods": {
     "survival-survdiff": {
       "status": "native_validated",
@@ -31,7 +31,8 @@
         "两种对数凹平滑的 AUC 和灵敏度区间、配对及独立样本检验",
         "经验及平滑曲线在固定灵敏度或特异度上的配对和独立样本 Bootstrap 比较",
         "Venkatraman 成对和独立全曲线置换检验、并列秩和两种患病比权重",
-        "函数型核密度、用户参数似然和观察信息协方差，含五种 Bootstrap 工作流"
+        "函数型核密度、用户参数似然和观察信息协方差，含五种 Bootstrap 工作流",
+        "Sheather–Jones 两种带宽与 UCV/BCV，含公开 pROC 平滑和固定 Bootstrap"
       ],
       "evidence": [
         "docs/methods/roc-delong.md",
@@ -43,10 +44,11 @@
         "docs/methods/roc-parametric.md",
         "docs/methods/roc-point-test.md",
         "docs/methods/roc-venkatraman.md",
-        "docs/methods/roc-custom-density.md"
+        "docs/methods/roc-custom-density.md",
+        "docs/methods/roc-bandwidth.md"
       ],
       "remaining": [
-        "额外自动带宽选择、旧版密度计算网格和绘图接口"
+        "旧版密度计算网格和绘图接口"
       ]
     },
     "survrm2-rmst2": {
@@ -86,17 +88,19 @@
         "固定时点分组与近邻校准，局部累积发生率和 Jackknife 伪值",
         "一次 K 折重拟合及折外风险汇总，边际 KM 与反向 Cox",
         "bootcv 有放回和子抽样、逐次袋外分数、平均和分位数区间及配对差",
-        "重复 K 折与留一、留对平均评分，含影响函数、区间及模型比较"
+        "重复 K 折与留一、留对平均评分，含影响函数、区间及模型比较",
+        "IPCW ROC 跳点和指定网格、切点灵敏度/特异度与预测值、逐人影响函数"
       ],
       "evidence": [
         "docs/methods/competing-risk-scores.md",
         "docs/methods/competing-risk-calibration.md",
         "docs/methods/risk-cross-validation.md",
         "docs/methods/risk-bootstrap.md",
-        "docs/methods/risk-resampled.md"
+        "docs/methods/risk-resampled.md",
+        "docs/methods/risk-roc.md"
       ],
       "remaining": [
-        "自动带宽、校准信赖带、ROC 坐标汇总和包含训练方差的成组重抽样推断"
+        "校准自动带宽及信赖带、多重重抽样 ROC 汇总和包含训练方差的成组推断"
       ]
     },
     "gsdesign-group-sequential": {
@@ -110,7 +114,8 @@
         "精确二项重复与序贯 p 值、固定期次及反演疗效区间",
         "非比例风险下分层加权 log-rank 得分矩、信息量和首次越界，含分段脱落与固定无效界",
         "从目标把握度反算共同入组率倍数、入组人数和逐期事件数，含固定日历或信息时间",
-        "MaxCombo 零假设及备择协方差、任意期次活跃权重、越界概率和固定日历样本量反算"
+        "MaxCombo 零假设及备择协方差、任意期次活跃权重、越界概率和固定日历样本量反算",
+        "观察数据的单期及嵌套多期 MaxCombo，含风险集并列处理、联合协方差与条件/累计花费"
       ],
       "evidence": [
         "docs/methods/group-sequential.md",
@@ -121,11 +126,13 @@
         "docs/methods/group-sequential-weighted-logrank.md",
         "docs/methods/group-sequential-weighted-logrank-design.md",
         "docs/methods/group-sequential-maxcombo.md",
-        "docs/methods/group-sequential-maxcombo-design.md"
+        "docs/methods/group-sequential-maxcombo-design.md",
+        "docs/methods/maxcombo-test.md",
+        "docs/methods/maxcombo-sequential.md"
       ],
       "remaining": [
         "正态伤害界和二项无效/伤害界校准、预测把握度及其他阶段排序规则",
-        "整数样本规划、无效边界自动花费、允许任意替代漂移的日历设计及 MaxCombo 观察数据检验"
+        "整数样本规划、无效边界自动花费、允许任意替代漂移或自适应时点的设计"
       ]
     },
     "rms-clinical-modeling": {
@@ -138,7 +145,8 @@
         "已有拟合模型的列线图分值、样条、分类交互和结局轴",
         "lrm 二元惩罚似然、连续与分类默认惩罚、自定义半正定矩阵及有效自由度",
         "二元 lrm 病例权重、归一化权重、logit 偏移量及仅截距拟合",
-        "pentrace 无权重二元惩罚网格、信息准则和 Gray 协方差"
+        "pentrace 二元惩罚网格、病例权重、偏移量、信息准则和 Gray 协方差",
+        "标量或命名惩罚连续优化，及按标量或比例路径反解目标有效自由度"
       ],
       "evidence": [
         "docs/methods/logistic-validation.md",
@@ -147,11 +155,12 @@
         "docs/methods/rms-prediction.md",
         "docs/methods/nomogram.md",
         "docs/methods/rms-logistic.md",
-        "docs/methods/rms-penalty.md"
+        "docs/methods/rms-penalty.md",
+        "docs/methods/rms-penalty-optimization.md"
       ],
       "remaining": [
         "公式、有序分类评分、列线图自动刻度与绘图、重采样区间",
-        "观测加权或含偏移量的惩罚搜索、变量选择、整群重采样、其他结局"
+        "变量选择、整群或加权重采样验证、其他结局"
       ]
     },
     "metafor-meta-analysis": {
@@ -191,7 +200,9 @@
         "一阶段 BRR/Fay、自动或自定义 Hadamard 模式及 PSU 配对和拆并",
         "Canty–Davison、Rao–Wu 与多阶段 Preston Bootstrap 生成，含有限总体和固定抽样方案",
         "完整与复制分析权重的绝对界、一阶段 Taylor 协方差与控制约束",
-        "整群共同校准乘数、嵌套阶段局部总量、递归多阶段 Taylor 协方差"
+        "整群共同校准乘数、嵌套阶段局部总量、递归多阶段 Taylor 协方差",
+        "Poisson、准 Poisson、Gamma 和分组准二项复制权重 GLM",
+        "五种 GLM 分布的单阶段与多阶段 Taylor 推断，含调查域及设计预测协方差"
       ],
       "evidence": [
         "docs/methods/survey-cox.md",
@@ -203,10 +214,12 @@
         "docs/methods/survey-brr.md",
         "docs/methods/survey-bootstrap.md",
         "docs/methods/survey-absolute-calibration.md",
-        "docs/methods/survey-calibration-stages.md"
+        "docs/methods/survey-calibration-stages.md",
+        "docs/methods/survey-glm-families.md",
+        "docs/methods/survey-glm-taylor.md"
       ],
       "remaining": [
-        "不等概率抽样的 Bootstrap、其他 GLM 分布及线性化推断、复杂抽样预测曲线"
+        "不等概率抽样的 Bootstrap、非对数 Gamma 链接、其他族和复杂抽样预测曲线"
       ]
     },
     "mice-multiple-imputation": {

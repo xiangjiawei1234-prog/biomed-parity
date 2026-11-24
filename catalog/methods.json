@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "as_of": "2026-11-23",
+  "as_of": "2026-11-24",
   "categories": [
     {
       "id": "survival",
@@ -304,7 +304,9 @@
         "gsDesign2::gs_design_wlr",
         "gsDesign2::gs_info_combo",
         "gsDesign2::gs_power_combo",
-        "gsDesign2::gs_design_combo"
+        "gsDesign2::gs_design_combo",
+        "maxcombo::maxcombo",
+        "maxcombo::oogetdoublecutoff"
       ],
       "license": "GPL-3.0-or-later",
       "assessment": "workflow_gap",
@@ -320,7 +322,8 @@
         "绑定和非绑定无效界值、条件效能",
         "分层入组、事件进度及实际分析时间",
         "非比例风险及分段脱落下加权 log-rank 得分矩、越界概率和入组量反算",
-        "MaxCombo 相关权重跨期协方差、MaxCombo 越界及入组量反算"
+        "MaxCombo 相关权重跨期协方差、MaxCombo 越界及入组量反算",
+        "观察数据的单期和日历多期 MaxCombo 风险集、停止界与名义 p 值"
       ],
       "sources": [
         {

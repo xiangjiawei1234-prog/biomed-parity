@@ -41,6 +41,7 @@
 | 诊断准确性 | `roc_point_test.bootstrap_roc_point_test` | pROC 1.19.1 | 8 组固定灵敏度或特异度比较，核对 344 次抽样 |
 | 诊断准确性 | `roc_venkatraman.venkatraman_roc_test` | pROC 1.19.1 | 9 组全曲线比较、247 次固定置换，含配对和独立样本 |
 | 诊断准确性 | `smooth_roc` 密度函数、`roc_parametric.ParametricDensityModel` | pROC 1.19.1、MASS 7.3-65 | 6 组函数型或参数密度、5 组 Bootstrap 与 135 次指定抽样 |
+| 诊断准确性 | `roc_bandwidth.select_density_bandwidth` | R stats、pROC 1.19.1 | 12 组 SJ、UCV、BCV 带宽，另核对 5 条平滑曲线及 112 次重抽样 |
 | 诊断准确性 | `roc_smoothing.smooth_roc` | pROC 1.19.1、logcondens 2.1.9 | 37 个二正态、核密度及给定密度场景。另有 11 个对数凹场景 |
 | 诊断准确性 | `roc_parametric.smooth_parametric_roc` | pROC 1.19.1、MASS 7.3-65 | 17 个场景，含正态、对数正态、指数分布与混合分布族 |
 | 诊断准确性 | `roc_smooth_bootstrap.bootstrap_smooth_auc_ci`、`bootstrap_smooth_sensitivity_ci` | pROC 1.19.1、MASS 7.3-65 | 18 个场景与 780 次固定重抽样 |
@@ -53,6 +54,7 @@
 | 临床试验设计 | `group_sequential_weighted_logrank.weighted_logrank_information`、`weighted_logrank_power` | gsDesign2 1.2.0、npsurvSS 1.1.0 | 5 组非比例风险设计，含分层、分段脱落、得分矩、信息及越界概率 |
 | 临床试验设计 | `group_sequential_weighted_logrank_design.weighted_logrank_design` | gsDesign2 1.2.0、独立 R 反算 | 5 个固定日历或按信息量分析的样本量与事件数反算 |
 | 临床试验设计 | `group_sequential_maxcombo.maxcombo_information`、`maxcombo_power`、`group_sequential_maxcombo_design.maxcombo_design` | gsDesign2 1.2.0、独立 R | 相关权重及跨期协方差、越界、固定日历反算 |
+| 临床试验分析 | `maxcombo_test.maxcombo_test`、`maxcombo_sequential.sequential_maxcombo_test` | maxcombo 1.0、simtrial 1.1.0、独立 R | 观察数据的单次和序贯得分、风险集协方差、界值与名义检验 |
 | 临床试验设计 | `group_sequential_inference.repeated_pvalues`、`repeated_confidence_intervals` | gsDesign 3.11.0 | 10 组正态重复推断，含信息时间调整、单侧和对称区间 |
 | 临床试验设计 | `group_sequential_binomial` 的精确越界、整数疗效界和 SPRT | gsDesign 3.11.0 | 10 组单样本二项边界、条件越界和伤害停止 |
 | 临床试验设计 | `group_sequential_binomial_inference` | gsDesign 3.11.0、4.0.0 | 6 组序贯 p 值及区间、5 组固定期次疗效区间 |
@@ -62,8 +64,9 @@
 | 临床预测 | `rms_prediction.datadist`、`prediction_grid`、`predict` | rms 8.2-1、multcomp 1.4-31 | 12 组数值与分类默认值、参考归零、点态及同时区间 |
 | 临床预测 | `nomogram.nomogram` | rms 8.2-1 | 2 组加性和交互模型的轴刻度与分值 |
 | 临床预测 | `rms_logistic.fit_penalized_logistic` | rms 8.2-1 | 13 组二元拟合，含惩罚矩阵、加权、偏移量和仅截距 |
-| 临床预测 | `rms_penalty.trace_logistic_penalties` | rms 8.2-1 | 4 组 25 个候选惩罚点，核对有效自由度、AIC/BIC/AICc 与 Gray 协方差 |
+| 临床预测 | `rms_penalty.trace_logistic_penalties`、`rms_penalty_optimization.optimize_logistic_penalty` | rms 8.2-1、独立 R 优化 | 7 组 38 个网格点及 6 组连续优化，含权重、偏移量和目标自由度 |
 | 竞争风险 | `risk_scores.score_competing_risks` | riskRegression 2026.03.11 | 4 组边际 KM + 5 组反向 Cox；AUC、Brier、影响函数、积分 Brier 与配对比较 |
+| 竞争风险 | `risk_roc.competing_risk_roc` | riskRegression 2026.03.11、独立 R 扰动 | 12 条 ROC、灵敏度、特异度、阳性/阴性预测值及逐点区间 |
 | 竞争风险 | `risk_cross_validation.cross_validate_competing_risks` | riskRegression 2026.03.11 | 3 折与 4 折校验，核对折外风险及汇总评分 |
 | 竞争风险 | `risk_bootstrap.bootstrap_validate_competing_risks` | riskRegression 2026.03.11 | 3 组、21 次袋外验证，含子抽样、评分和模型差 |
 | 竞争风险 | `risk_resampled.score_resampled_competing_risks` | riskRegression、prodlim 2026.03.11 | 15 次袋外重抽样与 7 组折分，核对留一 Brier、留对 AUC、区间与模型差值 |
@@ -84,6 +87,7 @@
 | 抽样调查 | `survey_replicates.svrepdesign` | survey 4.5 | 14 组给定重复权重设计，含均值、总量、协方差和调查域 |
 | 抽样调查 | `survey_calibration.calibrate`、`calibrate_replicates`、`calibrated_total` | survey 4.5 | 15 组线性、raking 和 logit 校准，含有限界、重复权重和 Taylor 方差 |
 | 抽样调查 | `survey_calibration` 的 `bounds_const`、`survey_calibration_stages` | survey 4.5 | 4 组绝对权重界及 8 组整群和多阶段控制、递归 Taylor 方差 |
+| 抽样调查 | `survey_glm.svyglm`、`survey_glm_taylor.svyglm_taylor` | survey 4.5 | Gaussian、分组准二项、Poisson、准 Poisson、Gamma 对数链接，含复制与多阶段 Taylor 推断 |
 | 抽样调查 | `survey_jackknife.as_svrepdesign` | survey 4.5 | 13 组 JK1/JKn 权重生成、有限总体修正和孤立 PSU |
 | 抽样调查 | `survey_brr.brr_replicate_design`、`brr_hadamard` | survey 4.5 | 17 组 BRR/Fay 设计与处理规则，186 个自动矩阵逐元素对照 |
 | 抽样调查 | `survey_bootstrap.as_svrepdesign` | survey 4.5 | 10 组 Canty–Davison、Rao–Wu、Preston 权重生成，含确定性 PSU 和三阶段设计 |
