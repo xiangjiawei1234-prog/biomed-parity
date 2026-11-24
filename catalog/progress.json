@@ -85,7 +85,7 @@
       "covered": [
         "score_competing_risks 的边际 IPCW AUC/Brier、影响函数、配对比较",
         "反向 Cox 删失权重与分层、积分 Brier、旧版 AUC 影响函数复现",
-        "固定时点分组与近邻校准，局部累积发生率和 Jackknife 伪值",
+        "固定时点分组与近邻校准、经验秩的自动带宽、局部累积发生率和 Jackknife 伪值",
         "一次 K 折重拟合及折外风险汇总，边际 KM 与反向 Cox",
         "bootcv 有放回和子抽样、逐次袋外分数、平均和分位数区间及配对差",
         "重复 K 折与留一、留对平均评分，含影响函数、区间及模型比较",
@@ -104,7 +104,7 @@
         "docs/methods/risk-resampled-roc.md"
       ],
       "remaining": [
-        "校准自动带宽及信赖带、包含训练方差的成组推断"
+        "校准置信带、包含训练方差的成组推断"
       ]
     },
     "gsdesign-group-sequential": {
@@ -150,7 +150,8 @@
         "lrm 二元惩罚似然、连续与分类默认惩罚、自定义半正定矩阵及有效自由度",
         "二元 lrm 病例权重、归一化权重、logit 偏移量及仅截距拟合",
         "pentrace 二元惩罚网格、病例权重、偏移量、信息准则和 Gray 协方差",
-        "标量或命名惩罚连续优化，及按标量或比例路径反解目标有效自由度"
+        "标量或命名惩罚连续优化，及按标量或比例路径反解目标有效自由度",
+        "fastbw 分类及样条组的 Wald 向后筛选、保留组、系数路径及 OLS R²"
       ],
       "evidence": [
         "docs/methods/logistic-validation.md",
@@ -160,11 +161,12 @@
         "docs/methods/nomogram.md",
         "docs/methods/rms-logistic.md",
         "docs/methods/rms-penalty.md",
-        "docs/methods/rms-penalty-optimization.md"
+        "docs/methods/rms-penalty-optimization.md",
+        "docs/methods/rms-fastbw.md"
       ],
       "remaining": [
         "公式、有序分类评分、列线图自动刻度与绘图、重采样区间",
-        "变量选择、整群或加权重采样验证、其他结局"
+        "将变量筛选纳入重采样，整群或加权重采样验证、其他结局"
       ]
     },
     "metafor-meta-analysis": {
@@ -346,7 +348,8 @@
       "covered": [
         "加权 Turnbull 最大交集、端点精确识别、区间质量和生存概率界",
         "ic_sp 固定设计比例风险及比例优势系数、分数权重、区间分布和预测",
-        "病例及整群 Bootstrap 的系数协方差、保留组内权重与 Wald 推断"
+        "病例及整群 Bootstrap 的系数协方差、保留组内权重与 Wald 推断",
+        "固定时间与协变量的生存概率界、Bootstrap 逐点区间与有限网格同时带"
       ],
       "evidence": [
         "docs/methods/interval-censoring.md",
@@ -354,10 +357,11 @@
         "docs/methods/interval-regression.md",
         "validation/interval_regression/expected.json",
         "docs/methods/interval-bootstrap.md",
-        "docs/methods/interval-cluster-bootstrap.md"
+        "docs/methods/interval-cluster-bootstrap.md",
+        "docs/methods/interval-survival-bootstrap.md"
       ],
       "remaining": [
-        "基线和协变量生存区间、参数模型、分层与截断"
+        "参数模型、分层与截断、超出固定网格的生存曲线推断"
       ]
     },
     "flexsurv-parametric-spline": {

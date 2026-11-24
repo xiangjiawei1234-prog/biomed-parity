@@ -23,6 +23,7 @@
 | 生存分析 | `interval_censoring.turnbull` | icenReg 2.0.16 | 8 组区间删失概率质量，含四种端点组合、准确时间、全右删失及权重 |
 | 生存分析 | `interval_regression.fit_interval_regression` | icenReg 2.0.16 | 6 组区间删失 PH 和 PO，含分数权重及基线和协变量生存 |
 | 生存分析 | `interval_bootstrap.bootstrap_interval_regression` | icenReg 2.0.16 | 2 组病例 Bootstrap、26 次重拟合；系数协方差与 Wald 推断 |
+| 生存分析 | `bootstrap_interval_regression(prediction_times=...)` | icenReg 2.0.16、独立 R | 21 次成功重拟合，核对病例及整群抽样的生存概率界、逐点和有限网格同时带 |
 | 生存分析 | `royston_parmar.royston_parmar`、`royston_parmar_quantile` | flexsurv 2.3.2 | 10 组分布与 9 组分位数，含三种链接、两种时间尺度与逐行参数 |
 | 生存分析 | `royston_parmar_regression.fit_royston_parmar`、`royston_parmar_log_likelihood` | flexsurv 2.3.2 | 10 组拟合与 7 组给定系数似然，含三种尺度、区间删失、左截断、权重与 ancillary |
 | 生存分析 | `royston_parmar_regression.royston_parmar_knots` | flexsurv 2.3.2 | 4 组自动结点，含加权、左截断、混合及无精确事件的区间删失 |
@@ -66,13 +67,14 @@
 | 临床预测 | `nomogram.nomogram` | rms 8.2-1 | 2 组加性和交互模型的轴刻度与分值 |
 | 临床预测 | `rms_logistic.fit_penalized_logistic` | rms 8.2-1 | 13 组二元拟合，含惩罚矩阵、加权、偏移量和仅截距 |
 | 临床预测 | `rms_penalty.trace_logistic_penalties`、`rms_penalty_optimization.optimize_logistic_penalty` | rms 8.2-1、独立 R 优化 | 7 组 38 个网格点及 6 组连续优化，含权重、偏移量和目标自由度 |
+| 临床预测 | `rms_fastbw.fast_backward` | rms 8.2-1 | 8 组线性、逻辑和 Cox 模型，核对 22 个分组筛选步骤、系数与协方差 |
 | 竞争风险 | `risk_scores.score_competing_risks` | riskRegression 2026.03.11 | 4 组边际 KM + 5 组反向 Cox；AUC、Brier、影响函数、积分 Brier 与配对比较 |
 | 竞争风险 | `risk_roc.competing_risk_roc` | riskRegression 2026.03.11、独立 R 扰动 | 15 条 ROC、灵敏度、特异度、阳性/阴性预测值及逐点区间 |
 | 竞争风险 | `risk_resampled_roc.roc_resampled_competing_risks` | riskRegression 2026.03.11 | 袋外及折外 ROC 的双向插值和公共网格汇总 |
 | 竞争风险 | `risk_cross_validation.cross_validate_competing_risks` | riskRegression 2026.03.11 | 3 折与 4 折校验，核对折外风险及汇总评分 |
 | 竞争风险 | `risk_bootstrap.bootstrap_validate_competing_risks` | riskRegression 2026.03.11 | 3 组、21 次袋外验证，含子抽样、评分和模型差 |
 | 竞争风险 | `risk_resampled.score_resampled_competing_risks` | riskRegression、prodlim 2026.03.11 | 15 次袋外重抽样与 7 组折分，核对留一 Brier、留对 AUC、区间与模型差值 |
-| 竞争风险 | `competing_calibration.calibrate_competing_risks`、`jackknife_cumulative_incidence` | riskRegression、prodlim 2026.03.11 | 7 组；分位数、近邻、局部风险与 Jackknife 伪值 |
+| 竞争风险 | `competing_calibration.calibrate_competing_risks`、`jackknife_cumulative_incidence` | riskRegression、prodlim 2026.03.11、KernSmooth | 7 组固定分组与 6 组自动带宽，含局部风险与 Jackknife 伪值 |
 | 竞争风险 | `competing_risks.cmprsk_timepoints`、`cmprsk_residuals_by_time` | cmprsk、pycmprsk | 82/82 项字段适配对照 |
 | 多状态 | `mstate_prep.msprep` | mstate 0.3.3 | 6 组宽表转换；左进入、并列、协变量复写 |
 | 多状态 | `mstate_covariates.expand_covariates` | mstate 0.3.3 | 5 组转移特异数值列与因子对比 |
