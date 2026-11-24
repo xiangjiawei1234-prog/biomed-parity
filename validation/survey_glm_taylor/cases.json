@@ -1,0 +1,13 @@
+[
+  {"id":"gaussian_stratified_psu", "family":"gaussian", "fpc_stages":1, "offset":true},
+  {"id":"binary_domain_missing", "family":"quasibinomial", "fpc_stages":1, "subset":true, "missing":true, "offset":true, "case_weights":true, "rescale":false},
+  {"id":"grouped_nested_horizon", "family":"quasibinomial", "stages":3, "fpc_stages":3, "subset":true, "offset":true, "grouped":true, "case_weights":true},
+  {"id":"poisson_no_intercept", "family":"poisson", "intercept":false, "sampling":"row", "offset":true, "normal":true},
+  {"id":"quasipoisson_nested_missing", "family":"quasipoisson", "stages":2, "fpc_stages":2, "missing":true, "zero_sampling_weight":true, "offset":true, "case_weights":true},
+  {"id":"gamma_two_stage_first_fpc", "family":"gamma", "stages":2, "fpc_stages":1, "rescale":false, "offset":true},
+  {"id":"gamma_ultimate_cluster", "family":"gamma", "stages":3, "fpc_stages":3, "ultimate_cluster":true, "case_weights":true},
+  {"id":"intercept_only_grouped", "family":"quasibinomial", "intercept_only":true, "grouped":true, "fpc_stages":1, "offset":true},
+  {"id":"lonely_removed", "family":"gaussian", "lonely":"remove"},
+  {"id":"lonely_adjusted", "family":"gaussian", "lonely":"adjust"},
+  {"id":"lonely_average", "family":"gaussian", "lonely":"average"}
+]
