@@ -1,0 +1,16 @@
+[
+  {"id":"scalar_aicc", "seed":11, "signal":[0.3,0.16,0.07,-0.5],
+   "penalty":5,"bounds":[0,200],"criterion":"aicc"},
+  {"id":"scalar_bic_upper", "seed":29, "signal":[0.05,-0.03,0.1,0],
+   "penalty":2,"bounds":[0,16],"criterion":"bic"},
+  {"id":"weighted_offset_target_df", "seed":22, "signal":[0.48,0.2,-0.06,0.35],
+   "penalty":2,"bounds":[0,100],"target_df":2.2,"weights":true,"offset":true,"normwt":true},
+  {"id":"named_aic", "seed":18, "signal":[0.8,0.33,0.15,0.5],
+   "penalty":{"simple":4,"nonlinear":10},"bounds":{"simple":[0,35],"nonlinear":[0,35]},
+   "criterion":"aic","complex_more":false},
+  {"id":"ordered_named_bic_target", "seed":127, "signal":[0.6,0.23,0.02,0.55],
+   "penalty":{"simple":1,"nonlinear":3},"bounds":{"simple":[0,60],"nonlinear":[0,130]},
+   "criterion":"bic","target_df":2.5},
+  {"id":"ordered_named_aicc", "seed":18, "signal":[0.9,0.42,0.21,0.7],
+   "penalty":{"simple":2,"nonlinear":12},"bounds":[0,30],"criterion":"aicc"}
+]
