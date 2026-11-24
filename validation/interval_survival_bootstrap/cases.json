@@ -1,0 +1,24 @@
+[
+  {
+    "id": "unweighted_ph_cases",
+    "fixture": "interval_bootstrap",
+    "case": "unweighted_ph",
+    "model": "ph",
+    "bounds": [0, 1],
+    "transform": "identity",
+    "times": [0, 1.5, 2, 2.25, 3.5, 4.5, 7],
+    "moderators": [[0, 0], [-0.5, 1]],
+    "confidence_level": 0.95
+  },
+  {
+    "id": "weighted_po_clusters",
+    "fixture": "interval_cluster_bootstrap",
+    "case": "weighted_po",
+    "model": "po",
+    "bounds": [1, 0],
+    "transform": "arcsin_sqrt",
+    "times": [0, 1.5, 2, 2.25, 3.5, 4.5, 7],
+    "moderators": [[0, 0], [1, 1]],
+    "confidence_level": 0.9
+  }
+]

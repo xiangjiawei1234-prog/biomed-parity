@@ -23,7 +23,7 @@ print(result.standard_error)
 
 每次抽样均匀、有放回地抽取与有效群数相同的群组。保留组内全部记录，记录原权重乘以所在组被抽中的次数。全零权重组不参与抽样，原零权重记录保持零。群组标签须为同类的字符串或有限数字。`bootstrap_indices` 的每个数是排序后 `cluster_levels` 中的零基索引，列数为正权重群数。也可传入 `n_resamples` 和 `seed` 生成抽样。群组模式默认 1,000 次，独立病例模式默认 200 次。
 
-完整数据拟合报告工作独立模型的系数。群组相关性由重抽样传播到协方差。奇异或无法拟合的抽样保存在 `failed_replicates`，协方差按成功抽样计算。成功次数不足两次时，推断字段为 `NaN`。 [独立病例 Bootstrap](interval-bootstrap.md)
+完整数据拟合报告工作独立模型的系数。群组相关性由重抽样传播到协方差。奇异或无法拟合的抽样保存在 `failed_replicates`，协方差按成功抽样计算。成功次数不足两次时，推断字段为 `NaN`。 [独立病例 Bootstrap](interval-bootstrap.md) · [生存概率 Bootstrap](interval-survival-bootstrap.md)
 
 ## 本地验证
 

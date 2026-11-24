@@ -10,7 +10,31 @@ from numpy.typing import ArrayLike, NDArray
 from scipy.special import ndtr, ndtri
 
 from ._survival_inputs import _encode_labels
-from .interval_regression import IntervalRegressionFit, fit_interval_regression
+from .interval_regression import IntervalRegressionFit, _real_design, fit_interval_regression
+
+
+@dataclass(frozen=True)
+class IntervalSurvivalBootstrap:
+    """Bootstrap survival bounds at each profile and time.
+
+    Arrays of predictions and intervals have axes (profile, time, bound),
+    with the lower identification bound first. Replicates have an additional
+    first axis for successful draws, in resampling order.
+    """
+
+    times: NDArray[np.float64]
+    moderators: NDArray[np.float64]
+    estimate: NDArray[np.float64]
+    replicates: NDArray[np.float64]
+    failed_replicates: tuple[int, ...]
+    standard_error: NDArray[np.float64]
+    pointwise_lower: NDArray[np.float64]
+    pointwise_upper: NDArray[np.float64]
+    simultaneous_lower: NDArray[np.float64]
+    simultaneous_upper: NDArray[np.float64]
+    simultaneous_critical_value: float
+    transform: Literal["identity", "arcsin_sqrt"]
+    confidence_level: float
 
 
 @dataclass(frozen=True)
@@ -27,6 +51,7 @@ class IntervalRegressionBootstrap:
     lower: NDArray[np.float64]
     upper: NDArray[np.float64]
     cluster_levels: tuple[str | Real, ...] | None = None
+    survival: IntervalSurvivalBootstrap | None = None
 
 
 def _resample_counts(weights, bootstrap_indices, n_resamples, seed, *, unit="row"):
@@ -65,6 +90,66 @@ def _resample_counts(weights, bootstrap_indices, n_resamples, seed, *, unit="row
     return count, draw_counts()
 
 
+def _prediction_grid(times, moderators, coefficients):
+    times = np.asarray(times)
+    if (
+        times.ndim != 1 or not times.size or times.dtype.kind not in "biuf"
+        or not np.isfinite(times).all() or np.any(times < 0)
+    ):
+        raise ValueError("prediction_times must be a nonempty vector of finite nonnegative times")
+    profiles = np.zeros(len(coefficients)) if moderators is None else _real_design(moderators)
+    if profiles.ndim == 1:
+        profiles = profiles[None, :]
+    if profiles.ndim != 2 or not len(profiles) or profiles.shape[1] != len(coefficients):
+        raise ValueError("prediction_moderators must provide one value per fitted coefficient in each profile")
+    return times.astype(float), profiles
+
+
+def _predict_survival(fit, times, profiles):
+    with np.errstate(over="ignore", invalid="ignore"):
+        predictions = np.stack([fit.distribution(profile).survival_bounds(times) for profile in profiles])
+    if not np.isfinite(predictions).all():
+        raise ValueError("survival prediction must be finite at every profile and time")
+    return np.clip(predictions, 0, 1)
+
+
+def _survival_summary(times, profiles, estimate, draws, failures, transform, level):
+    replicates = np.asarray(draws).reshape((-1, *estimate.shape))
+    critical_value = np.nan
+    if len(replicates) < 2:
+        error, pointwise_lower, pointwise_upper, simultaneous_lower, simultaneous_upper = np.full(
+            (5, *estimate.shape), np.nan,
+        )
+    else:
+        error = replicates.std(axis=0, ddof=1)
+        tail = (1 - level) / 2
+        pointwise_lower, pointwise_upper = np.quantile(replicates, [tail, 1 - tail], axis=0)
+        if transform == "arcsin_sqrt":
+            center = np.arcsin(np.sqrt(estimate))
+            deviations = np.arcsin(np.sqrt(replicates)) - center
+            max_scale = np.pi / 2
+        else:
+            center = estimate
+            deviations = replicates - center
+            max_scale = 1.0
+        maxima = np.abs(deviations).max(axis=(1, 2, 3))
+        critical_value = float(np.quantile(maxima, level))
+        if critical_value == 0:
+            simultaneous_lower = estimate.copy()
+            simultaneous_upper = estimate.copy()
+        else:
+            simultaneous_lower = np.clip(center - critical_value, 0, max_scale)
+            simultaneous_upper = np.clip(center + critical_value, 0, max_scale)
+            if transform == "arcsin_sqrt":
+                simultaneous_lower = np.minimum(np.sin(simultaneous_lower) ** 2, estimate)
+                simultaneous_upper = np.maximum(np.sin(simultaneous_upper) ** 2, estimate)
+    return IntervalSurvivalBootstrap(
+        times, profiles, estimate, replicates, tuple(failures), error,
+        pointwise_lower, pointwise_upper, simultaneous_lower, simultaneous_upper,
+        critical_value, transform, level,
+    )
+
+
 def bootstrap_interval_regression(
     left: ArrayLike,
     right: ArrayLike,
@@ -78,6 +163,9 @@ def bootstrap_interval_regression(
     n_resamples: int | None = None,
     seed: int | None = None,
     confidence_level: float = 0.95,
+    prediction_times: ArrayLike | None = None,
+    prediction_moderators: ArrayLike | None = None,
+    prediction_transform: Literal["identity", "arcsin_sqrt"] = "identity",
 ) -> IntervalRegressionBootstrap:
     """Refit case or cluster bootstrap samples for slope covariance and Wald intervals.
 
@@ -93,11 +181,28 @@ def bootstrap_interval_regression(
     The original coefficients center the Wald intervals. Covariance uses
     the sample covariance of the successful estimates. Fewer than two
     successes yield missing inference, with the original fit still returned.
+
+    Supply prediction_times for optional survival bounds from the same fits.
+    prediction_moderators gives one profile or a matrix with profiles as rows,
+    defaulting to the zero profile. Pointwise intervals are empirical percentiles.
+    The simultaneous band uses the quantile of maximum absolute deviations from
+    the original estimate across profiles, times, and both bounds. The selected
+    prediction_transform applies to that deviation calculation and its band.
     """
     if not isinstance(confidence_level, Real) or not 0 < confidence_level < 1:
         raise ValueError("confidence_level must be strictly between zero and one")
+    if not isinstance(prediction_transform, str) or prediction_transform not in ("identity", "arcsin_sqrt"):
+        raise ValueError("prediction_transform must be 'identity' or 'arcsin_sqrt'")
+    if prediction_times is None and (prediction_moderators is not None or prediction_transform != "identity"):
+        raise ValueError("prediction_times is required for prediction_moderators or a prediction_transform")
     left, right, moderators = np.asarray(left), np.asarray(right), np.asarray(moderators)
     fit = fit_interval_regression(left, right, moderators, model=model, bounds=bounds, weights=weights)
+    survival = None
+    if prediction_times is not None:
+        times, profiles = _prediction_grid(prediction_times, prediction_moderators, fit.coefficients)
+        survival_estimate = _predict_survival(fit, times, profiles)
+        survival_draws = []
+        survival_failures = []
     case_weights = np.ones(len(left)) if weights is None else np.asarray(weights, dtype=float)
     levels = None
     if clusters is None:
@@ -128,9 +233,16 @@ def bootstrap_interval_regression(
             if np.isfinite(refit.coefficients).all():
                 estimates[successful] = refit.coefficients
                 successful += 1
+                if prediction_times is not None:
+                    try:
+                        survival_draws.append(_predict_survival(refit, times, profiles))
+                    except ValueError:
+                        survival_failures.append(i)
                 break
         else:
             failures.append(i)
+            if prediction_times is not None:
+                survival_failures.append(i)
 
     estimates = estimates[:successful].copy()
     if successful < 2:
@@ -143,7 +255,12 @@ def bootstrap_interval_regression(
         z = fit.coefficients / standard_error
     pvalue = 2 * ndtr(-np.abs(z))
     margin = -ndtri((1 - confidence_level) / 2) * standard_error
+    if prediction_times is not None:
+        survival = _survival_summary(
+            times, profiles, survival_estimate, survival_draws, survival_failures,
+            prediction_transform, confidence_level,
+        )
     return IntervalRegressionBootstrap(
         fit, estimates, tuple(failures), covariance, standard_error, z, pvalue,
-        fit.coefficients - margin, fit.coefficients + margin, levels,
+        fit.coefficients - margin, fit.coefficients + margin, levels, survival,
     )

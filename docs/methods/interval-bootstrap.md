@@ -36,4 +36,4 @@ R_LIBS_USER="$PWD/.r-lib" python validation/interval_bootstrap/verify.py
 
 R 4.5.3 和 icenReg 2.0.16 的两个案例覆盖无权重 PH、分数权重 PO、不同开闭端点及奇异抽样。先重现 R 自带 Bootstrap 的行索引，再独立调用 `ic_sp` 重拟合，共核对 26 次成功抽样和 1 次失败。原估计、重拟合系数、协方差及 Wald 统计量的绝对容差为 `3e-5`。 [R 对照脚本](../../validation/interval_bootstrap/oracle.R)
 
-病例与群组重抽样均给出回归系数推断。基线生存区间及预测曲线置信带另行验证。 [群组 Bootstrap](interval-cluster-bootstrap.md)
+病例与群组重抽样均可在同一批重拟合中给出回归系数推断及生存概率区间。 [群组 Bootstrap](interval-cluster-bootstrap.md) · [生存概率 Bootstrap](interval-survival-bootstrap.md)
