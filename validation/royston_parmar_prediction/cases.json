@@ -1,0 +1,16 @@
+{
+  "draws": 12,
+  "confidence_level": 0.9,
+  "knots": [-0.5, 0.9, 2.0],
+  "times": [0.3, 0.9, 1.8, 4.5],
+  "entries": [[0.7, 0.9, 0.9, 0.9], [0, 0, 0.5, 1.25]],
+  "probabilities": [0.12, 0.5, 0.89],
+  "quantile_entries": [0.9, 1.25],
+  "design": [-0.6, 0.8],
+  "ancillary": [0, 1],
+  "cases": [
+    {"id": "hazard", "size": 640, "seed": 4410},
+    {"id": "odds", "size": 640, "seed": 4411},
+    {"id": "normal", "size": 640, "seed": 4412}
+  ]
+}
