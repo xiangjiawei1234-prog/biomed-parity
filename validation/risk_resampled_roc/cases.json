@@ -1,0 +1,29 @@
+[
+  {
+    "id": "bootcv_subsample_km",
+    "split": "bootcv",
+    "m": 27,
+    "seed": 201,
+    "cause": 1,
+    "censoring": "km",
+    "horizons": [19, 31, 43]
+  },
+  {
+    "id": "bootcv_bootstrap_cox",
+    "split": "bootcv",
+    "m": 56,
+    "seed": 201,
+    "cause": 2,
+    "censoring": "cox",
+    "horizons": [23, 32, 39]
+  },
+  {
+    "id": "repeated_cv_km",
+    "split": "cv3",
+    "m": 27,
+    "seed": 201,
+    "cause": 1,
+    "censoring": "km",
+    "horizons": [19, 31, 43]
+  }
+]
