@@ -85,7 +85,7 @@ def test_tied_quantile_groups_keep_outcomes_aligned_to_predictions():
 @pytest.mark.parametrize("settings,message", [
     ({"horizon": 4}, "horizon"),
     ({"risks": [1, 1.1, 1]}, "probability"),
-    ({"method": "nne"}, "bandwidth"),
+    ({"method": "nne", "bandwidth": -0.1}, "bandwidth"),
     ({"method": "invalid"}, "method must"),
     ({"groups": [.4, .5]}, "span"),
 ])

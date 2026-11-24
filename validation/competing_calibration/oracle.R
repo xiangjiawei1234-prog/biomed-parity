@@ -53,7 +53,8 @@ results <- lapply(cases, function(case) {
         pseudo <- frame$pseudovalue[order(frame$riskRegression_ID)][order(index)]
     }
     list(horizon = horizon, predicted = graph$Pred, observed = as.numeric(graph$Obs),
-        observations = count, cutpoints = breaks, pseudo_values = pseudo)
+        observations = count, cutpoints = breaks, pseudo_values = pseudo,
+        bandwidth = if (method == "nne") case$bandwidth else NULL)
 })
 names(results) <- vapply(cases, function(case) case$id, character(1))
 cat(jsonlite::toJSON(list(
