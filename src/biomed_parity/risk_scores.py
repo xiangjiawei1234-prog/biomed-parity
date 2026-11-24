@@ -49,6 +49,7 @@ class _CensoringKM:
     failure: np.ndarray
     censored: np.ndarray
     survival: np.ndarray
+    censor_risk: np.ndarray
 
     @classmethod
     def fit(cls, time, censored):
@@ -59,7 +60,7 @@ class _CensoringKM:
         rate = np.divide(failures, censor_risk, where=censor_risk > 0,
                          out=np.zeros_like(failures))
         survival = np.r_[1.0, np.cumprod(1 - rate)]
-        return cls(knots, indices, at_risk, failures, censored, survival)
+        return cls(knots, indices, at_risk, failures, censored, survival, censor_risk)
 
     def sampling_influence(self, sensitivity, included):
         """Propagate derivative contributions of the fitted inverse weights."""
@@ -69,6 +70,16 @@ class _CensoringKM:
         jump = tail / self.at_risk
         drift = np.cumsum(jump * self.failure / self.at_risk)
         return (self.censored * jump[self.indices]) - drift[self.indices]
+
+    def sampling_influence_exact(self, sensitivity, included):
+        """Differentiate the censoring Kaplan–Meier product under row weights."""
+        terminals = np.bincount(included + 1, weights=sensitivity, minlength=len(self.knots) + 1)[1:]
+        tail = np.cumsum(terminals[::-1])[::-1]
+        survivors = self.censor_risk - self.failure
+        jump = np.divide(tail, survivors, where=survivors > 0, out=np.zeros_like(tail))
+        rate = np.divide(self.failure, self.censor_risk, where=self.censor_risk > 0, out=np.zeros_like(tail))
+        drift = np.r_[0., np.cumsum(jump * rate)]
+        return self.censored * jump[self.indices] - drift[self.indices + self.censored]
 
     def weights_at(self, observed_event, after_horizon, horizon):
         known = observed_event | after_horizon
@@ -184,6 +195,31 @@ def _pvalues(summary):
     return 2 * norm.sf(np.abs(statistic))
 
 
+def _scoring_inputs(time, status, horizons, risks, cause):
+    times = _numeric_vector(time, "time")
+    events = _numeric_vector(status, "status")
+    evaluation = _numeric_vector(horizons, "horizons")
+    if times.shape != events.shape or np.any(times < 0):
+        raise ValueError("time and status must be aligned with nonnegative follow-up")
+    if np.any((events < 0) | (events != np.floor(events))):
+        raise ValueError("status must contain nonnegative integer codes")
+    if not isinstance(cause, (int, np.integer)) or isinstance(cause, bool) or cause < 1:
+        raise ValueError("cause must be a positive integer")
+    if np.any(evaluation < 0) or np.any(evaluation > times.max()) or np.any(np.diff(evaluation) <= 0):
+        raise ValueError("horizons must increase strictly within [0, maximum follow-up]")
+    predictions = np.asarray(risks)
+    if predictions.ndim == 2:
+        predictions = predictions[None, :, :]
+    if (
+        predictions.ndim != 3 or not len(predictions)
+        or predictions.shape[1:] != (len(times), len(evaluation))
+        or predictions.dtype.kind not in "buif"
+        or not np.all((predictions >= 0) & (predictions <= 1))
+    ):
+        raise ValueError("risks must contain one probability per model, subject and horizon")
+    return times, events, evaluation, predictions
+
+
 def score_competing_risks(
     time: ArrayLike,
     status: ArrayLike,
@@ -210,34 +246,13 @@ def score_competing_risks(
     Select `auc_inference="riskregression"` to reproduce the historical
     influence calculation from riskRegression 2026.03.11.
     """
-    times = _numeric_vector(time, "time")
-    events = _numeric_vector(status, "status")
-    evaluation = _numeric_vector(horizons, "horizons")
-    if times.shape != events.shape or np.any(times < 0):
-        raise ValueError("time and status must be aligned with nonnegative follow-up")
-    if np.any((events < 0) | (events != np.floor(events))):
-        raise ValueError("status must contain nonnegative integer codes")
-    if not isinstance(cause, (int, np.integer)) or isinstance(cause, bool) or cause < 1:
-        raise ValueError("cause must be a positive integer")
-    if np.any(evaluation < 0) or np.any(evaluation > times.max()) or np.any(np.diff(evaluation) <= 0):
-        raise ValueError("horizons must increase strictly within [0, maximum follow-up]")
+    times, events, evaluation, predictions = _scoring_inputs(time, status, horizons, risks, cause)
     if not isinstance(confidence_level, Real) or not 0 < confidence_level < 1:
         raise ValueError("confidence_level must be between 0 and 1")
     if not isinstance(conservative, (bool, np.bool_)):
         raise ValueError("conservative must be a boolean")
     if auc_inference not in ("cause", "riskregression"):
         raise ValueError("auc_inference must be 'cause' or 'riskregression'")
-
-    predictions = np.asarray(risks)
-    if predictions.ndim == 2:
-        predictions = predictions[None, :, :]
-    if (
-        predictions.ndim != 3 or not len(predictions)
-        or predictions.shape[1:] != (len(times), len(evaluation))
-        or predictions.dtype.kind not in "buif"
-        or not np.all((predictions >= 0) & (predictions <= 1))
-    ):
-        raise ValueError("risks must contain one probability per model, subject and horizon")
 
     censoring = _fit_censoring(times, events, censoring_covariates, censoring_strata)
     causes = np.unique(events[events > 0])
