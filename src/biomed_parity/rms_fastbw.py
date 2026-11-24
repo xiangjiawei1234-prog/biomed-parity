@@ -85,9 +85,10 @@ def fast_backward(
         raise ValueError("coefficient vector and covariance dimensions must agree")
     if not np.isfinite(beta).all() or not np.isfinite(cov).all():
         raise ValueError("coefficients and covariance must be finite")
-    if not np.allclose(cov, cov.T, rtol=1e-10, atol=0):
-        raise ValueError("covariance must be symmetric")
-    cov = 0.5 * (cov + cov.T)
+    with np.errstate(over="ignore"):
+        if not np.allclose(cov, cov.T, rtol=1e-10, atol=0):
+            raise ValueError("covariance must be symmetric")
+    cov = cov + 0.5 * (cov.T - cov)
     try:
         cho_factor(cov, check_finite=False)
     except np.linalg.LinAlgError as error:
@@ -145,7 +146,7 @@ def fast_backward(
         cross = cov[np.ix_(kept, removed)]
         current_beta = beta[kept] - cross @ solution
         current_cov = cov[np.ix_(kept, kept)] - cross @ cho_solve(factor, cross.T, check_finite=False)
-        current_cov = 0.5 * (current_cov + current_cov.T)
+        current_cov += 0.5 * (current_cov.T - current_cov)
         row = np.zeros(beta.size)
         row[kept] = current_beta
         path.append(row)

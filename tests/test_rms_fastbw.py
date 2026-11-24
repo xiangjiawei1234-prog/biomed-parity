@@ -84,3 +84,8 @@ def test_invalid_covariance_and_overlapping_terms_are_rejected():
         fast_backward([0, 0], [[1, 1], [1, 1]], {"a": [1]})
     with pytest.raises(ValueError, match="unique"):
         fast_backward([0, 0], np.eye(2), {"a": [1], "b": [1]})
+
+
+def test_symmetrizing_large_finite_covariance_does_not_overflow():
+    fit = fast_backward([1., 0.], [[1e308, 0], [0, 1]], {"x": [1]})
+    np.testing.assert_array_equal(fit.covariance, [[1e308]])
