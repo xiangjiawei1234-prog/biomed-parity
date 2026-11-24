@@ -1,0 +1,18 @@
+[
+  {
+    "id": "unweighted_ph",
+    "model": "ph",
+    "seed": 13,
+    "bootstrap_samples": 9
+  },
+  {
+    "id": "weighted_po",
+    "model": "po",
+    "seed": 271,
+    "bootstrap_samples": 9,
+    "weights": true,
+    "bounds": [1, 0],
+    "confidence_level": 0.9,
+    "singular_sample": true
+  }
+]
