@@ -70,6 +70,7 @@
 | [样条相对生存回归](methods/royston-parmar-relative.md) | flexsurv 2.4.0、独立 R 似然 | 2 组拟合加 1 组固定似然，含背景风险、延迟进入、区间删失和净生存 |
 | [人群死亡率表](methods/population-mortality.md) | survival 3.8-6 | 128 个逐人逐时点组合，含年龄、历年和分层，以及区间背景死亡概率 |
 | [相对模型的全因标准化](methods/royston-parmar-population.md) | flexsurv 2.4.0、独立 R 积分 | 2 个全因加权场景，核对四种估计量、对比、解析梯度和区间 |
+| [多原因样条预测与驻留时间](methods/royston-parmar-competing.md) | flexsurv 2.3.2、2.4.0、独立 R | 3 组及 5 地标，含多个样条链接、背景死亡率与固定系数抽样 |
 | [高斯纵向–生存联合最大似然](methods/joint-gaussian.md) | JM 1.5-2、独立 R 积分和优化 | 3 组固定参数似然与 3 组拟合，含随机斜率、延迟进入、条件似然与协方差 |
 | [联合模型地标风险](methods/joint-prediction.md) | JMbayes2 0.6-6、独立 R 积分 | 5 组独立风险场景及 1,200 组公开模型抽样，核对风险均值和逐次条件概率 |
 | [地标 ROC、AUC 和 Brier](methods/joint-prediction-accuracy.md) | JMbayes2 0.6-6、survival 3.8-6 | 3 组及 12 套 1,001 点阈值网格，核对模型权重、IPCW、兼容模式和积分分数 |
@@ -79,8 +80,11 @@
 | [区间删失非参数生存](methods/interval-censoring.md) | icenReg 2.0.16 | 8 组开闭端点、最大交集、质量和似然 |
 | [区间删失半参数回归](methods/interval-regression.md) | icenReg 2.0.16 | 6 组比例风险和比例优势，核对权重、系数、似然及生存 |
 | [区间删失病例 Bootstrap](methods/interval-bootstrap.md) | icenReg 2.0.16 | 2 组 26 次成功重拟合及 1 次失败，核对系数、协方差与 Wald 推断 |
+| [区间删失整群 Bootstrap](methods/interval-cluster-bootstrap.md) | icenReg 2.0.16 | 两组 18 次重拟合及一次计划失败，核对不同群规模和保留组内权重 |
 | [竞争风险评分](methods/competing-risk-scores.md) | riskRegression 2026.03.11 | 4 个边际 KM 和 5 个反向 Cox 方案。九组对照兼容模式的 AUC 区间与影响函数，包括两个非默认目标原因案例 |
-| [竞争风险 ROC 与切点](methods/risk-roc.md) | riskRegression 2026.03.11、独立 R 扰动 | 12 条 ROC，含竞争原因、并列删失、逆 Cox 及切点预测值、标准误和逐人影响 |
+| [竞争风险 ROC 与切点](methods/risk-roc.md) | riskRegression 2026.03.11、独立 R 扰动 | 15 条 ROC，含竞争原因、并列删失、逆 Cox 及切点预测值、标准误和逐人影响 |
+| [逆 Cox Efron 删失权重导数](methods/censoring-cox-efron.md) | survival 3.8-6 | 4 个逐记录权重扰动方案，核对并列删失、分层与空删失风险 |
+| [重抽样 ROC 汇总](methods/risk-resampled-roc.md) | riskRegression 2026.03.11、独立 R | 3 组每组 4 次分割的双方向插值，含真实袋外与重复折分 |
 | [竞争风险交叉验证](methods/risk-cross-validation.md) | riskRegression 2026.03.11 | 3 折与 4 折真实重拟合，核对折外预测、评分和区间 |
 | [竞争风险袋外验证](methods/risk-bootstrap.md) | riskRegression 2026.03.11 | 3 组、21 次重拟合，核对袋外预测、评分、差值和 Bootstrap 区间 |
 | [竞争风险重抽样平均评分](methods/risk-resampled.md) | riskRegression 和 prodlim 2026.03.11 | 15 次袋外重抽样、7 组折分，核对留一 Brier、留对 AUC、区间和模型差 |

@@ -30,6 +30,7 @@
 | 生存分析 | `royston_parmar_bootstrap.bootstrap_standardize_royston_parmar` | flexsurv 2.3.2、2.4.0 | 3 组共享系数抽样，核对 972 个逐次预测、标准误和百分位区间 |
 | 生存分析 | `fit_royston_parmar(background_hazard=...)`、`population_mortality.PopulationMortality` | flexsurv 2.4.0、survival 3.8-6 | 相对生存拟合及年龄、历年和分层死亡率表 |
 | 生存分析 | `RoystonParmarScenario(population_mortality=...)` | flexsurv 2.4.0、独立 R 分段积分 | 2 组加权全因生存、风险、RMST、分位数和对比 |
+| 生存分析 | `royston_parmar_competing.predict_royston_parmar_competing`、`bootstrap_royston_parmar_competing` | flexsurv 2.4.0、独立 R 分段积分 | 多原因条件发生率、背景死亡、驻留时间及参数区间 |
 | 生存分析 | `joint_gaussian.fit_gaussian_joint`、`gaussian_joint_log_likelihood` | JM 1.5-2、独立 R 积分 | 3 组固定似然和 3 组最大似然拟合，含随机截距、斜率与延迟进入 |
 | 生存分析 | `joint_prediction.dynamic_survival_prediction` | JMbayes2 0.6-6、独立 R 积分 | 5 组地标预测与 1,200 组参数抽样对照，含相关随机斜率及极罕见生存 |
 | 生存分析 | `joint_prediction_accuracy.dynamic_roc`、`dynamic_brier` | JMbayes2 0.6-6、survival 3.8-6 | 3 组模型权重与 IPCW、ROC、AUC、逐点或积分 Brier |
@@ -66,7 +67,8 @@
 | 临床预测 | `rms_logistic.fit_penalized_logistic` | rms 8.2-1 | 13 组二元拟合，含惩罚矩阵、加权、偏移量和仅截距 |
 | 临床预测 | `rms_penalty.trace_logistic_penalties`、`rms_penalty_optimization.optimize_logistic_penalty` | rms 8.2-1、独立 R 优化 | 7 组 38 个网格点及 6 组连续优化，含权重、偏移量和目标自由度 |
 | 竞争风险 | `risk_scores.score_competing_risks` | riskRegression 2026.03.11 | 4 组边际 KM + 5 组反向 Cox；AUC、Brier、影响函数、积分 Brier 与配对比较 |
-| 竞争风险 | `risk_roc.competing_risk_roc` | riskRegression 2026.03.11、独立 R 扰动 | 12 条 ROC、灵敏度、特异度、阳性/阴性预测值及逐点区间 |
+| 竞争风险 | `risk_roc.competing_risk_roc` | riskRegression 2026.03.11、独立 R 扰动 | 15 条 ROC、灵敏度、特异度、阳性/阴性预测值及逐点区间 |
+| 竞争风险 | `risk_resampled_roc.roc_resampled_competing_risks` | riskRegression 2026.03.11 | 袋外及折外 ROC 的双向插值和公共网格汇总 |
 | 竞争风险 | `risk_cross_validation.cross_validate_competing_risks` | riskRegression 2026.03.11 | 3 折与 4 折校验，核对折外风险及汇总评分 |
 | 竞争风险 | `risk_bootstrap.bootstrap_validate_competing_risks` | riskRegression 2026.03.11 | 3 组、21 次袋外验证，含子抽样、评分和模型差 |
 | 竞争风险 | `risk_resampled.score_resampled_competing_risks` | riskRegression、prodlim 2026.03.11 | 15 次袋外重抽样与 7 组折分，核对留一 Brier、留对 AUC、区间与模型差值 |

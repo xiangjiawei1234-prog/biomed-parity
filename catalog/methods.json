@@ -1004,6 +1004,9 @@
         "flexsurvspline",
         "summary.flexsurvreg",
         "standsurv",
+        "fmsm",
+        "pmatrix.fs",
+        "totlos.fs",
         "survival::survexp"
       ],
       "license": "GPL-2.0-or-later",
@@ -1012,12 +1015,13 @@
         "lifelines.SplineFitter",
         "lifelines.CoxPHFitter(baseline_estimation_method='spline')"
       ],
-      "gap": "lifelines 提供样条累积风险和 PH 样条基线。仓库已对照三种变换尺度、辅助样条回归、含背景死亡率的超额风险拟合、逐人期望生存与加权净生存和全因标准化。其他样条基底与拟合模型的竞争发生率待核验。",
+      "gap": "lifelines 提供样条累积风险和 PH 样条基线。仓库已对照三种变换尺度、辅助回归、超额风险拟合、相对和全因标准化、以及原因风险合并和预期驻留时间。其他样条基底与非吸收多状态预测待核验。",
       "validation_targets": [
         "相同结点和系数下的对数风险、密度与生存",
         "分类型删失、左截断、样条调节项与拟合协方差",
         "边际标准化生存、风险、限制平均生存时间、分位数、delta 和参数 Bootstrap 区间",
-        "背景死亡率、延迟进入与删失下的净生存，以及年龄和历年死亡率表"
+        "背景死亡率、延迟进入与删失下的净生存，以及年龄和历年死亡率表",
+        "多个原因别风险模型下的条件累计发生率、驻留时间和参数区间"
       ],
       "sources": [
         {
@@ -1035,6 +1039,10 @@
         {
           "label": "R 人群期望生存",
           "url": "https://stat.ethz.ch/R-manual/R-devel/library/survival/html/survexp.html"
+        },
+        {
+          "label": "R 多状态转移概率",
+          "url": "https://chjackson.github.io/flexsurv/reference/pmatrix.fs.html"
         },
         {
           "label": "Python 样条基线",
