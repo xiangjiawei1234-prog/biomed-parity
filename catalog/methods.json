@@ -537,7 +537,8 @@
         "calibrate",
         "svyglm",
         "twophase",
-        "svycoxph"
+        "svycoxph",
+        "svrep::as_bootstrap_design"
       ],
       "license": "GPL-2.0-only OR GPL-3.0-only",
       "assessment": "compatibility_gap",
@@ -1019,7 +1020,7 @@
         "lifelines.SplineFitter",
         "lifelines.CoxPHFitter(baseline_estimation_method='spline')"
       ],
-      "gap": "lifelines 提供样条累积风险和 PH 样条基线。仓库已对照三种变换尺度、辅助回归、超额风险拟合、相对和全因标准化、以及原因风险合并和预期驻留时间。其他样条基底与非吸收多状态预测待核验。",
+      "gap": "lifelines 提供样条累积风险和 PH 样条基线。仓库已对照三种变换尺度、辅助回归、超额风险拟合、相对和全因标准化、个体条件区间和可逆多状态转移与停留时间。其他样条基底、多状态参数区间和半 Markov 预测待核验。",
       "validation_targets": [
         "相同结点和系数下的对数风险、密度与生存",
         "分类型删失、左截断、样条调节项与拟合协方差",

@@ -32,6 +32,7 @@
 | [精确二项组序贯](methods/group-sequential-binomial.md) | gsDesign 3.11.0 | 10 组越界、条件概率、伤害、整数疗效界和 SPRT |
 | [精确二项疗效推断](methods/group-sequential-binomial-inference.md) | gsDesign 3.11.0、4.0.0 | 6 组重复和序贯 p 值及区间，5 组固定期次 Clopper–Pearson 区间 |
 | [逻辑回归验证](methods/logistic-validation.md) | rms 8.2-1 | 3 份数据及 R 选出的 53 次固定抽样。核对 11 个性能指标 |
+| [病例加权逻辑回归验证](methods/logistic-validation.md#病例加权) | 独立 R `glm.fit`、rms 8.2-1 行为检查 | 2 组 18 次成功重拟合，11 个性能指标与区间 |
 | [二分类校准曲线](methods/logistic-calibration-curve.md) | rms 8.2-1，Hmisc 5.3-1 | 5 组输入和 62 次重采样，含普通 Bootstrap、.632、交叉验证与随机化 |
 | [限制性三次样条](methods/restricted-cubic-splines.md) | Hmisc 5.3-1，rms 8.2-1 | 19 组固定输入，并在 540 组随机输入上核对自动选结点 |
 | [预测网格与置信带](methods/rms-prediction.md) | rms 8.2-1、multcomp 1.4-31 | 12 组数值与名义因子、样条、参考归零、Cox 定中心、点态与同时区间 |
@@ -53,6 +54,7 @@
 | [调查 jackknife 权重生成](methods/survey-jackknife.md) | survey 4.5 | 13 组 JK1/JKn、有限总体修正、孤立 PSU、均值与总量 |
 | [调查 BRR/Fay 权重生成](methods/survey-brr.md) | survey 4.5 | 17 组 PSU 配对、拆分、合并、权重与协方差，另对照 186 个 Hadamard 矩阵 |
 | [调查 Bootstrap 权重生成](methods/survey-bootstrap.md) | survey 4.5 | 10 组方案、176 组抽样及 1,470 个因子，核对完整与调查域均值、总量与方差 |
+| [不等概率抽样 Bootstrap](methods/survey-pps-bootstrap.md) | svrep 0.9.2、survey 4.5 | 20 次单阶段 PPS 不放回重抽样，含分层、整群和必入单位 |
 | [重复权重 GLM](methods/survey-glm.md) | survey 4.5 | 7 组 Gaussian 和二元 quasibinomial，核对 17 个结果字段 |
 | [重复权重 GLM 的分布扩展](methods/survey-glm-families.md) | survey 4.5 | 8 组，含 Poisson、准 Poisson、Gamma 与分组准二项 |
 | [多阶段调查 GLM](methods/survey-glm-taylor.md) | survey 4.5 | 11 组，含五种分布、阶段抽样、缺失或调查域、偏移量和设计预测 |
@@ -72,6 +74,8 @@
 | [人群死亡率表](methods/population-mortality.md) | survival 3.8-6 | 128 个逐人逐时点组合，含年龄、历年和分层，以及区间背景死亡概率 |
 | [相对模型的全因标准化](methods/royston-parmar-population.md) | flexsurv 2.4.0、独立 R 积分 | 2 个全因加权场景，核对四种估计量、对比、解析梯度和区间 |
 | [多原因样条预测与驻留时间](methods/royston-parmar-competing.md) | flexsurv 2.3.2、2.4.0、独立 R | 3 组及 5 地标，含多个样条链接、背景死亡率与固定系数抽样 |
+| [个体条件样条预测与区间](methods/royston-parmar-prediction.md) | flexsurv 2.3.2、2.4.0、独立 R | 114 个点估计及 1,368 个参数抽样结果，含风险、RMST 和分位数 |
+| [可逆多状态样条预测](methods/royston-parmar-multistate.md) | flexsurv 2.3.2、2.4.0、R deSolve | 4 条转移、2 个起点和 10 个预测时点，含转移矩阵及条件停留时间 |
 | [高斯纵向–生存联合最大似然](methods/joint-gaussian.md) | JM 1.5-2、独立 R 积分和优化 | 3 组固定参数似然与 3 组拟合，含随机斜率、延迟进入、条件似然与协方差 |
 | [联合模型地标风险](methods/joint-prediction.md) | JMbayes2 0.6-6、独立 R 积分 | 5 组独立风险场景及 1,200 组公开模型抽样，核对风险均值和逐次条件概率 |
 | [地标 ROC、AUC 和 Brier](methods/joint-prediction-accuracy.md) | JMbayes2 0.6-6、survival 3.8-6 | 3 组及 12 套 1,001 点阈值网格，核对模型权重、IPCW、兼容模式和积分分数 |

@@ -32,6 +32,8 @@
 | 生存分析 | `fit_royston_parmar(background_hazard=...)`、`population_mortality.PopulationMortality` | flexsurv 2.4.0、survival 3.8-6 | 相对生存拟合及年龄、历年和分层死亡率表 |
 | 生存分析 | `RoystonParmarScenario(population_mortality=...)` | flexsurv 2.4.0、独立 R 分段积分 | 2 组加权全因生存、风险、RMST、分位数和对比 |
 | 生存分析 | `royston_parmar_competing.predict_royston_parmar_competing`、`bootstrap_royston_parmar_competing` | flexsurv 2.4.0、独立 R 分段积分 | 多原因条件发生率、背景死亡、驻留时间及参数区间 |
+| 生存分析 | `royston_parmar_prediction.predict_royston_parmar_profiles` | flexsurv 2.3.2、2.4.0 | 3 组个体条件生存、风险、RMST、分位数及参数区间 |
+| 生存分析 | `royston_parmar_multistate.predict_royston_parmar_multistate` | flexsurv 2.3.2、2.4.0、独立 R | 可逆转移、零点奇异强度、延迟入组和条件停留时间 |
 | 生存分析 | `joint_gaussian.fit_gaussian_joint`、`gaussian_joint_log_likelihood` | JM 1.5-2、独立 R 积分 | 3 组固定似然和 3 组最大似然拟合，含随机截距、斜率与延迟进入 |
 | 生存分析 | `joint_prediction.dynamic_survival_prediction` | JMbayes2 0.6-6、独立 R 积分 | 5 组地标预测与 1,200 组参数抽样对照，含相关随机斜率及极罕见生存 |
 | 生存分析 | `joint_prediction_accuracy.dynamic_roc`、`dynamic_brier` | JMbayes2 0.6-6、survival 3.8-6 | 3 组模型权重与 IPCW、ROC、AUC、逐点或积分 Brier |
@@ -60,7 +62,7 @@
 | 临床试验设计 | `group_sequential_inference.repeated_pvalues`、`repeated_confidence_intervals` | gsDesign 3.11.0 | 10 组正态重复推断，含信息时间调整、单侧和对称区间 |
 | 临床试验设计 | `group_sequential_binomial` 的精确越界、整数疗效界和 SPRT | gsDesign 3.11.0 | 10 组单样本二项边界、条件越界和伤害停止 |
 | 临床试验设计 | `group_sequential_binomial_inference` | gsDesign 3.11.0、4.0.0 | 6 组序贯 p 值及区间、5 组固定期次疗效区间 |
-| 临床预测 | `calibration.validate_logistic` | rms 8.2-1 | 3 份数据、53 次固定重采样、11 个性能指标 |
+| 临床预测 | `calibration.validate_logistic` | rms 8.2-1、独立 R | 3 份普通数据、53 次固定重采样；2 组病例加权与 18 次成功重拟合 |
 | 临床预测 | `calibration.calibrate_logistic` | rms 8.2-1、Hmisc 5.3-1 | 5 组输入、62 次重采样；表观与偏差校正曲线、四种重采样、点态近似区间 |
 | 临床预测 | `splines.restricted_cubic_spline_knots`、`fit_restricted_cubic_spline` | Hmisc 5.3-1、rms 8.2-1 | 19 组固定输入 + 540 组自动结点；预测重用与主成分旋转 |
 | 临床预测 | `rms_prediction.datadist`、`prediction_grid`、`predict` | rms 8.2-1、multcomp 1.4-31 | 12 组数值与分类默认值、参考归零、点态及同时区间 |
@@ -95,6 +97,7 @@
 | 抽样调查 | `survey_jackknife.as_svrepdesign` | survey 4.5 | 13 组 JK1/JKn 权重生成、有限总体修正和孤立 PSU |
 | 抽样调查 | `survey_brr.brr_replicate_design`、`brr_hadamard` | survey 4.5 | 17 组 BRR/Fay 设计与处理规则，186 个自动矩阵逐元素对照 |
 | 抽样调查 | `survey_bootstrap.as_svrepdesign` | survey 4.5 | 10 组 Canty–Davison、Rao–Wu、Preston 权重生成，含确定性 PSU 和三阶段设计 |
+| 抽样调查 | `survey_pps_bootstrap.pps_bootstrap_design` | svrep 0.9.2、survey 4.5 | 20 次重复，含单阶段分层 PPS 不放回抽样、整群及必入单位 |
 | 抽样调查 | `survey_glm.svyglm` | survey 4.5 | 7 组重复权重 Gaussian 与二元 quasibinomial 回归 |
 | 证据综合 | `meta_analysis.meta_reml` | metafor 5.0-1 | 19 组区间与检验；Knapp–Hartung、预测区间、异质性剖面似然 |
 | 证据综合 | `meta_multilevel.meta_multilevel`、`meta_cluster_robust` | metafor 5.0-1、clubSandwich 0.7.0 | 8 个嵌套/交叉方案；嵌套与交叉随机项、已知相关核、CR0–CR2、HTZ |
