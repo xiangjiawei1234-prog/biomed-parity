@@ -1,0 +1,10 @@
+[
+  {"id":"ols_residual_aic","fit":"ols","seed":31,"rule":"aic","type":"residual"},
+  {"id":"ols_total_bic","fit":"ols","seed":31,"rule":"aic","type":"total","k_aic":5.99},
+  {"id":"ols_residual_p","fit":"ols","seed":42,"rule":"p","type":"residual","sls":0.4},
+  {"id":"ols_no_deletion","fit":"ols","seed":42,"rule":"aic","type":"individual","aics":-100},
+  {"id":"logistic_individual_p","fit":"lrm","seed":47,"rule":"p","type":"individual","sls":0.15},
+  {"id":"logistic_force_group","fit":"lrm","seed":47,"rule":"aic","type":"individual","force":["site"],"aics":2},
+  {"id":"cox_residual_aic","fit":"cph","seed":51,"rule":"aic","type":"residual"},
+  {"id":"cox_all_deleted","fit":"cph","seed":51,"rule":"aic","type":"individual","aics":100}
+]
