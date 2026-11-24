@@ -12,7 +12,7 @@ available <- function(package) {
 
 bioc <- c("DESeq2", "variancePartition")
 packages <- c("jsonlite", "survival", "pROC", "logcondens", "survRM2", "gsDesign",
-    "mice", "mitml", "lme4", "MASS", "nnet", "survey", "metafor", "clubSandwich", "rms", "Hmisc",
+    "mice", "mitml", "lme4", "MASS", "nnet", "survey", "svrep", "metafor", "clubSandwich", "rms", "Hmisc",
     "multcomp", "mvtnorm",
     "riskRegression", "prodlim", "mstate", "glmmTMB", "icenReg", "flexsurv", "JM", "numDeriv", "statmod")
 bioc_missing <- bioc[!vapply(bioc, available, logical(1))]

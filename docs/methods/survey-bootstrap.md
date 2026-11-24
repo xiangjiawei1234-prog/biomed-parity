@@ -1,6 +1,6 @@
 # 复杂抽样的 Bootstrap 重复权重
 
-`biomed_parity.survey_bootstrap.as_svrepdesign` 从抽样权重、抽样层和抽样单元生成 Bootstrap 重复权重。返回标准 `SurveyReplicateDesign`，可直接计算加权均值、总量、标准误、协方差和调查域推断。三种方法适用于初级抽样单元采用简单或分层随机抽样的设计；不等概率抽样需使用与概率结构相符的重抽样方法。 [survey 重复权重构造说明](https://r-survey.r-forge.r-project.org/pkgdown/docs/reference/bootweights.html) · [已有重复权重的分析接口](survey-replicates.md)
+`biomed_parity.survey_bootstrap.as_svrepdesign` 从抽样权重、抽样层和抽样单元生成 Bootstrap 重复权重。返回标准 `SurveyReplicateDesign`，可直接计算加权均值、总量、标准误、协方差和调查域推断。这三种方法适用于初级抽样单元采用简单或分层随机抽样的设计。单阶段 PPS 不放回抽样可使用 Rao–Wu–Yue–Beaumont 重复权重。 [survey 重复权重构造说明](https://r-survey.r-forge.r-project.org/pkgdown/docs/reference/bootweights.html) · [已有重复权重的分析接口](survey-replicates.md) · [单阶段 PPS Bootstrap](survey-pps-bootstrap.md)
 
 ```python
 from biomed_parity.survey_bootstrap import as_svrepdesign
