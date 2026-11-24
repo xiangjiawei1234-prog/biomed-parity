@@ -163,7 +163,8 @@ def competing_risk_roc(
     if cutpoints is None and confidence_level is not None:
         raise ValueError("confidence_level requires cutpoints")
     legacy = predictive_values == "riskregression"
-    censoring = _fit_censoring(times, events, censoring_covariates, censoring_strata)
+    censoring = _fit_censoring(times, events, censoring_covariates, censoring_strata,
+                               exact_cox=confidence_level is not None and not conservative)
     curves = [[] for _ in predictions]
     estimates, influence = None, None
     critical = None

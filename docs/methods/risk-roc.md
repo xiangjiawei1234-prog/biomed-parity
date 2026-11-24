@@ -18,11 +18,11 @@ print(result.operating_points.specificity.confidence_interval[0, 0])
 - 预测矩阵按受试者和时点排列，多模型输入增加最前面的模型轴。`curves[model][horizon]` 返回该组合的坐标和 AUC。`thresholds` 可省略，此时使用全部不同的观测预测风险，按降序保留原始跳点。传入自定义网格时沿用输入顺序。AUC 总是使用完整经验曲线，并对同分病例与对照计半分。
 - ROC 阈值对应风险大于或等于阈值；`cutpoints` 对应风险严格大于切点。两种比较沿用 R 所用的不同约定。`Score` 的公开表观曲线输出所有风险跳点；预定网格读取这些跳点上的阶梯值。
 - 默认阴性预测值除以 IPCW 估计的阴性权重总量。用 `predictive_values="riskregression"` 可复现 R 以总样本量减去 IPCW 阳性权重的约定。分母为零的指标返回 `NaN`。兼容约定在条件删失权重下可能产生超出概率范围的阴性预测值，此时区间保留原尺度。
-- 各切点汇总与其标准误按模型、时点、切点排列；逐点区间增加上下端点轴。给出置信水平时返回逐人影响值。默认对边际 Kaplan–Meier 权重的生存乘积求导；使用逆 Cox 权重时，沿用 Cox 权重拟合的影响近似。`conservative=True` 固定估计的删失权重。
+- 各切点汇总与其标准误按模型、时点、切点排列；逐点区间增加上下端点轴。给出置信水平时返回逐人影响值。默认对边际 Kaplan–Meier 生存乘积或逆 Cox 的 Efron 并列拟合与基线风险求导。`conservative=True` 固定估计的删失权重。 [Efron 删失权重导数](censoring-cox-efron.md)
 
 ## 本地验证
 
-riskRegression 2026.03.11 的三组案例含十二条 ROC 曲线，覆盖第二原因、并列失败与删失、仅单事件和逆 Cox。曲线坐标、AUC 与切点估计的最大绝对差在 `1.2e-15` 以内。独立 R 对逐人的抽样权重做双向扰动并重新估计删失，核对了两种预测值约定的影响函数，最大绝对差为 `1.69e-9`，标准误差小于 `1.22e-10`。逆 Cox 场景的删失时点互不并列。 [R 参考脚本](../../validation/risk_roc/oracle.R) · [人工案例](../../validation/risk_roc/cases.json)
+riskRegression 2026.03.11 的四组案例含十五条 ROC 曲线，覆盖第二原因、并列失败、单事件以及有无并列删失的逆 Cox。另用独立 R 对逐人抽样权重做双向扰动并重新估计删失，核对两种预测值约定的影响函数与标准误。 [R 参考脚本](../../validation/risk_roc/oracle.R) · [人工案例](../../validation/risk_roc/cases.json)
 
 ```sh
 R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 \

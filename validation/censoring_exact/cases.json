@@ -1,0 +1,6 @@
+[
+  {"id":"tied_covariates_and_empty_stratum","n_strata":3,"dimensions":2,"ties":true,"empty_stratum":true,"seed":84},
+  {"id":"tied_without_covariates","n_strata":2,"dimensions":0,"ties":true,"seed":28},
+  {"id":"untied_covariates","n_strata":1,"dimensions":2,"ties":false,"seed":53},
+  {"id":"no_censoring","n_strata":2,"dimensions":2,"ties":true,"all_observed":true,"seed":16}
+]

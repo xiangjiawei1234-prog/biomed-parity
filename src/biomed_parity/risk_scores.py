@@ -10,6 +10,7 @@ from numpy.typing import ArrayLike, NDArray
 from scipy.stats import norm
 
 from ._censoring import _CensoringCox
+from ._censoring_exact import _ExactCensoringCox
 from ._survival_inputs import _encode_labels, _numeric_vector
 
 
@@ -101,7 +102,7 @@ class _CensoringKM:
         return len(self.indices) * (event - drift)
 
 
-def _fit_censoring(times, events, covariates, strata):
+def _fit_censoring(times, events, covariates, strata, *, exact_cox=False):
     if covariates is None and strata is None:
         return _CensoringKM.fit(times, events == 0)
 
@@ -121,7 +122,8 @@ def _fit_censoring(times, events, covariates, strata):
     codes = np.zeros(size, dtype=int) if strata is None else _encode_labels(
         strata, None, size, "censoring_strata",
     )[1]
-    return _CensoringCox.fit(times, events == 0, design, codes)
+    cox = _ExactCensoringCox if exact_cox else _CensoringCox
+    return cox.fit(times, events == 0, design, codes)
 
 
 def _integrate_brier(horizons, scores):
