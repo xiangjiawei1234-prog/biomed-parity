@@ -12,6 +12,7 @@ from scipy.stats import rankdata
 
 from ._logistic import _deviance, _fit_coefficients
 from ._lowess import _lowess
+from .rms_logistic import _case_weights
 
 _METRICS = ("Dxy", "R2", "Intercept", "Slope", "Emax", "D", "U", "Q", "B", "g", "gp")
 
@@ -42,9 +43,21 @@ def _finite_array(values, name):
     return array
 
 
-def _logistic_fit(x, y):
+def _logistic_fit(x, y, weights=None):
+    intercept = None
+    if weights is not None:
+        included = weights > 0
+        x, y, weights = x[included], y[included], weights[included]
+        if not len(weights):
+            raise np.linalg.LinAlgError("the sample must contain positive case weight")
+        weights = weights / weights.max()
     if y.min() == y.max():
         raise np.linalg.LinAlgError("the sample must contain both response classes")
+    if weights is not None:
+        mass = np.bincount(y.astype(int), weights=weights, minlength=2)
+        if np.any(mass == 0):
+            raise np.linalg.LinAlgError("both response classes must contain positive case weight")
+        intercept = np.log(mass[1]) - np.log(mass[0])
     center = x.mean(axis=0)
     spread = x.std(axis=0)
     if np.any(spread == 0):
@@ -52,7 +65,7 @@ def _logistic_fit(x, y):
     design = np.column_stack((np.ones(len(y)), (x - center) / spread))
     if np.linalg.matrix_rank(design) < design.shape[1]:
         raise np.linalg.LinAlgError("the logistic design matrix is rank deficient")
-    coefficients = _fit_coefficients(design, y)
+    coefficients = _fit_coefficients(design, y, weights=weights, intercept=intercept)
     slopes = coefficients[1:] / spread
     return np.r_[coefficients[0] - np.sum(center * slopes), slopes]
 
@@ -63,39 +76,79 @@ def _gini_difference(values):
     return 2 * np.sum(rank_weights * np.sort(values - values.mean())) / (n * (n - 1))
 
 
-def _performance(y, lp, emax_grid, *, apparent):
+def _weighted_rank_statistics(y, score, weights):
+    order = np.argsort(score, kind="stable")
+    y, score, weights = y[order], score[order], weights[order]
+    groups = np.r_[0, np.flatnonzero(score[1:] != score[:-1]) + 1]
+    cases = np.add.reduceat(weights * y, groups)
+    controls = np.add.reduceat(weights * (1 - y), groups)
+    below = np.r_[0, np.cumsum(controls)[:-1]]
+    auc = (cases / cases.sum()) @ ((below + .5 * controls) / controls.sum())
+
+    # A gap contributes to every pair of distinct rows that straddles it.
+    left = np.cumsum(weights)[:-1]
+    right = np.cumsum(weights[::-1])[-2::-1]
+    pair_mass = left @ weights[1:]
+    differences = np.diff(np.column_stack((score, expit(score))), axis=0)
+    g, gp = (left * right) @ differences / pair_mass
+    return auc, g, gp
+
+
+def _performance(y, lp, emax_grid, *, apparent, weights=None):
+    if weights is None:
+        n = len(y)
+        correction = 1.0
+        brier = np.mean((y - expit(lp)) ** 2)
+        rate = y.mean()
+        null_deviance = -2 * n * (rate * np.log(rate) + (1 - rate) * np.log1p(-rate))
+    else:
+        included = weights > 0
+        y, lp, weights = y[included], lp[included], weights[included]
+        with np.errstate(over="ignore"):
+            total_weight = weights.sum()
+        if not np.finfo(float).tiny <= total_weight < np.inf:
+            raise np.linalg.LinAlgError("the total case weight is outside the supported numeric range")
+        weights = weights / total_weight
+        n = 1.0
+        correction = 1 / total_weight
+        brier = weights @ (y - expit(lp)) ** 2
+        rates = np.bincount(y.astype(int), weights=weights, minlength=2)
+        if np.any(rates == 0):
+            raise np.linalg.LinAlgError("both response classes must contain positive case weight")
+        # Weighted deviances are per unit of case weight.
+        log_odds = np.log(rates[1]) - np.log(rates[0])
+        null_deviance = 2 * (rates @ np.logaddexp(0, [log_odds, -log_odds]))
     signed = 2 * y - 1
-    n = len(y)
-    probabilities = expit(lp)
-    brier = np.mean((y - probabilities) ** 2)
-    rate = y.mean()
-    null_deviance = -2 * n * (rate * np.log(rate) + (1 - rate) * np.log1p(-rate))
     if apparent:
         intercept, slope, emax = 0.0, 1.0, 0.0
         calibrated = lp
-        deviance = _deviance(signed, calibrated)
-        unreliability = -2 / n
+        deviance = _deviance(signed, calibrated, weights)
+        unreliability = -2 * correction / n
     else:
-        intercept, slope = _logistic_fit(lp[:, None], y)
+        intercept, slope = _logistic_fit(lp[:, None], y, weights)
         calibrated = intercept + slope * lp
-        deviance = _deviance(signed, calibrated)
-        unreliability = (_deviance(signed, np.clip(lp, -40, 40)) - deviance - 2) / n
+        deviance = _deviance(signed, calibrated, weights)
+        raw_deviance = _deviance(signed, np.clip(lp, -40, 40), weights)
+        unreliability = (raw_deviance - deviance - 2 * correction) / n
         with np.errstate(invalid="ignore"):
             calibrated_grid = expit(intercept + slope * logit(emax_grid))
         emax = np.nanmax(np.abs(calibrated_grid - emax_grid))
 
-    positive = y == 1
-    n_positive = positive.sum()
-    auc = (rankdata(calibrated)[positive].sum() - n_positive * (n_positive + 1) / 2) / (
-        n_positive * (n - n_positive)
-    )
+    if weights is None:
+        positive = y == 1
+        n_positive = positive.sum()
+        auc = (rankdata(calibrated)[positive].sum() - n_positive * (n_positive + 1) / 2) / (
+            n_positive * (n - n_positive)
+        )
+        g, gp = _gini_difference(calibrated), _gini_difference(expit(calibrated))
+    else:
+        auc, g, gp = _weighted_rank_statistics(y, calibrated, weights)
     lr = null_deviance - deviance
     r2 = np.expm1(-lr / n) / np.expm1(-null_deviance / n)
-    discrimination = (lr - 1) / n
+    discrimination = (lr - correction) / n
     return np.array([
         2 * auc - 1, r2, intercept, slope, emax, discrimination, unreliability,
-        discrimination - unreliability, brier, _gini_difference(calibrated),
-        _gini_difference(expit(calibrated)),
+        discrimination - unreliability, brier, g, gp,
     ])
 
 
@@ -145,6 +198,7 @@ def validate_logistic(
     x: ArrayLike,
     y: ArrayLike,
     *,
+    weights: ArrayLike | None = None,
     bootstrap_indices: ArrayLike | None = None,
     n_resamples: int | None = None,
     seed: int | np.random.Generator | None = None,
@@ -156,7 +210,9 @@ def validate_logistic(
     Supply a finite numeric design matrix without an intercept, a 0/1
     outcome, and optionally a matrix of zero-based row indices. Each
     replicate is fitted on its sampled rows and evaluated on both that
-    sample and on the original data. Failed fits are counted separately.
+    sample and on the original data. Case weights travel with every sampled
+    row and are used for all fits and metrics. Draws still sample row indices
+    uniformly. Failed fits are counted separately.
     """
     x = _finite_array(x, "x")
     y = _finite_array(y, "y")
@@ -164,6 +220,7 @@ def validate_logistic(
         raise ValueError("x must be a nonempty design matrix with one row per y value")
     if not np.array_equal(np.unique(y), [0, 1]):
         raise ValueError("y must contain both binary outcome classes encoded as 0 and 1")
+    weights = _case_weights(weights, y, False)
     limits = _finite_array(emax_limits, "emax_limits")
     if limits.shape != (2,) or not 0 <= limits[0] < limits[1] <= 1:
         raise ValueError("emax_limits must be an increasing pair in [0, 1]")
@@ -173,18 +230,20 @@ def validate_logistic(
     low, high = limits
     emax_grid = np.minimum(low + 0.0005 * np.arange(1 + int((high - low) / 0.0005 + 1e-10)), high)
     indices = _resamples(len(y), bootstrap_indices, n_resamples, seed)
-    original_coefficients = _logistic_fit(x, y)
+    original_coefficients = _logistic_fit(x, y, weights)
     original_lp = original_coefficients[0] + x @ original_coefficients[1:]
-    original = _performance(y, original_lp, emax_grid, apparent=True)
+    original = _performance(y, original_lp, emax_grid, apparent=True, weights=weights)
     training = []
     test = []
     failures = []
     for i, selection in enumerate(indices):
         try:
-            coefficients = _logistic_fit(x[selection], y[selection])
+            draw_weights = weights[selection] if weights is not None else None
+            coefficients = _logistic_fit(x[selection], y[selection], draw_weights)
             lp = coefficients[0] + x @ coefficients[1:]
-            train_metrics = _performance(y[selection], lp[selection], emax_grid, apparent=True)
-            test_metrics = _performance(y, lp, emax_grid, apparent=False)
+            train_metrics = _performance(y[selection], lp[selection], emax_grid,
+                                         apparent=True, weights=draw_weights)
+            test_metrics = _performance(y, lp, emax_grid, apparent=False, weights=weights)
         except np.linalg.LinAlgError:
             failures.append(i)
             continue
