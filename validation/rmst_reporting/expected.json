@@ -1,0 +1,131 @@
+{
+  "survRM2_version": "1.0.4",
+  "cases": [
+    {
+      "case": "ties-and-explicit-tau",
+      "digits": 3,
+      "names": null,
+      "time_scale": 1,
+      "report": "\nThe truncation time: tau = 6  was specified. \n\nRestricted Mean Survival Time (RMST) by arm \n              Est.    se lower .95 upper .95\nRMST (arm=1) 4.733 0.863     3.042     6.424\nRMST (arm=0) 3.600 1.043     1.556     5.644\n\n\nRestricted Mean Time Lost (RMTL) by arm \n              Est.    se lower .95 upper .95\nRMTL (arm=1) 1.267 0.863    -0.424     2.958\nRMTL (arm=0) 2.400 1.043     0.356     4.444\n\n\nBetween-group contrast \n                      Est. lower .95 upper .95     p\nRMST (arm=1)-(arm=0) 1.133    -1.520     3.786 0.402\nRMST (arm=1)/(arm=0) 1.315     0.672     2.572 0.424\nRMTL (arm=1)/(arm=0) 0.528     0.108     2.571 0.429"
+    },
+    {
+      "case": "event-at-tau-and-nondefault-alpha",
+      "digits": 3,
+      "names": null,
+      "time_scale": 1,
+      "report": "\nThe truncation time: tau = 2  was specified. \n\nRestricted Mean Survival Time (RMST) by arm \n             Est.    se lower .90 upper .90\nRMST (arm=1)  1.8 0.179     1.506     2.094\nRMST (arm=0)  1.6 0.358     1.012     2.188\n\n\nRestricted Mean Time Lost (RMTL) by arm \n             Est.    se lower .90 upper .90\nRMTL (arm=1)  0.2 0.179    -0.094     0.494\nRMTL (arm=0)  0.4 0.358    -0.188     0.988\n\n\nBetween-group contrast \n                      Est. lower .90 upper .90     p\nRMST (arm=1)-(arm=0) 0.200    -0.458     0.858 0.617\nRMST (arm=1)/(arm=0) 1.125     0.752     1.682 0.630\nRMTL (arm=1)/(arm=0) 0.500     0.062     4.005 0.584"
+    },
+    {
+      "case": "both-tails-fail",
+      "digits": 3,
+      "names": null,
+      "time_scale": 1,
+      "report": "\nThe truncation time, tau, was not specified. Thus, the default tau  9  is used. \n\nRestricted Mean Survival Time (RMST) by arm \n              Est.    se lower .95 upper .95\nRMST (arm=1) 5.875 1.617     2.707     9.043\nRMST (arm=0) 3.500 1.061     1.421     5.579\n\n\nRestricted Mean Time Lost (RMTL) by arm \n              Est.    se lower .95 upper .95\nRMTL (arm=1) 3.125 1.617    -0.043     6.293\nRMTL (arm=0) 5.500 1.061     3.421     7.579\n\n\nBetween-group contrast \n                      Est. lower .95 upper .95     p\nRMST (arm=1)-(arm=0) 2.375    -1.415     6.165 0.219\nRMST (arm=1)/(arm=0) 1.679     0.753     3.744 0.206\nRMTL (arm=1)/(arm=0) 0.568     0.193     1.677 0.306"
+    },
+    {
+      "case": "shorter-arm-fails",
+      "digits": 3,
+      "names": null,
+      "time_scale": 1,
+      "report": "\nThe truncation time, tau, was not specified. Thus, the default tau  9  is used. \n\nRestricted Mean Survival Time (RMST) by arm \n              Est.    se lower .95 upper .95\nRMST (arm=1) 5.875 1.617     2.707     9.043\nRMST (arm=0) 3.500 1.061     1.421     5.579\n\n\nRestricted Mean Time Lost (RMTL) by arm \n              Est.    se lower .95 upper .95\nRMTL (arm=1) 3.125 1.617    -0.043     6.293\nRMTL (arm=0) 5.500 1.061     3.421     7.579\n\n\nBetween-group contrast \n                      Est. lower .95 upper .95     p\nRMST (arm=1)-(arm=0) 2.375    -1.415     6.165 0.219\nRMST (arm=1)/(arm=0) 1.679     0.753     3.744 0.206\nRMTL (arm=1)/(arm=0) 0.568     0.193     1.677 0.306"
+    },
+    {
+      "case": "shorter-arm-censors",
+      "digits": 3,
+      "names": null,
+      "time_scale": 1,
+      "report": "\nThe truncation time, tau, was not specified. Thus, the default tau  5  is used. \n\nRestricted Mean Survival Time (RMST) by arm \n             Est.    se lower .95 upper .95\nRMST (arm=1)  4.0 0.866     2.303     5.697\nRMST (arm=0)  3.5 1.061     1.421     5.579\n\n\nRestricted Mean Time Lost (RMTL) by arm \n             Est.    se lower .95 upper .95\nRMTL (arm=1)  1.0 0.866    -0.697     2.697\nRMTL (arm=0)  1.5 1.061    -0.579     3.579\n\n\nBetween-group contrast \n                      Est. lower .95 upper .95     p\nRMST (arm=1)-(arm=0) 0.500    -2.184     3.184 0.715\nRMST (arm=1)/(arm=0) 1.143     0.551     2.371 0.720\nRMTL (arm=1)/(arm=0) 0.667     0.075     5.965 0.717"
+    },
+    {
+      "case": "last-time-event-censor-tie",
+      "digits": 3,
+      "names": null,
+      "time_scale": 1,
+      "report": "\nThe truncation time, tau, was not specified. Thus, the default tau  4  is used. \n\nRestricted Mean Survival Time (RMST) by arm \n             Est.    se lower .95 upper .95\nRMST (arm=1) 3.25 0.650     1.977     4.523\nRMST (arm=0) 3.00 0.612     1.800     4.200\n\n\nRestricted Mean Time Lost (RMTL) by arm \n             Est.    se lower .95 upper .95\nRMTL (arm=1) 0.75 0.650    -0.523     2.023\nRMTL (arm=0) 1.00 0.612    -0.200     2.200\n\n\nBetween-group contrast \n                      Est. lower .95 upper .95     p\nRMST (arm=1)-(arm=0) 0.250    -1.500     2.000 0.779\nRMST (arm=1)/(arm=0) 1.083     0.619     1.896 0.779\nRMTL (arm=1)/(arm=0) 0.750     0.094     5.996 0.786"
+    },
+    {
+      "case": "both-tails-censor",
+      "digits": 3,
+      "names": null,
+      "time_scale": 1,
+      "report": "\nThe truncation time, tau, was not specified. Thus, the default tau  5  is used. \n\nRestricted Mean Survival Time (RMST) by arm \n             Est.    se lower .95 upper .95\nRMST (arm=1)  4.0 0.866     2.303     5.697\nRMST (arm=0)  3.5 1.061     1.421     5.579\n\n\nRestricted Mean Time Lost (RMTL) by arm \n             Est.    se lower .95 upper .95\nRMTL (arm=1)  1.0 0.866    -0.697     2.697\nRMTL (arm=0)  1.5 1.061    -0.579     3.579\n\n\nBetween-group contrast \n                      Est. lower .95 upper .95     p\nRMST (arm=1)-(arm=0) 0.500    -2.184     3.184 0.715\nRMST (arm=1)/(arm=0) 1.143     0.551     2.371 0.720\nRMTL (arm=1)/(arm=0) 0.667     0.075     5.965 0.717"
+    },
+    {
+      "case": "all-censored",
+      "digits": 3,
+      "names": null,
+      "time_scale": 1,
+      "report": "\nThe truncation time, tau, was not specified. Thus, the default tau  4  is used. \n\nRestricted Mean Survival Time (RMST) by arm \n             Est. se lower .95 upper .95\nRMST (arm=1)    4  0         4         4\nRMST (arm=0)    4  0         4         4\n\n\nRestricted Mean Time Lost (RMTL) by arm \n             Est. se lower .95 upper .95\nRMTL (arm=1)    0  0         0         0\nRMTL (arm=0)    0  0         0         0\n\n\nBetween-group contrast \n                     Est. lower .95 upper .95   p\nRMST (arm=1)-(arm=0)    0         0         0 NaN\nRMST (arm=1)/(arm=0)    1         1         1 NaN\nRMTL (arm=1)/(arm=0)  NaN       NaN       NaN NaN"
+    },
+    {
+      "case": "infinite-lost-time-ratio",
+      "digits": 3,
+      "names": null,
+      "time_scale": 1,
+      "report": "\nThe truncation time, tau, was not specified. Thus, the default tau  4  is used. \n\nRestricted Mean Survival Time (RMST) by arm \n             Est.    se lower .95 upper .95\nRMST (arm=1)    3 0.707     1.614     4.386\nRMST (arm=0)    4 0.000     4.000     4.000\n\n\nRestricted Mean Time Lost (RMTL) by arm \n             Est.    se lower .95 upper .95\nRMTL (arm=1)    1 0.707    -0.386     2.386\nRMTL (arm=0)    0 0.000     0.000     0.000\n\n\nBetween-group contrast \n                      Est. lower .95 upper .95     p\nRMST (arm=1)-(arm=0) -1.00    -2.386     0.386 0.157\nRMST (arm=1)/(arm=0)  0.75     0.473     1.190 0.222\nRMTL (arm=1)/(arm=0)   Inf       NaN       NaN   NaN"
+    },
+    {
+      "case": "degenerate-zero-tau",
+      "digits": 3,
+      "names": null,
+      "time_scale": 1,
+      "report": "\nThe truncation time: tau = 0  was specified. \n\nRestricted Mean Survival Time (RMST) by arm \n             Est. se lower .95 upper .95\nRMST (arm=1)    0  0         0         0\nRMST (arm=0)    0  0         0         0\n\n\nRestricted Mean Time Lost (RMTL) by arm \n             Est. se lower .95 upper .95\nRMTL (arm=1)    0  0         0         0\nRMTL (arm=0)    0  0         0         0\n\n\nBetween-group contrast \n                     Est. lower .95 upper .95   p\nRMST (arm=1)-(arm=0)    0         0         0 NaN\nRMST (arm=1)/(arm=0)  NaN       NaN       NaN NaN\nRMTL (arm=1)/(arm=0)  NaN       NaN       NaN NaN"
+    },
+    {
+      "case": "near-tied-event-and-censor",
+      "digits": 3,
+      "names": null,
+      "time_scale": 1,
+      "report": "\nThe truncation time: tau = 7  was specified. \n\nRestricted Mean Survival Time (RMST) by arm \n             Est.    se lower .95 upper .95\nRMST (arm=1) 5.75 1.083     3.628     7.872\nRMST (arm=0) 4.00 1.061     1.921     6.079\n\n\nRestricted Mean Time Lost (RMTL) by arm \n             Est.    se lower .95 upper .95\nRMTL (arm=1) 1.25 1.083    -0.872     3.372\nRMTL (arm=0) 3.00 1.061     0.921     5.079\n\n\nBetween-group contrast \n                      Est. lower .95 upper .95     p\nRMST (arm=1)-(arm=0) 1.750    -1.220     4.720 0.248\nRMST (arm=1)/(arm=0) 1.438     0.760     2.719 0.264\nRMTL (arm=1)/(arm=0) 0.417     0.067     2.606 0.349"
+    },
+    {
+      "case": "deterministic-nonzero-contrast",
+      "digits": 3,
+      "names": null,
+      "time_scale": 1,
+      "report": "\nThe truncation time, tau, was not specified. Thus, the default tau  3  is used. \n\nRestricted Mean Survival Time (RMST) by arm \n             Est. se lower .95 upper .95\nRMST (arm=1)    3  0         3         3\nRMST (arm=0)    2  0         2         2\n\n\nRestricted Mean Time Lost (RMTL) by arm \n             Est. se lower .95 upper .95\nRMTL (arm=1)    0  0         0         0\nRMTL (arm=0)    1  0         1         1\n\n\nBetween-group contrast \n                     Est. lower .95 upper .95   p\nRMST (arm=1)-(arm=0)  1.0       1.0       1.0   0\nRMST (arm=1)/(arm=0)  1.5       1.5       1.5   0\nRMTL (arm=1)/(arm=0)  0.0       NaN       NaN NaN"
+    },
+    {
+      "case": "adjusted-tied-censor-and-event",
+      "digits": 3,
+      "names": null,
+      "time_scale": 1,
+      "report": "\nThe truncation time: tau = 8  was specified. \n\nSummary of between-group contrast (adjusted for the covariates) \n                      Est. lower .90 upper .90     p\nRMST (arm=1)-(arm=0) 0.453    -1.805     2.711 0.741\nRMST (arm=1)/(arm=0) 1.090     0.708     1.678 0.742\nRMTL (arm=1)/(arm=0) 0.848     0.369     1.945 0.743\n\n\nModel summary (difference of RMST) \n             coef se(coef)      z     p lower .90 upper .90\nintercept   5.172    2.473  2.091 0.037     1.103     9.240\narm         0.453    1.373  0.330 0.741    -1.805     2.711\ncovariates -0.088    1.195 -0.074 0.941    -2.055     1.878\n\n\nModel summary (ratio of RMST) \n             coef se(coef)      z     p exp(coef) lower .90 upper .90\nintercept   1.642    0.470  3.497 0.000     5.166     2.386    11.183\narm         0.086    0.262  0.330 0.742     1.090     0.708     1.678\ncovariates -0.017    0.225 -0.074 0.941     0.983     0.680     1.423\n\n\nModel summary (ratio of time-lost) \n             coef se(coef)      z     p exp(coef) lower .90 upper .90\nintercept   1.036    0.909  1.139 0.255     2.817     0.631    12.568\narm        -0.165    0.505 -0.327 0.743     0.848     0.369     1.945\ncovariates  0.033    0.446  0.073 0.942     1.033     0.496     2.153"
+    },
+    {
+      "case": "adjusted-baseline-matrix",
+      "digits": 3,
+      "names": null,
+      "time_scale": 1,
+      "report": "\nThe truncation time, tau, was not specified. Thus, the default tau  15  is used. \n\nSummary of between-group contrast (adjusted for the covariates) \n                      Est. lower .95 upper .95     p\nRMST (arm=1)-(arm=0) 0.694    -3.770     5.158 0.761\nRMST (arm=1)/(arm=0) 1.018     0.617     1.679 0.945\nRMTL (arm=1)/(arm=0) 0.788     0.299     2.078 0.631\n\n\nModel summary (difference of RMST) \n            coef se(coef)      z     p lower .95 upper .95\nintercept  8.540    3.125  2.733 0.006     2.414    14.665\narm        0.694    2.278  0.305 0.761    -3.770     5.158\nx1        -5.341    2.069 -2.581 0.010    -9.397    -1.285\nx2         0.935    0.707  1.323 0.186    -0.450     2.320\n\n\nModel summary (ratio of RMST) \n            coef se(coef)      z     p exp(coef) lower .95 upper .95\nintercept  2.111    0.314  6.722 0.000     8.255     4.461    15.276\narm        0.018    0.255  0.069 0.945     1.018     0.617     1.679\nx1        -0.679    0.232 -2.922 0.003     0.507     0.322     0.800\nx2         0.120    0.079  1.522 0.128     1.128     0.966     1.316\n\n\nModel summary (ratio of time-lost) \n            coef se(coef)      z     p exp(coef) lower .95 upper .95\nintercept  1.855    0.619  2.997 0.003     6.392     1.900    21.499\narm       -0.238    0.494 -0.481 0.631     0.788     0.299     2.078\nx1         0.858    0.504  1.703 0.088     2.359     0.879     6.332\nx2        -0.170    0.174 -0.975 0.330     0.844     0.599     1.187"
+    },
+    {
+      "case": "ties-and-explicit-tau",
+      "digits": 0,
+      "names": null,
+      "time_scale": 1,
+      "report": "\nThe truncation time: tau = 6  was specified. \n\nRestricted Mean Survival Time (RMST) by arm \n             Est. se lower .95 upper .95\nRMST (arm=1)    5  1         3         6\nRMST (arm=0)    4  1         2         6\n\n\nRestricted Mean Time Lost (RMTL) by arm \n             Est. se lower .95 upper .95\nRMTL (arm=1)    1  1         0         3\nRMTL (arm=0)    2  1         0         4\n\n\nBetween-group contrast \n                     Est. lower .95 upper .95 p\nRMST (arm=1)-(arm=0)    1        -2         4 0\nRMST (arm=1)/(arm=0)    1         1         3 0\nRMTL (arm=1)/(arm=0)    1         0         3 0"
+    },
+    {
+      "case": "event-at-tau-and-nondefault-alpha",
+      "digits": -1,
+      "names": null,
+      "time_scale": 1,
+      "report": "\nThe truncation time: tau = 2  was specified. \n\nRestricted Mean Survival Time (RMST) by arm \n             Est. se lower .90 upper .90\nRMST (arm=1)    0  0         0         0\nRMST (arm=0)    0  0         0         0\n\n\nRestricted Mean Time Lost (RMTL) by arm \n             Est. se lower .90 upper .90\nRMTL (arm=1)    0  0         0         0\nRMTL (arm=0)    0  0         0         0\n\n\nBetween-group contrast \n                     Est. lower .90 upper .90 p\nRMST (arm=1)-(arm=0)    0         0         0 0\nRMST (arm=1)/(arm=0)    0         0         0 0\nRMTL (arm=1)/(arm=0)    0         0         0 0"
+    },
+    {
+      "case": "adjusted-baseline-matrix",
+      "digits": 6,
+      "names": ["age at day 30", "risk score"],
+      "time_scale": 1,
+      "report": "\nThe truncation time, tau, was not specified. Thus, the default tau  15  is used. \n\nSummary of between-group contrast (adjusted for the covariates) \n                         Est. lower .95 upper .95        p\nRMST (arm=1)-(arm=0) 0.694217 -3.769769  5.158202 0.760516\nRMST (arm=1)/(arm=0) 1.017886  0.616968  1.679329 0.944672\nRMTL (arm=1)/(arm=0) 0.788365  0.299134  2.077726 0.630556\n\n\nModel summary (difference of RMST) \n                   coef se(coef)         z        p lower .95 upper .95\nintercept      8.539533 3.125160  2.732511 0.006285  2.414333 14.664734\narm            0.694217 2.277586  0.304804 0.760516 -3.769769  5.158202\nage at day 30 -5.341195 2.069285 -2.581179 0.009846 -9.396919 -1.285470\nrisk score     0.935045 0.706738  1.323043 0.185821 -0.450136  2.320225\n\n\nModel summary (ratio of RMST) \n                   coef se(coef)         z        p exp(coef) lower .95 upper .95\nintercept      2.110858 0.314013  6.722196 0.000000  8.255324  4.461137 15.276457\narm            0.017728 0.255447  0.069399 0.944672  1.017886  0.616968  1.679329\nage at day 30 -0.678857 0.232298 -2.922356 0.003474  0.507196  0.321694  0.799666\nrisk score     0.120118 0.078946  1.521528 0.128127  1.127630  0.965979  1.316332\n\n\nModel summary (ratio of time-lost) \n                   coef se(coef)         z        p exp(coef) lower .95 upper .95\nintercept      1.854985 0.618899  2.997232 0.002724  6.391603  1.900210 21.498986\narm           -0.237794 0.494432 -0.480945 0.630556  0.788365  0.299134  2.077726\nage at day 30  0.858194 0.503790  1.703476 0.088479  2.358897  0.878784  6.331923\nrisk score    -0.170051 0.174415 -0.974980 0.329570  0.843622  0.599357  1.187435"
+    },
+    {
+      "case": "both-tails-fail",
+      "digits": 3,
+      "names": null,
+      "time_scale": 0.23456,
+      "report": "\nThe truncation time, tau, was not specified. Thus, the default tau  2.11  is used. \n\nRestricted Mean Survival Time (RMST) by arm \n              Est.    se lower .95 upper .95\nRMST (arm=1) 1.378 0.379     0.635     2.121\nRMST (arm=0) 0.821 0.249     0.333     1.309\n\n\nRestricted Mean Time Lost (RMTL) by arm \n              Est.    se lower .95 upper .95\nRMTL (arm=1) 0.733 0.379    -0.010     1.476\nRMTL (arm=0) 1.290 0.249     0.802     1.778\n\n\nBetween-group contrast \n                      Est. lower .95 upper .95     p\nRMST (arm=1)-(arm=0) 0.557    -0.332     1.446 0.219\nRMST (arm=1)/(arm=0) 1.679     0.753     3.744 0.206\nRMTL (arm=1)/(arm=0) 0.568     0.193     1.677 0.306"
+    }
+  ]
+}
