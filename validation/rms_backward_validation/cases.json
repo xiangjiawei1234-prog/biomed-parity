@@ -1,0 +1,6 @@
+[
+  {"id":"grouped_aic","data_seed":286,"resample_seed":373,"signal":1.05,"category_signal":0.55,"replicates":14},
+  {"id":"intercept_only_selection","data_seed":287,"resample_seed":374,"signal":0.13,"category_signal":0.04,"replicates":14},
+  {"id":"forced_group_wald","data_seed":288,"resample_seed":375,"signal":0.2,"category_signal":0.15,"replicates":8,
+   "rule":"p","type":"individual","sls":0.25,"force":["age"],"confidence":0.9,"emax_limits":[0.1,0.9]}
+]

@@ -94,7 +94,7 @@ def _weighted_rank_statistics(y, score, weights):
     return auc, g, gp
 
 
-def _performance(y, lp, emax_grid, *, apparent, weights=None):
+def _performance(y, lp, emax_grid, *, apparent, weights=None, null_model=False):
     if weights is None:
         n = len(y)
         correction = 1.0
@@ -119,7 +119,13 @@ def _performance(y, lp, emax_grid, *, apparent, weights=None):
         log_odds = np.log(rates[1]) - np.log(rates[0])
         null_deviance = 2 * (rates @ np.logaddexp(0, [log_odds, -log_odds]))
     signed = 2 * y - 1
-    if apparent:
+    if null_model:
+        intercept = slope = np.nan
+        emax = 0.0 if apparent else np.nan
+        deviance = null_deviance
+        raw_deviance = deviance if apparent else _deviance(signed, np.clip(lp, -40, 40), weights)
+        unreliability = (raw_deviance - deviance - 2 * correction) / n
+    elif apparent:
         intercept, slope, emax = 0.0, 1.0, 0.0
         calibrated = lp
         deviance = _deviance(signed, calibrated, weights)
@@ -134,7 +140,9 @@ def _performance(y, lp, emax_grid, *, apparent, weights=None):
             calibrated_grid = expit(intercept + slope * logit(emax_grid))
         emax = np.nanmax(np.abs(calibrated_grid - emax_grid))
 
-    if weights is None:
+    if null_model:
+        auc, g, gp = 0.5, 0.0, 0.0
+    elif weights is None:
         positive = y == 1
         n_positive = positive.sum()
         auc = (rankdata(calibrated)[positive].sum() - n_positive * (n_positive + 1) / 2) / (
@@ -194,6 +202,54 @@ def _intervals(training, test, corrected, confidence):
     return corrected - critical * top, corrected + critical * bottom
 
 
+def _validation_inputs(x, y, weights, emax_limits, confidence):
+    x = _finite_array(x, "x")
+    y = _finite_array(y, "y")
+    if x.ndim != 2 or x.shape[1] < 1 or y.ndim != 1 or x.shape[0] != len(y) or not len(y):
+        raise ValueError("x must be a nonempty design matrix with one row per y value")
+    if not np.array_equal(np.unique(y), [0, 1]):
+        raise ValueError("y must contain both binary outcome classes encoded as 0 and 1")
+    weights = _case_weights(weights, y, False)
+    limits = _finite_array(emax_limits, "emax_limits")
+    if limits.shape != (2,) or not 0 <= limits[0] < limits[1] <= 1:
+        raise ValueError("emax_limits must be an increasing pair in [0, 1]")
+    if confidence is not None and (not isinstance(confidence, Real) or not 0 < confidence < 1):
+        raise ValueError("confidence must be None or in (0, 1)")
+
+    low, high = limits
+    emax_grid = np.minimum(low + 0.0005 * np.arange(1 + int((high - low) / 0.0005 + 1e-10)), high)
+    return x, y, weights, emax_grid
+
+
+def _validation_summary(original, training, test, confidence, failures):
+    if not training:
+        raise ValueError("no successful bootstrap fits")
+    training, test = np.asarray(training), np.asarray(test)
+    paired = np.isfinite(training) & np.isfinite(test)
+    counts = paired.sum(axis=0, dtype=np.int64)
+
+    def paired_mean(values):
+        total = np.where(paired, values, 0.0).sum(axis=0)
+        return np.divide(total, counts, out=np.full_like(original, np.nan), where=counts > 0)
+
+    training_mean, test_mean = paired_mean(training), paired_mean(test)
+    optimism = training_mean - test_mean
+    corrected = original - optimism
+    lower, upper = _intervals(training, test, corrected, confidence)
+    return LogisticValidationResult(
+        metric_names=_METRICS,
+        original=original,
+        training=training_mean,
+        test=test_mean,
+        optimism=optimism,
+        corrected=corrected,
+        lower=lower,
+        upper=upper,
+        counts=counts,
+        failed_replicates=tuple(failures),
+    )
+
+
 def validate_logistic(
     x: ArrayLike,
     y: ArrayLike,
@@ -214,21 +270,7 @@ def validate_logistic(
     row and are used for all fits and metrics. Draws still sample row indices
     uniformly. Failed fits are counted separately.
     """
-    x = _finite_array(x, "x")
-    y = _finite_array(y, "y")
-    if x.ndim != 2 or x.shape[1] < 1 or y.ndim != 1 or x.shape[0] != len(y) or not len(y):
-        raise ValueError("x must be a nonempty design matrix with one row per y value")
-    if not np.array_equal(np.unique(y), [0, 1]):
-        raise ValueError("y must contain both binary outcome classes encoded as 0 and 1")
-    weights = _case_weights(weights, y, False)
-    limits = _finite_array(emax_limits, "emax_limits")
-    if limits.shape != (2,) or not 0 <= limits[0] < limits[1] <= 1:
-        raise ValueError("emax_limits must be an increasing pair in [0, 1]")
-    if confidence is not None and (not isinstance(confidence, Real) or not 0 < confidence < 1):
-        raise ValueError("confidence must be None or in (0, 1)")
-
-    low, high = limits
-    emax_grid = np.minimum(low + 0.0005 * np.arange(1 + int((high - low) / 0.0005 + 1e-10)), high)
+    x, y, weights, emax_grid = _validation_inputs(x, y, weights, emax_limits, confidence)
     indices = _resamples(len(y), bootstrap_indices, n_resamples, seed)
     original_coefficients = _logistic_fit(x, y, weights)
     original_lp = original_coefficients[0] + x @ original_coefficients[1:]
@@ -249,27 +291,7 @@ def validate_logistic(
             continue
         training.append(train_metrics)
         test.append(test_metrics)
-    if not training:
-        raise ValueError("no successful bootstrap fits")
-    training = np.asarray(training)
-    test = np.asarray(test)
-    training_mean = training.mean(axis=0)
-    test_mean = test.mean(axis=0)
-    optimism = training_mean - test_mean
-    corrected = original - optimism
-    lower, upper = _intervals(training, test, corrected, confidence)
-    return LogisticValidationResult(
-        metric_names=_METRICS,
-        original=original,
-        training=training_mean,
-        test=test_mean,
-        optimism=optimism,
-        corrected=corrected,
-        lower=lower,
-        upper=upper,
-        counts=np.full(len(_METRICS), len(training), dtype=np.int64),
-        failed_replicates=tuple(failures),
-    )
+    return _validation_summary(original, training, test, confidence, failures)
 
 
 @dataclass(frozen=True)
