@@ -1,10 +1,12 @@
 # 本地验证记录
 
-在 macOS arm64 本机运行。主要环境为 Python 3.12.7、NumPy 2.1.3、SciPy 1.14.1 和 R 4.5.3。开发快照 `8354c39` 启用实时 R 对照和本地可选参考库后，**1,981 项测试通过**，分六组执行，Python 警告视为错误。主要与最低依赖环境的默认套件均有 1,875 项通过，106 项实时 R 测试按配置跳过。该快照的 wheel 和源码包构建成功。下列专项证据也包含此快照之后的迁移，参考输入使用人工构造数据。
+在 macOS arm64 本机运行。主要环境为 Python 3.12.7、NumPy 2.1.3、SciPy 1.14.1 和 R 4.5.3。开发快照 `31952a3` 启用实时 R 对照和本地可选参考库后，**2,059 项测试通过**，分六组执行，Python 警告视为错误。主要与最低依赖环境的默认套件均有 1,946 项通过，113 项实时 R 测试按配置跳过。该快照的 wheel 和源码包构建成功，已核对新增模块收录。下列专项证据也包含此快照之后的迁移，参考输入使用人工构造数据。
 
 | 统计入口 | R 参考 | 覆盖 |
 | --- | --- | --- |
 | [生存曲线比较](methods/survdiff.md) | survival 3.8-6 | 17 份固定输入及 100 组有种子的随机输入。含分层、近并列事件和单样本参照 |
+| [生存曲线比较公式](methods/survdiff-formula.md) | survival 3.8-6 | 7 组公开公式调用，核对行筛选、组和层、偏移及统计结果 |
+| [生存曲线比较报告](methods/survdiff-reporting.md) | survival 3.8-6 | 10 组原生输出，含单样本、分层、无事件及缺失行 |
 | [ROC DeLong](methods/roc-delong.md) | pROC 1.19.1 | 28 个 AUC、区间、配对及不配对场景 |
 | [部分 AUC 与 Bootstrap](methods/roc-bootstrap.md) | pROC 1.19.1 | 41 个完整/部分面积场景，61 次指定分层重抽样，含配对 Bootstrap 检验 |
 | [ROC 坐标与阈值区间](methods/roc-thresholds.md) | pROC 1.19.1 | 47 个坐标场景与 13 个固定重抽样区间场景；8214 行快照，坐标字段逐位一致 |
@@ -12,16 +14,19 @@
 | [Venkatraman 全曲线比较](methods/roc-venkatraman.md) | pROC 1.19.1 | 9 组、247 次 R 置换和 59 次合并比率复查，含六种并列秩方法 |
 | [ROC 自定义密度](methods/roc-custom-density.md) | pROC 1.19.1、MASS 7.3-65 | 6 组点估计与 5 种 Bootstrap 路线，含似然参数、协方差和 135 次固定抽样 |
 | [平滑 ROC 带宽选择](methods/roc-bandwidth.md) | R stats、pROC 1.19.1 | 12 组带宽、5 条曲线、4 个重采样设置和 112 次实际重拟合 |
-| [平滑 ROC](methods/roc-smoothing.md) | pROC 1.19.1 | 37 个场景，含二正态、七种核密度、给定密度表、完整与部分 AUC |
+| [平滑 ROC](methods/roc-smoothing.md) | pROC 1.19.1 | 41 个场景，含二正态、七种核密度、给定密度表、完整和部分 AUC，以及旧版网格 |
+| [ROC 绘图](methods/roc-plot.md) | pROC 1.19.1 | 12 组实际绘图坐标，含面积、切点、横轴标签及无界面输出 |
 | [对数凹 ROC](methods/roc-smoothing.md#对数凹密度-roc) | pROC 1.19.1、logcondens 2.1.9 | 11 组，覆盖原估计和高斯卷积、完整与部分 AUC 及常数分数拒绝 |
 | [参数分布平滑 ROC](methods/roc-parametric.md) | pROC 1.19.1、MASS 7.3-65 | 17 个场景，含正态、对数正态、指数及混用分布 |
-| [平滑 ROC 的 Bootstrap 推断](methods/roc-smooth-bootstrap.md) | pROC 1.19.1、MASS 7.3-65 | 18 个场景和 780 次固定抽样，含 AUC 和指定特异度的灵敏度区间 |
+| [平滑 ROC 的 Bootstrap 推断](methods/roc-smooth-bootstrap.md) | pROC 1.19.1、MASS 7.3-65 | 19 个场景，含 AUC 和指定特异度的灵敏度区间及旧网格 |
 | [配对平滑 ROC 检验](methods/roc-smooth-bootstrap.md#配对平滑-auc-检验) | pROC 1.19.1 | 6 组与 283 次固定重抽样，核对完整与部分 AUC、标准误、检验与遗漏数 |
 | [独立样本平滑 ROC 检验](methods/roc-smooth-bootstrap.md#独立样本平滑-auc-检验) | pROC 1.19.1、MASS 7.3-65 | 5 组与 215 对独立重抽样，核对标准误、三种备择和 22 次联合遗漏 |
 | [对数凹平滑推断](methods/roc-smooth-bootstrap.md#对数凹密度推断) | pROC 1.19.1、logcondens 2.1.9 | 8 组、354 次固定抽样，含区间、两种样本设计和 38 次联合遗漏 |
 | [多分类 AUC](methods/roc-multiclass.md) | pROC 1.19.1 | 23 个场景，核对总体平均、类别对、方向和类别特异评分 |
 | [两臂 RMST](methods/rmst2.md) | survRM2 1.0-4 | 14 组未调整和协变量调整输入 |
+| [两臂 RMST 文本报告](methods/rmst-reporting.md) | survRM2 1.0-4 | 18 份公开打印输出，核对表格、标签与舍入数值 |
 | [RMST 曲线数据](methods/rmst-curves.md) | survRM2 1.0-4、survival 3.8-6 | 14 组阶梯、阴影坐标及 Kaplan–Meier 点态区间 |
+| [RMST 双臂绘图](methods/rmst-plot.md) | survRM2 1.0-4 | 14 组、28 臂，核对 Matplotlib 阶梯和填色顶点，含无界面导出 |
 | [组序贯设计](methods/group-sequential.md) | gsDesign 3.11.0 | 13 个边界案例，含对称双侧、约束性和非约束性无效边界、越界概率与条件把握度。极端花费及密集期中分析另核对积分误差 |
 | [生存终点样本量与日历](methods/group-sequential-survival.md) | gsDesign 3.11.0 | 15 个固定和组序贯场景，含分层入组、不同脱落率、事件目标和日历反算 |
 | [非比例风险加权 log-rank](methods/group-sequential-weighted-logrank.md) | gsDesign2 1.2.0、npsurvSS 1.1.0、mvtnorm | 5 个分层、非恒定风险或分段脱落的设计，独立核对得分矩、边界与越界概率 |
@@ -40,6 +45,7 @@
 | [二元惩罚似然拟合](methods/rms-logistic.md) | rms 8.2-1 | 13 组系数、惩罚、协方差、有效自由度、加权和偏移量 |
 | [惩罚网格及连续优化](methods/rms-penalty.md) | rms 8.2-1、独立 R 优化 | 7 组 38 个网格点与 6 组连续案例，含权重、偏移量、目标自由度和 Gray 协方差 |
 | [按变量组快速向后筛选](methods/rms-fastbw.md) | rms 8.2-1、R `lm.fit` | 8 组及 22 个筛选步骤，含 9 次 OLS 直接重拟合 |
+| [重采样内的变量筛选](methods/rms-backward-validation.md) | rms 8.2-1 | 36 次重抽样、11 次仅截距模型，核对保留组、指标和区间 |
 | [标量及多参数合并](methods/mi-pooling.md) | mice 3.19.0，mitml 0.4-5 | 11 组标量推断、8 组总协方差及 D1/D2、4 组 D3/D4 嵌套似然 |
 | [链式插补](methods/chained-imputation.md) | mice 3.19.0、nnet 7.3-20、MASS 7.3-65 | 3 组确定性链逐值对照、5 组原条件模型分布及 6 组多分类概率 |
 | [两层条件插补](methods/multilevel-imputation.md) | mice 3.19.0、pan 2.0 | 8 组设计逐项、6 组独立抽样分布矩，以及两种模型在完整链式入口的均值 |
@@ -75,7 +81,9 @@
 | [相对模型的全因标准化](methods/royston-parmar-population.md) | flexsurv 2.4.0、独立 R 积分 | 2 个全因加权场景，核对四种估计量、对比、解析梯度和区间 |
 | [多原因样条预测与驻留时间](methods/royston-parmar-competing.md) | flexsurv 2.3.2、2.4.0、独立 R | 3 组及 5 地标，含多个样条链接、背景死亡率与固定系数抽样 |
 | [个体条件样条预测与区间](methods/royston-parmar-prediction.md) | flexsurv 2.3.2、2.4.0、独立 R | 114 个点估计及 1,368 个参数抽样结果，含风险、RMST 和分位数 |
+| [替代自然样条基](methods/royston-parmar-splines2ns.md) | flexsurv 2.4.0、splines2 0.5.4 | 5 组模型及 3 组逐行参数，含双向基变换、分布及分位数 |
 | [可逆多状态样条预测](methods/royston-parmar-multistate.md) | flexsurv 2.3.2、2.4.0、R deSolve | 4 条转移、2 个起点和 10 个预测时点，含转移矩阵及条件停留时间 |
+| [可逆多状态样条区间](methods/royston-parmar-multistate-bootstrap.md) | flexsurv 2.3.2、2.4.0、独立 R | 5 组对齐跨转移抽样及 10 个时点，核对逐次估计和区间 |
 | [高斯纵向–生存联合最大似然](methods/joint-gaussian.md) | JM 1.5-2、独立 R 积分和优化 | 3 组固定参数似然与 3 组拟合，含随机斜率、延迟进入、条件似然与协方差 |
 | [联合模型地标风险](methods/joint-prediction.md) | JMbayes2 0.6-6、独立 R 积分 | 5 组独立风险场景及 1,200 组公开模型抽样，核对风险均值和逐次条件概率 |
 | [地标 ROC、AUC 和 Brier](methods/joint-prediction-accuracy.md) | JMbayes2 0.6-6、survival 3.8-6 | 3 组及 12 套 1,001 点阈值网格，核对模型权重、IPCW、兼容模式和积分分数 |
@@ -105,6 +113,7 @@
 | [带权 Gaussian 随机截距](methods/dream.md) | variancePartition 1.40.2，lmerTest 3.2-1 | 3 组逐特征 REML 和 Satterthwaite 对照 |
 | [负二项 LRT](methods/nbinom-lrt.md) | DESeq2 1.50.2 | 2 个嵌套矩阵设计。14 个可检验特征及两个全零特征 |
 | [局部方差稳定化变换](methods/local-vst.md) | DESeq2 1.50.2 | 5 组已给定离散度趋势与归一化因子的变换，含零计数和 R 拟合曲线 |
+| [正则化对数变换](methods/deseq2-rlog.md) | DESeq2 1.50.2 | 7 组固定离散度、拟合或冻结截距、固定或自动先验 |
 
 ## 现成 Python 候选
 

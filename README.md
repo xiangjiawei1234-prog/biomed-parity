@@ -18,13 +18,18 @@
 | 分类 | Python 接口 | R 参考 | 快照覆盖 |
 | --- | --- | --- | --- |
 | 生存分析 | `survival.survdiff`、`survdiff_one_sample` | survival 3.8-6 | 17 份固定输入 + 100 组固定种子随机输入；rho、分层、近并列事件、单样本参照 |
+| 生存分析 | `survival_formula.survdiff_formula` | survival 3.8-6 | 7 组命名列公式，含联合分组、分层、子集、缺失及单样本概率偏移 |
+| 生存分析 | `survival_reporting.format_survdiff` | survival 3.8-6 | 10 组单样本、分层及无事件等文本报告 |
 | 生存分析 | `rmst.rmst2` | survRM2 1.0-4 | 14 组；未调整与 1–2 个协变量的 RMST、RMTL 及差值/比值推断 |
+| 生存分析 | `rmst_reporting.format_rmst2` | survRM2 1.0-4 | 18 份未调整及协变量调整报告，核对舍入数值与表格 |
 | 生存分析 | `rmst_curves.rmst_curve_data` | survRM2 1.0-4、survival 3.8-6 | 14 组 Kaplan–Meier 阶梯和限制平均生存时间阴影坐标 |
+| 生存分析 | `rmst_plot.plot_rmst2` | survRM2 1.0-4 | 14 组双臂曲线和面积顶点，Matplotlib 可选 |
 | 生存分析 | `interval_censoring.turnbull` | icenReg 2.0.16 | 8 组区间删失概率质量，含四种端点组合、准确时间、全右删失及权重 |
 | 生存分析 | `interval_regression.fit_interval_regression` | icenReg 2.0.16 | 6 组区间删失 PH 和 PO，含分数权重及基线和协变量生存 |
 | 生存分析 | `interval_bootstrap.bootstrap_interval_regression` | icenReg 2.0.16 | 2 组病例 Bootstrap、26 次重拟合；系数协方差与 Wald 推断 |
 | 生存分析 | `bootstrap_interval_regression(prediction_times=...)` | icenReg 2.0.16、独立 R | 21 次成功重拟合，核对病例及整群抽样的生存概率界、逐点和有限网格同时带 |
 | 生存分析 | `royston_parmar.royston_parmar`、`royston_parmar_quantile` | flexsurv 2.3.2 | 10 组分布与 9 组分位数，含三种链接、两种时间尺度与逐行参数 |
+| 生存分析 | `royston_parmar`、`royston_parmar_quantile` 的 `spline="splines2ns"` | flexsurv 2.4.0、splines2 0.5.4 | 5 组模型与 3 组逐行参数，含双向基变换与分位数 |
 | 生存分析 | `royston_parmar_regression.fit_royston_parmar`、`royston_parmar_log_likelihood` | flexsurv 2.3.2 | 10 组拟合与 7 组给定系数似然，含三种尺度、区间删失、左截断、权重与 ancillary |
 | 生存分析 | `royston_parmar_regression.royston_parmar_knots` | flexsurv 2.3.2 | 4 组自动结点，含加权、左截断、混合及无精确事件的区间删失 |
 | 生存分析 | `royston_parmar_standardization.standardize_royston_parmar` | flexsurv 2.3.2 | 3 组目标人群，含边际生存、风险、RMST、分位数及差值和比值区间 |
@@ -34,6 +39,7 @@
 | 生存分析 | `royston_parmar_competing.predict_royston_parmar_competing`、`bootstrap_royston_parmar_competing` | flexsurv 2.4.0、独立 R 分段积分 | 多原因条件发生率、背景死亡、驻留时间及参数区间 |
 | 生存分析 | `royston_parmar_prediction.predict_royston_parmar_profiles` | flexsurv 2.3.2、2.4.0 | 3 组个体条件生存、风险、RMST、分位数及参数区间 |
 | 生存分析 | `royston_parmar_multistate.predict_royston_parmar_multistate` | flexsurv 2.3.2、2.4.0、独立 R | 可逆转移、零点奇异强度、延迟入组和条件停留时间 |
+| 生存分析 | `royston_parmar_multistate_bootstrap.bootstrap_royston_parmar_multistate` | flexsurv 2.3.2、2.4.0、独立 R | 共享转移参数抽样、逐组区间及延迟入组 |
 | 生存分析 | `joint_gaussian.fit_gaussian_joint`、`gaussian_joint_log_likelihood` | JM 1.5-2、独立 R 积分 | 3 组固定似然和 3 组最大似然拟合，含随机截距、斜率与延迟进入 |
 | 生存分析 | `joint_prediction.dynamic_survival_prediction` | JMbayes2 0.6-6、独立 R 积分 | 5 组地标预测与 1,200 组参数抽样对照，含相关随机斜率及极罕见生存 |
 | 生存分析 | `joint_prediction_accuracy.dynamic_roc`、`dynamic_brier` | JMbayes2 0.6-6、survival 3.8-6 | 3 组模型权重与 IPCW、ROC、AUC、逐点或积分 Brier |
@@ -46,9 +52,10 @@
 | 诊断准确性 | `roc_venkatraman.venkatraman_roc_test` | pROC 1.19.1 | 9 组全曲线比较、247 次固定置换，含配对和独立样本 |
 | 诊断准确性 | `smooth_roc` 密度函数、`roc_parametric.ParametricDensityModel` | pROC 1.19.1、MASS 7.3-65 | 6 组函数型或参数密度、5 组 Bootstrap 与 135 次指定抽样 |
 | 诊断准确性 | `roc_bandwidth.select_density_bandwidth` | R stats、pROC 1.19.1 | 12 组 SJ、UCV、BCV 带宽，另核对 5 条平滑曲线及 112 次重抽样 |
-| 诊断准确性 | `roc_smoothing.smooth_roc` | pROC 1.19.1、logcondens 2.1.9 | 37 个二正态、核密度及给定密度场景。另有 11 个对数凹场景 |
+| 诊断准确性 | `roc_smoothing.smooth_roc` | pROC 1.19.1、logcondens 2.1.9 | 41 个二正态、核密度及给定密度场景，含旧网格。另有 11 个对数凹场景 |
+| 诊断准确性 | `roc_plot.roc_plot_data`、`plot_roc` | pROC 1.19.1 | 12 组曲线、阴影及切点。可选 Matplotlib 绘图 |
 | 诊断准确性 | `roc_parametric.smooth_parametric_roc` | pROC 1.19.1、MASS 7.3-65 | 17 个场景，含正态、对数正态、指数分布与混合分布族 |
-| 诊断准确性 | `roc_smooth_bootstrap.bootstrap_smooth_auc_ci`、`bootstrap_smooth_sensitivity_ci` | pROC 1.19.1、MASS 7.3-65 | 18 个场景与 780 次固定重抽样 |
+| 诊断准确性 | `roc_smooth_bootstrap.bootstrap_smooth_auc_ci`、`bootstrap_smooth_sensitivity_ci` | pROC 1.19.1、MASS 7.3-65 | 19 个场景，含旧版卷积坐标的固定重抽样 |
 | 诊断准确性 | `roc_smooth_bootstrap.bootstrap_smooth_paired_test` | pROC 1.19.1 | 6 组配对平滑 AUC，核对 283 次固定重抽样 |
 | 诊断准确性 | `roc_smooth_bootstrap.bootstrap_smooth_unpaired_test` | pROC 1.19.1、MASS 7.3-65 | 5 组独立样本的平滑 AUC，核对 215 对固定重抽样 |
 | 诊断准确性 | `roc_smooth_bootstrap` 的对数凹方法 | pROC 1.19.1、logcondens 2.1.9 | 8 个区间和比较场景、354 次固定重抽样 |
@@ -70,6 +77,7 @@
 | 临床预测 | `rms_logistic.fit_penalized_logistic` | rms 8.2-1 | 13 组二元拟合，含惩罚矩阵、加权、偏移量和仅截距 |
 | 临床预测 | `rms_penalty.trace_logistic_penalties`、`rms_penalty_optimization.optimize_logistic_penalty` | rms 8.2-1、独立 R 优化 | 7 组 38 个网格点及 6 组连续优化，含权重、偏移量和目标自由度 |
 | 临床预测 | `rms_fastbw.fast_backward` | rms 8.2-1 | 8 组线性、逻辑和 Cox 模型，核对 22 个分组筛选步骤、系数与协方差 |
+| 临床预测 | `rms_backward_validation.validate_logistic_backward` | rms 8.2-1 | 36 次包含变量重新筛选的重抽样，含 11 次仅截距模型 |
 | 竞争风险 | `risk_scores.score_competing_risks` | riskRegression 2026.03.11 | 4 组边际 KM + 5 组反向 Cox；AUC、Brier、影响函数、积分 Brier 与配对比较 |
 | 竞争风险 | `risk_roc.competing_risk_roc` | riskRegression 2026.03.11、独立 R 扰动 | 15 条 ROC、灵敏度、特异度、阳性/阴性预测值及逐点区间 |
 | 竞争风险 | `risk_resampled_roc.roc_resampled_competing_risks` | riskRegression 2026.03.11 | 袋外及折外 ROC 的双向插值和公共网格汇总 |
@@ -194,7 +202,7 @@ R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 .venv/bin/python -m pytest -q -W err
 项目对可复用的第三方实现做了同输入对照，结果记录在 `validation/adoption/` 与各方法页：
 
 - `pycmprsk` 经两个小型数组适配后与 cmprsk 在 82/82 项字段上一致。
-- `PyDESeq2` 在 12 样本 × 240 匿名特征上与 R 得到相同的 Wald 显著集合；`edgePython`/`InMoose` 在 4,032 个比较值上通过。
+- `PyDESeq2` 在 12 样本 × 240 匿名特征上与 R 得到相同的 Wald 显著集合，`edgePython`/`InMoose` 在 4,032 个比较值上通过。原生 [`rlog`](docs/methods/deseq2-rlog.md) 对照 7 组固定离散度、拟合或冻结截距、固定或自动先验的变换。
 - `pylimma`/`InMoose` 覆盖普通拟合、分块随机相关与质量权重；方阵权重的兼容做法单列。
 - `PyMetaAnalysis`、`pimeta` 在所测场景中复现 REML、Knapp–Hartung 与嵌套 CR2 标准误。
 
@@ -213,6 +221,8 @@ python3 -m venv .venv
 .venv/bin/python -m pip install -e '.[test]'
 .venv/bin/python -m pytest -q
 ```
+
+使用 RMST 和 ROC 绘图入口时，从源码安装 `.[test,plot]` 以加载 Matplotlib。
 
 ## 项目结构
 

@@ -39,7 +39,8 @@
       "priority": "P0",
       "r_package": "survival",
       "r_entry_points": [
-        "survdiff"
+        "survdiff",
+        "print.survdiff"
       ],
       "license": "LGPL-2.0-or-later",
       "assessment": "compatibility_gap",
@@ -89,6 +90,7 @@
         "coords",
         "smooth",
         "multiclass.roc",
+        "plot.roc",
         "var",
         "cov"
       ],
@@ -149,7 +151,8 @@
       "r_package": "survRM2",
       "r_entry_points": [
         "rmst2",
-        "plot.rmst2"
+        "plot.rmst2",
+        "print.rmst2"
       ],
       "license": "GPL-2.0-only",
       "assessment": "compatibility_gap",
@@ -1020,7 +1023,7 @@
         "lifelines.SplineFitter",
         "lifelines.CoxPHFitter(baseline_estimation_method='spline')"
       ],
-      "gap": "lifelines 提供样条累积风险和 PH 样条基线。仓库已对照三种变换尺度、辅助回归、超额风险拟合、相对和全因标准化、个体条件区间和可逆多状态转移与停留时间。其他样条基底、多状态参数区间和半 Markov 预测待核验。",
+      "gap": "lifelines 提供样条累积风险和 PH 样条基线。仓库已对照三种变换尺度、辅助回归、超额风险拟合、相对和全因标准化、个体条件区间和可逆多状态转移与停留时间及其参数区间。其他样条基底和半 Markov 预测待核验。",
       "validation_targets": [
         "相同结点和系数下的对数风险、密度与生存",
         "分类型删失、左截断、样条调节项与拟合协方差",

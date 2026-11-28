@@ -6,13 +6,17 @@
       "status": "native_validated",
       "covered": [
         "survdiff",
-        "survdiff_one_sample"
+        "survdiff_one_sample",
+        "右删失命名列公式、联合分组、分层、子集与缺失记录",
+        "print.survdiff 分组及单样本报告、总体检验和缺失摘要"
       ],
       "evidence": [
-        "docs/methods/survdiff.md"
+        "docs/methods/survdiff.md",
+        "docs/methods/survdiff-formula.md",
+        "docs/methods/survdiff-reporting.md"
       ],
       "remaining": [
-        "R formula 和 S3 接口适配"
+        "R 公式表达式的完整语法"
       ]
     },
     "proc-delong": {
@@ -32,7 +36,9 @@
         "经验及平滑曲线在固定灵敏度或特异度上的配对和独立样本 Bootstrap 比较",
         "Venkatraman 成对和独立全曲线置换检验、并列秩和两种患病比权重",
         "函数型核密度、用户参数似然和观察信息协方差，含五种 Bootstrap 工作流",
-        "Sheather–Jones 两种带宽与 UCV/BCV，含公开 pROC 平滑和固定 Bootstrap"
+        "Sheather–Jones 两种带宽与 UCV/BCV，含公开 pROC 平滑和固定 Bootstrap",
+        "R 4.4 以前的密度卷积坐标与重采样",
+        "plot.roc 的曲线、AUC 多边形、切点和两种横轴标签，含可选 Matplotlib 渲染"
       ],
       "evidence": [
         "docs/methods/roc-delong.md",
@@ -45,25 +51,28 @@
         "docs/methods/roc-point-test.md",
         "docs/methods/roc-venkatraman.md",
         "docs/methods/roc-custom-density.md",
-        "docs/methods/roc-bandwidth.md"
+        "docs/methods/roc-bandwidth.md",
+        "docs/methods/roc-plot.md"
       ],
       "remaining": [
-        "旧版密度计算网格和绘图接口"
+        "ggroc 的图层与配套置信区间展示"
       ]
     },
     "survrm2-rmst2": {
       "status": "native_validated",
       "covered": [
         "rmst2 未调整及协变量调整",
-        "两臂 Kaplan–Meier 阶梯线、RMST/RMTL 阴影坐标及可选点态区间"
+        "两臂 Kaplan–Meier 阶梯线、RMST/RMTL 阴影坐标及可选点态区间",
+        "print.rmst2 的未调整和协变量调整文本表格",
+        "双臂 Kaplan–Meier 与 RMST/RMTL 面积的 Matplotlib 绘图"
       ],
       "evidence": [
         "docs/methods/rmst2.md",
-        "docs/methods/rmst-curves.md"
+        "docs/methods/rmst-curves.md",
+        "docs/methods/rmst-reporting.md",
+        "docs/methods/rmst-plot.md"
       ],
-      "remaining": [
-        "格式化对象与完整绘图入口"
-      ]
+      "remaining": []
     },
     "cmprsk-competing-risks": {
       "status": "adopted_with_adapter",
@@ -151,7 +160,8 @@
         "二元 lrm 病例权重、归一化权重、logit 偏移量及仅截距拟合",
         "pentrace 二元惩罚网格、病例权重、偏移量、信息准则和 Gray 协方差",
         "标量或命名惩罚连续优化，及按标量或比例路径反解目标有效自由度",
-        "fastbw 分类及样条组的 Wald 向后筛选、保留组、系数路径及 OLS R²"
+        "fastbw 分类及样条组的 Wald 向后筛选、保留组、系数路径及 OLS R²",
+        "validate.lrm 的重采样内重新筛选与重拟合，含仅截距和按指标有效抽样"
       ],
       "evidence": [
         "docs/methods/logistic-validation.md",
@@ -162,11 +172,12 @@
         "docs/methods/rms-logistic.md",
         "docs/methods/rms-penalty.md",
         "docs/methods/rms-penalty-optimization.md",
-        "docs/methods/rms-fastbw.md"
+        "docs/methods/rms-fastbw.md",
+        "docs/methods/rms-backward-validation.md"
       ],
       "remaining": [
         "公式、有序分类评分、列线图自动刻度与绘图、重采样区间",
-        "将变量筛选纳入重采样、整群和含偏移量验证、其他结局"
+        "联合病例权重或整群抽样的变量筛选、偏移量验证、其他结局"
       ]
     },
     "metafor-meta-analysis": {
@@ -321,16 +332,18 @@
       "covered": [
         "PyDESeq2 多因素标准 Wald、ratio normalization、参数化 blind VST",
         "固定离散度、固定归一化因子的嵌套负二项 LRT",
-        "已拟合局部离散度趋势的精确 VST、R 网格与零计数外推"
+        "已拟合局部离散度趋势的精确 VST、R 网格与零计数外推",
+        "给定离散度趋势的 rlog，含冻结截距、归一化因子及自动加权分位先验"
       ],
       "evidence": [
         "docs/methods/deseq2-adoption.md",
         "docs/methods/nbinom-lrt.md",
-        "docs/methods/local-vst.md"
+        "docs/methods/local-vst.md",
+        "docs/methods/deseq2-rlog.md"
       ],
       "remaining": [
         "下限约束激活的 LRT、局部离散度完整拟合及盲态设计",
-        "其他收缩、过滤与 rlog"
+        "其他收缩、过滤及 rlog 从原始计数自动拟合离散度趋势"
       ]
     },
     "variancepartition-dream": {
@@ -378,7 +391,9 @@
         "加权全因生存、风险、RMST、分位数、共享拟合对比及参数不确定性",
         "原因别样条风险合并、条件累积发生率和驻留时间、背景死亡及参数 Bootstrap",
         "个体条件生存、瞬时风险、累计风险、RMST、分位数及参数 Bootstrap",
-        "可逆 Markov 图的样条转移矩阵和从指定时点起算的状态停留时间"
+        "可逆 Markov 图的样条转移矩阵和从指定时点起算的状态停留时间",
+        "相关跨转移参数 Bootstrap 的状态概率和停留时间区间",
+        "splines2ns 参数的分布与分位数、双向样条基变换"
       ],
       "evidence": [
         "docs/methods/royston-parmar.md",
@@ -390,11 +405,13 @@
         "docs/methods/royston-parmar-population.md",
         "docs/methods/royston-parmar-competing.md",
         "docs/methods/royston-parmar-prediction.md",
-        "docs/methods/royston-parmar-multistate.md"
+        "docs/methods/royston-parmar-multistate.md",
+        "docs/methods/royston-parmar-multistate-bootstrap.md",
+        "docs/methods/royston-parmar-splines2ns.md"
       ],
       "remaining": [
-        "多列与多 ancillary 设计、splines2ns 基底",
-        "可逆多状态参数区间、半 Markov 预测、旧式插值死亡率表"
+        "多列与多 ancillary 设计、splines2ns 原尺度拟合及推断",
+        "半 Markov 预测、旧式插值死亡率表"
       ]
     },
     "jmbayes2-joint-model": {
