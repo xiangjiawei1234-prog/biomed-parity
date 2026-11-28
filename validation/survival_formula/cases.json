@@ -1,0 +1,9 @@
+[
+  {"id":"factor_order", "formula":"Surv(t, event) ~ arm"},
+  {"id":"joint_group_numeric_level", "formula":"Surv(t, event) ~ arm + block", "rho":0.6},
+  {"id":"joint_stratum", "formula":"Surv(t, status12) ~ arm + strata(hospital, block)", "subset":true},
+  {"id":"separate_strata", "formula":"Surv(t, event) ~ arm + strata(hospital, shortlabel=FALSE) + strata(block, na.group=TRUE)", "rho":1},
+  {"id":"quoted_columns", "formula":"Surv(`time + weeks`, event) ~ arm + strata(`hospital region`)", "subset":true},
+  {"id":"one_sample", "formula":"Surv(t, status12) ~ offset(probability)", "subset":true, "rho":0.7},
+  {"id":"all_events", "formula":"Surv(t) ~ arm + strata(block)", "subset":true}
+]

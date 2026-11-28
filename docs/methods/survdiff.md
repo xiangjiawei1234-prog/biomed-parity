@@ -1,5 +1,7 @@
 # survival::survdiff 生存曲线比较
 
+使用列名和 R 风格公式处理数据表时，可调用 [公式入口](survdiff-formula.md)。
+
 ## 功能与接口
 
 适用于单事件、右删失数据。多样本接口比较两条或多条生存曲线，可按研究中心等固定分层进行检验。单样本接口使用每位对象在其事件或末次随访时点的预期生存概率。Python 运行依赖 NumPy 和 SciPy。方法来源见 [survival 参考手册](https://cran.r-project.org/web/packages/survival/refman/survival.html#survdiff)。
