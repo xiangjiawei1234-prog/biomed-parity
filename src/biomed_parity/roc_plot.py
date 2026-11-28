@@ -1,7 +1,9 @@
 """Renderer-independent pROC line, AUC polygons, axes, and cutoff markers."""
 
+from __future__ import annotations
+
 from dataclasses import dataclass
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
@@ -11,6 +13,13 @@ from .roc_bootstrap import Focus, RocDirection, _AreaSpec
 from .roc_parametric import ParametricROCResult
 from .roc_smoothing import SmoothROCResult
 from .roc_thresholds import BestMethod, _curve_coords, _empirical_points, _weight_ratio
+
+if TYPE_CHECKING:
+    from matplotlib.axes import Axes
+    from matplotlib.lines import Line2D
+    from matplotlib.patches import Polygon
+    from matplotlib.text import Annotation
+    from matplotlib.typing import ColorType
 
 
 @dataclass(frozen=True)
@@ -33,6 +42,19 @@ class ROCPlotData:
         """Convert tick locations in specificity coordinates into label values."""
         ticks = np.asarray(locations, dtype=float)
         return self.ylim[1] - ticks if self.legacy_axes else ticks
+
+
+@dataclass(frozen=True)
+class ROCPlotArtists:
+    """Matplotlib axes and the artists created by one ROC plot call."""
+
+    axis: Axes
+    curve: Line2D
+    identity: Line2D | None
+    auc_polygon: Polygon | None
+    max_auc_polygon: Polygon | None
+    markers: Line2D | None
+    annotations: tuple[Annotation, ...]
 
 
 def _auc_polygons(line, area):
@@ -158,3 +180,86 @@ def roc_plot_data(
         selected[:, 1:], selected[:, 0], (scale, 0.0), (0.0, scale),
         f"{prefix}Specificity{unit}", f"Sensitivity{unit}", legacy_axes,
     )
+
+
+def _cutoff_text(threshold, specificity, sensitivity, percent):
+    digits = 1 if percent else 3
+    unit = "%" if percent else ""
+    if np.isnan(threshold):
+        cutoff = "NA"
+    elif np.isinf(threshold):
+        cutoff = "Inf" if threshold > 0 else "-Inf"
+    else:
+        cutoff = f"{threshold:.{digits}f}"
+    return f"{cutoff} ({specificity:.{digits}f}{unit}, {sensitivity:.{digits}f}{unit})"
+
+
+def plot_roc(
+    geometry: ROCPlotData,
+    *,
+    ax: Axes | None = None,
+    show_identity: bool = True,
+    show_auc: bool = False,
+    show_max_auc: bool = False,
+    show_cutoffs: bool = True,
+    xticks: ArrayLike | None = None,
+    curve_color: ColorType = "C0",
+    label: str | None = None,
+) -> ROCPlotArtists:
+    """Draw a ROC plot on new or supplied axes and return the created artists.
+
+    ``xticks`` gives tick positions on the specificity scale, including when
+    the display labels use its complement. The caller can modify the artists
+    and save or display the axes' figure.
+    """
+    if not isinstance(geometry, ROCPlotData):
+        raise TypeError("geometry must be a ROCPlotData result")
+    try:
+        from matplotlib.axes import Axes
+        from matplotlib.colors import to_rgba
+        from matplotlib.patches import Polygon
+        from matplotlib.ticker import FuncFormatter
+    except ModuleNotFoundError as error:
+        if error.name == "matplotlib":
+            raise ImportError("Matplotlib is required for plot_roc. Install biomed-parity[plot].") from error
+        raise
+    if ax is not None and not isinstance(ax, Axes):
+        raise TypeError("ax must be a Matplotlib Axes")
+    if xticks is not None:
+        xticks = np.asarray(xticks, dtype=float)
+        low, high = sorted(geometry.xlim)
+        if (xticks.ndim != 1 or not np.isfinite(xticks).all()
+            or np.any((xticks < low) | (xticks > high))):
+            raise ValueError("xticks must be a vector of positions in the specificity range")
+    color = to_rgba(curve_color)
+    if ax is None:
+        from matplotlib import pyplot as plt
+
+        _, ax = plt.subplots()
+
+    maximum = auc = identity = markers = None
+    annotations = ()
+    if show_max_auc:
+        maximum = Polygon(geometry.max_auc_polygon, facecolor="#eeeeee", edgecolor="none", zorder=1)
+        ax.add_patch(maximum)
+    if show_auc:
+        auc = Polygon(geometry.auc_polygon, facecolor="gainsboro", edgecolor="none", zorder=1)
+        ax.add_patch(auc)
+    if show_identity:
+        identity, = ax.plot(*geometry.identity.T, color="darkgrey", linewidth=1, zorder=2)
+    curve, = ax.plot(*geometry.curve.T, color=color, linewidth=2, label=label, zorder=3)
+    if show_cutoffs and len(geometry.markers):
+        markers, = ax.plot(*geometry.markers.T, color=color, linestyle="none", marker="o", zorder=4)
+        percent = geometry.ylim[1] == 100.0
+        annotations = tuple(
+            ax.annotate(_cutoff_text(threshold, *coordinate, percent), coordinate,
+                        xytext=(4, 4), textcoords="offset points", fontsize="small")
+            for threshold, coordinate in zip(geometry.thresholds, geometry.markers, strict=True)
+        )
+
+    if xticks is not None:
+        ax.set_xticks(xticks)
+    ax.xaxis.set_major_formatter(FuncFormatter(lambda value, _: f"{float(geometry.x_tick_values(value)):g}"))
+    ax.set(xlim=geometry.xlim, ylim=geometry.ylim, xlabel=geometry.xlabel, ylabel=geometry.ylabel,
+           aspect="equal", adjustable="box")
+    return ROCPlotArtists(ax, curve, identity, auc, maximum, markers, annotations)
