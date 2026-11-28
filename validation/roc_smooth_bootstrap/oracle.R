@@ -24,6 +24,7 @@ evaluate <- function(case) {
     } else if (identical(settings$method, "density")) {
         settings <- c(settings, list(kernel = default(case$kernel, "gaussian"), bw = default(case$bw, "nrd0"),
             cut = default(case$cut, 3), adjust = default(case$adjust, 1)))
+        if (isTRUE(case$old_coordinates)) settings$old.coords <- TRUE
     }
     area_args <- list(partial.auc = default(unlist(case$partial_auc), FALSE),
         partial.auc.focus = default(case$focus, "specificity"),

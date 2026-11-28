@@ -76,8 +76,10 @@ def _probabilities(confidence_level):
     return (tail, 0.5, 1 - tail)
 
 
-def _fitter(method, bw, kernel, adjust, cut, control_distribution, case_distribution,
+def _fitter(method, bw, kernel, adjust, cut, old_coordinates, control_distribution, case_distribution,
     density_controls=None, density_cases=None):
+    if not isinstance(old_coordinates, (bool, np.bool_)) or (old_coordinates and method != "density"):
+        raise ValueError("old_coordinates must be boolean and only applies to method='density'")
     if density_controls is not None or density_cases is not None:
         if method != "density":
             raise ValueError("density_controls and density_cases require method='density'")
@@ -88,7 +90,7 @@ def _fitter(method, bw, kernel, adjust, cut, control_distribution, case_distribu
             case_distribution=case_distribution)
     if method not in ("binormal", "density", "logcondens", "logcondens.smooth"):
         raise ValueError("method must be 'binormal', 'density', 'fitdistr', 'logcondens', or 'logcondens.smooth'")
-    return partial(smooth_roc, method=method, bw=bw, kernel=kernel, adjust=adjust, cut=cut,
+    return partial(smooth_roc, method=method, bw=bw, kernel=kernel, adjust=adjust, cut=cut, old_coordinates=old_coordinates,
         density_controls=density_controls, density_cases=density_cases)
 
 
@@ -137,6 +139,7 @@ def bootstrap_smooth_auc_ci(
     kernel: DensityKernel = "gaussian",
     adjust: float = 1.0,
     cut: float = 3.0,
+    old_coordinates: bool = False,
     control_distribution: ParametricDistribution = "normal",
     case_distribution: ParametricDistribution = "normal",
     density_controls: DensityEstimator | None = None,
@@ -161,7 +164,7 @@ def bootstrap_smooth_auc_ci(
     """
     probabilities = _probabilities(confidence_level)
     labels, scores = _binary_inputs(labels, scores)
-    fit = _fitter(method, bw, kernel, adjust, cut, control_distribution, case_distribution,
+    fit = _fitter(method, bw, kernel, adjust, cut, old_coordinates, control_distribution, case_distribution,
         density_controls, density_cases)
     settings = dict(direction=direction, n=n, partial_auc=partial_auc, focus=focus, standardize=standardize,
         allow_below_chance=allow_below_chance, percent=percent)
@@ -193,6 +196,7 @@ def bootstrap_smooth_sensitivity_ci(
     kernel: DensityKernel = "gaussian",
     adjust: float = 1.0,
     cut: float = 3.0,
+    old_coordinates: bool = False,
     control_distribution: ParametricDistribution = "normal",
     case_distribution: ParametricDistribution = "normal",
     density_controls: DensityEstimator | None = None,
@@ -218,7 +222,7 @@ def bootstrap_smooth_sensitivity_ci(
         or not np.isfinite(targets).all() or np.any((targets < 0) | (targets > scale))):
         raise ValueError(f"specificity must contain finite values in [0, {scale:g}]")
     targets = targets.astype(float)
-    fit = _fitter(method, bw, kernel, adjust, cut, control_distribution, case_distribution,
+    fit = _fitter(method, bw, kernel, adjust, cut, old_coordinates, control_distribution, case_distribution,
         density_controls, density_cases)
     settings = dict(direction=direction, n=n, percent=percent)
     observed = fit(labels, scores, **settings)
@@ -247,6 +251,7 @@ def bootstrap_smooth_paired_test(
     kernel: DensityKernel = "gaussian",
     adjust: float = 1.0,
     cut: float = 3.0,
+    old_coordinates: bool = False,
     control_distribution: ParametricDistribution = "normal",
     case_distribution: ParametricDistribution = "normal",
     density_controls: DensityEstimator | None = None,
@@ -271,7 +276,7 @@ def bootstrap_smooth_paired_test(
     _validate_alternative(alternative)
     labels, scores_1 = _binary_inputs(labels, scores_1)
     _, scores_2 = _binary_inputs(labels, scores_2)
-    fit = _fitter(method, bw, kernel, adjust, cut, control_distribution, case_distribution,
+    fit = _fitter(method, bw, kernel, adjust, cut, old_coordinates, control_distribution, case_distribution,
         density_controls, density_cases)
     settings = dict(direction=direction, n=n, partial_auc=partial_auc, focus=focus, standardize=standardize,
         allow_below_chance=allow_below_chance, percent=percent)
@@ -336,6 +341,7 @@ def bootstrap_smooth_unpaired_test(
     kernel: DensityKernel = "gaussian",
     adjust: float = 1.0,
     cut: float = 3.0,
+    old_coordinates: bool = False,
     control_distribution: ParametricDistribution = "normal",
     case_distribution: ParametricDistribution = "normal",
     density_controls: DensityEstimator | None = None,
@@ -362,7 +368,7 @@ def bootstrap_smooth_unpaired_test(
     _validate_alternative(alternative)
     first = _binary_inputs(labels_1, scores_1)
     second = _binary_inputs(labels_2, scores_2)
-    fit = _fitter(method, bw, kernel, adjust, cut, control_distribution, case_distribution,
+    fit = _fitter(method, bw, kernel, adjust, cut, old_coordinates, control_distribution, case_distribution,
         density_controls, density_cases)
     settings = dict(direction=direction, n=n, partial_auc=partial_auc, focus=focus, standardize=standardize,
         allow_below_chance=allow_below_chance, percent=percent)

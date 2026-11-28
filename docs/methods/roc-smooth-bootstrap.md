@@ -45,7 +45,7 @@ area = bootstrap_smooth_auc_ci(
 
 ## 验证与范围
 
-双正态、核密度和参数分布的 18 个场景包含 11 个 AUC 区间和 7 个灵敏度区间。场景覆盖分层与普通抽样、概率及百分制、完整与部分 AUC、机会水平以下的校正、特异度端点与重复输入，以及因单类、完全分离、零方差或零均值被丢弃的抽样。每个场景按固定的 R 种子生成 43 次抽样，逐次调用 pROC，并与使用同一随机数流的公开 `ci.auc()` 或 `ci.se()` 交叉核对。6 个场景各加入一条指定的失败抽样，共保存 780 个抽样索引行。[对照用例](../../validation/roc_smooth_bootstrap/cases.json) · [参考脚本](../../validation/roc_smooth_bootstrap/oracle.R) · [版本化快照](../../validation/roc_smooth_bootstrap/expected.json)
+双正态、核密度和参数分布的 19 个场景包含 12 个 AUC 区间和 7 个灵敏度区间。场景覆盖分层与普通抽样、概率及百分制、完整与部分 AUC、机会水平以下的校正、特异度端点与重复输入，以及因单类、完全分离、零方差或零均值被丢弃的抽样。核密度的 `old_coordinates=True` 在每次重拟合中应用旧坐标，另有一组公开 R 区间对照。每个场景按固定的 R 种子生成 43 次抽样，逐次调用 pROC，并与使用同一随机数流的公开 `ci.auc()` 或 `ci.se()` 交叉核对。6 个场景各加入一条指定的失败抽样，共保存 780 个抽样索引行。[对照用例](../../validation/roc_smooth_bootstrap/cases.json) · [参考脚本](../../validation/roc_smooth_bootstrap/oracle.R) · [版本化快照](../../validation/roc_smooth_bootstrap/expected.json)
 
 原样本点估计及分位数在 0–1 尺度上的最大绝对偏差为 `7.8e-16`，丢弃抽样数逐场景一致。数值容差为相对 `2e-14`、绝对 `3e-15`，百分制绝对容差乘以 100。
 

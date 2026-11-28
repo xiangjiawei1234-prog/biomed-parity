@@ -22,6 +22,7 @@ density = smooth_roc(
 | `method` | `"binormal"` 为默认方法，也可指定 `"density"`、`"logcondens"` 或 `"logcondens.smooth"`。 |
 | `direction` | 默认 `"<"` 表示高分偏向病例，`">"` 表示低分偏向病例。设为 `"auto"` 则复现 `pROC::roc()` 的中位数规则，对照中位数不高于病例时取 `"<"`。 |
 | `n` | 默认为 512。双正态和对数凹密度至少需要 2 个网格点，核密度至少需要 1 个。 |
+| `old_coordinates` | 默认为 `False`。设为 `True` 使用 R 4.4 以前的核卷积坐标。 |
 | `bw`, `kernel`, `adjust`, `cut` | 密度参数。`bw` 可取正数、`"nrd0"` 或 `"nrd"`。默认核为 `"gaussian"`，其余支持 `"rectangular"`、`"triangular"`、`"epanechnikov"`、`"biweight"`、`"cosine"`、`"optcosine"`。`adjust` 默认 1，`cut` 默认 3。 |
 | `density_controls`、`density_cases` | 为相应组提供按分数升序的等距网格密度，取值有限且非负，两组各有正质量。省略一组时在公共核密度网格上估计该组，表长必须等于 `n`。同时提供两组时由共同表长决定网格点数。 |
 | `partial_auc`, `focus` | 两个端点可任意顺序给出。`focus="specificity"` 以特异度为横轴，也可用 `"sensitivity"`。省略 `partial_auc` 就计算完整面积。 |
@@ -38,7 +39,7 @@ density = smooth_roc(
 
 ## 对照与范围
 
-[人工数据和场景](../../validation/roc_smoothing/cases.json)覆盖 8 组数据和 37 个场景。30 个场景比较完整网格与 AUC，1 个水平双正态场景比较内部点、系数与 AUC，6 个场景验证输入或拟合错误。用例涵盖两种方向与自动方向、并列分数、完全分离、常数分数、单侧及双侧给定密度表、七种核、两种部分面积轴、百分制及校正行为。给定密度表时，自动方向仍由原始分数决定。 [R 参考脚本](../../validation/roc_smoothing/oracle.R) · [版本化快照](../../validation/roc_smoothing/expected.json)
+[人工数据和场景](../../validation/roc_smoothing/cases.json)覆盖 8 组数据和 41 个场景。34 个场景比较完整网格与 AUC，1 个水平双正态场景比较内部点、系数与 AUC，6 个场景验证输入或拟合错误。用例涵盖两种方向与自动方向、并列分数、完全分离、常数分数、单侧及双侧给定密度表、七种核、两种部分面积轴、百分制及校正行为。给定密度表时，自动方向仍由原始分数决定。 [R 参考脚本](../../validation/roc_smoothing/oracle.R) · [版本化快照](../../validation/roc_smoothing/expected.json)
 
 相对容差为 `2e-14`，绝对容差为 `3e-15`（百分制曲线坐标与 AUC 乘以 100）。实测在 0–1 尺度上的最大绝对差为曲线坐标 `1.67e-15`、AUC `6.67e-16`；未缩放的系数和带宽分别为 `2.45e-15` 和 `5.12e-15`。
 
@@ -50,7 +51,7 @@ R_LIBS_USER="$PWD/.r-lib" Rscript --vanilla validation/roc_smoothing/oracle.R va
 
 水平双正态拟合采用负斜率趋近零时的端点极限，保持曲线方向。pROC 在无穷分位点上的结果依赖 `lm` 对理论零斜率的浮点舍入，可出现相反的端点顺序或报错。密度方法要求两组在所选输出网格上有正质量，过稀的网格可能无法分辨窄核。
 
-反向评分且对照质量全部位于首个表格单元时，网格坐标和完整 AUC 与 R 对照。以灵敏度为横轴的部分 AUC 采用几何积分，退化曲线的结果可能与 pROC 不同。当前密度表入口仍要求原始二分类分数。函数型密度及 Sheather–Jones、UCV、BCV 带宽已支持共享网格与 Bootstrap。旧版 R 4.4 之前的密度坐标仍有算法差异。 [自定义密度](roc-custom-density.md) · [自动带宽](roc-bandwidth.md)其他入口详见 [参数分布平滑](roc-parametric.md) · [平滑曲线 Bootstrap](roc-smooth-bootstrap.md) · [多分类 ROC](roc-multiclass.md)。
+反向评分且对照质量全部位于首个表格单元时，网格坐标和完整 AUC 与 R 对照。以灵敏度为横轴的部分 AUC 采用几何积分，退化曲线的结果可能与 pROC 不同。当前密度表入口仍要求原始二分类分数。函数型密度及 Sheather–Jones、UCV、BCV 带宽已支持共享网格与 Bootstrap。旧版卷积的步长为现代步长的 $2(N-1)/(2N-1)$，其中 $N$ 是内部 FFT 网格长度。4 组旧网格与 R 4.5.3、pROC 1.19.1 的 `old.coords=TRUE` 输出最大绝对差为 `1.78e-15`。使用默认网格时，四组的 0–1 尺度 AUC 改变约 `1.57e-5` 到 `3.59e-5`。 [R 密度手册](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/density.html) [自定义密度](roc-custom-density.md) · [自动带宽](roc-bandwidth.md) · [参数分布平滑](roc-parametric.md) · [平滑曲线 Bootstrap](roc-smooth-bootstrap.md) · [多分类 ROC](roc-multiclass.md)。
 
 ## 对数凹密度 ROC
 

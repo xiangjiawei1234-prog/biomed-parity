@@ -127,7 +127,7 @@ def _binned_density(scores, spectrum, internal_grid, output_grid):
     return np.interp(output_grid, internal_grid, np.maximum(convolution[:size], 0))
 
 
-def _density_estimates(labels, scores, n, bw, adjust, cut, kernel, control_density, case_density):
+def _density_estimates(labels, scores, n, bw, adjust, cut, kernel, control_density, case_density, old_coordinates):
     if not isinstance(kernel, str) or (kernel != "gaussian" and kernel not in _KERNEL_SUPPORT):
         raise ValueError("kernel must be one of the seven supported density kernels")
     if not isinstance(cut, Real) or not np.isfinite(cut) or cut < 0:
@@ -155,8 +155,9 @@ def _density_estimates(labels, scores, n, bw, adjust, cut, kernel, control_densi
     output_grid = np.linspace(start, stop, n)
     if np.any(np.diff(internal_grid) <= 0):
         raise ValueError("density smoothing requires a finite, resolvable score grid")
+    lag_step = (2 * (span / (2 * size - 1))) if old_coordinates else span / (size - 1)
     with np.errstate(over="ignore"):
-        lags = np.arange(size + 1) * (span / (size - 1)) / bandwidth
+        lags = np.arange(size + 1) * lag_step / bandwidth
     positive_kernel = _kernel_values(lags, kernel)
     spectrum = np.fft.rfft(np.r_[positive_kernel, positive_kernel[-2:0:-1]])
     if control_density is None:
@@ -245,6 +246,7 @@ def smooth_roc(
     kernel: DensityKernel = "gaussian",
     adjust: float = 1.0,
     cut: float = 3.0,
+    old_coordinates: bool = False,
     density_controls: ArrayLike | DensityEstimator | None = None,
     density_cases: ArrayLike | DensityEstimator | None = None,
     partial_auc: tuple[float, float] | None = None,
@@ -265,6 +267,7 @@ def smooth_roc(
     numeric vectors, their length sets the number of fitted points and
     bandwidth is None. Data-selected bandwidth choices are nrd0, nrd, ucv,
     bcv, SJ (SJ-ste), and SJ-dpi. Percent mode uses the 0–100 convention.
+    ``old_coordinates`` selects pre-R 4.4 kernel lags for built-in densities.
 
     The log-concave methods use pROC's high-score curve convention, even
     when the original ROC direction resolves to ">".
@@ -273,6 +276,8 @@ def smooth_roc(
         raise ValueError("method must be 'binormal', 'density', 'logcondens', or 'logcondens.smooth'")
     if method != "density" and (density_controls is not None or density_cases is not None):
         raise ValueError("density_controls and density_cases require method='density'")
+    if not isinstance(old_coordinates, (bool, np.bool_)) or (old_coordinates and method != "density"):
+        raise ValueError("old_coordinates must be boolean and only applies to method='density'")
     uses_grid = method == "density" and any(
         value is None or callable(value) for value in (density_controls, density_cases)
     )
@@ -292,7 +297,7 @@ def smooth_roc(
     elif method == "density":
         if uses_grid:
             controls, cases, bandwidth = _density_estimates(
-                labels, scores, int(n), bw, adjust, cut, kernel, density_controls, density_cases,
+                labels, scores, int(n), bw, adjust, cut, kernel, density_controls, density_cases, old_coordinates,
             )
         else:
             controls = _tabulated_density(density_controls, "density_controls")

@@ -18,10 +18,12 @@ evaluate <- function(case) {
         invokeRestart("muffleWarning")
     }
     tryCatch(withCallingHandlers({
-        smoothed <- pROC::smooth(roc, method = method, n = default(case$n, 512),
+        options <- list(roc, method = method, n = default(case$n, 512),
             bw = bw, kernel = default(case$kernel, "gaussian"), cut = default(case$cut, 3),
             adjust = adjust, density.controls = density.controls, density.cases = density.cases,
             reuse.auc = FALSE)
+        if (isTRUE(case$old_coordinates)) options$old.coords <- TRUE
+        smoothed <- do.call(pROC::smooth, options)
         area <- pROC::auc(smoothed, partial.auc = default(unlist(case$partial_auc), FALSE),
             partial.auc.focus = default(case$focus, "specificity"),
             partial.auc.correct = isTRUE(case$standardize),
