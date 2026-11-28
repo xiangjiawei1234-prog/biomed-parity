@@ -1,0 +1,17 @@
+[
+  {"id":"factor_labels_and_missing","formula":"Surv(t, event) ~ arm"},
+  {"id":"weighted_joint_groups","formula":"Surv(t, event) ~ arm + block + strata(hospital)","rho":0.6,"digits":5},
+  {"id":"stratified_subset","formula":"Surv(t, status12) ~ arm + strata(hospital, block)","subset":true,"digits":4},
+  {"id":"formula_offset","formula":"Surv(t, status12) ~ offset(probability)","subset":true,"rho":0.7},
+  {"id":"single_effective_group","formula":"Surv(time, event) ~ group + strata(site)",
+   "data":{"time":[1,2,3,4,5],"event":[1,1,1,0,0],"group":["a","a","a","b","b"],"site":[1,1,1,2,2]}},
+  {"id":"no_events","formula":"Surv(time, event) ~ group",
+   "data":{"time":[1,2,3,4,5],"event":[0,0,0,0,null],"group":["a","a","a","b","b"]}},
+  {"id":"secondary_pvalue_floor","formula":"Surv(time, event) ~ group","extreme":true,"digits":7},
+  {"id":"signed_weighted_z","formula":"Surv(time, event) ~ offset(prob)","rho":2,
+   "data":{"time":[1,2],"event":[1,0],"prob":[0.99,0.20]}},
+  {"id":"offset_zero_probability","formula":"Surv(time, event) ~ offset(prob)",
+   "data":{"time":[1,2,3],"event":[1,1,0],"prob":[0,0.9,0.95]}},
+  {"id":"compact_offset_exponent","formula":"Surv(time, event) ~ offset(prob)","digits":5,
+   "data":{"time":[1,2,3,4],"event":[1,1,1,1],"prob":[0.95,0.85,0.8,0.73]}}
+]

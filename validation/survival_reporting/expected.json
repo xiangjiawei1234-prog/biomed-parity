@@ -1,0 +1,45 @@
+{
+  "survival_version": "3.8.6",
+  "cases": [
+    {
+      "id": "factor_labels_and_missing",
+      "lines": ["n=90, 6 observations deleted due to missingness.", "", "             N Observed Expected (O-E)^2/E (O-E)^2/V", "arm=treated 43       21     22.1    0.0544     0.103", "arm=control 47       27     25.9    0.0464     0.103", "", " Chisq= 0.1  on 1 degrees of freedom, p= 0.7"]
+    },
+    {
+      "id": "weighted_joint_groups",
+      "lines": ["n=87, 9 observations deleted due to missingness.", "", "                       N Observed Expected  (O-E)^2/E  (O-E)^2/V", "arm=treated, block=2  21   7.9919   8.0596 0.00056815 0.00089258", "arm=treated, block=10 20   7.1674   7.8435 0.05828481 0.09292246", "arm=control, block=2  23  10.3669   8.6287 0.35013214 0.56672471", "arm=control, block=10 23   9.5185  10.5128 0.09405098 0.17217025", "", " Chisq= 0.6  on 3 degrees of freedom, p= 0.892"]
+    },
+    {
+      "id": "stratified_subset",
+      "lines": ["n=67, 8 observations deleted due to missingness.", "", "             N Observed Expected (O-E)^2/E (O-E)^2/V", "arm=treated 37       15    14.92 0.0004704  0.001028", "arm=control 30       15    15.08 0.0004651  0.001028", "", " Chisq= 0  on 1 degrees of freedom, p= 0.97"]
+    },
+    {
+      "id": "formula_offset",
+      "lines": ["n=71, 4 observations deleted due to missingness.", "", "Observed Expected        Z        p", "3.50e+01 1.83e+03 1.38e+01 1.81e-43"]
+    },
+    {
+      "id": "single_effective_group",
+      "lines": ["        N Observed Expected (O-E)^2/E (O-E)^2/V", "group=a 3        3        3         0       NaN", "group=b 2        0        0       NaN       NaN", "", " Chisq= 0  on 0 degrees of freedom, p= 1"]
+    },
+    {
+      "id": "no_events",
+      "lines": ["n=4, 1 observation deleted due to missingness.", "", "        N Observed Expected (O-E)^2/E (O-E)^2/V", "group=a 3        0        0       NaN       NaN", "group=b 1        0        0       NaN       NaN", "", " Chisq= 0  on -1 degrees of freedom, p= NA"]
+    },
+    {
+      "id": "secondary_pvalue_floor",
+      "lines": ["         N Observed Expected (O-E)^2/E (O-E)^2/V", "group=a 80       80 24.79744 122.88856  195.6455", "group=b 80        0 55.20256  55.20256  195.6455", "", " Chisq= 195.6  on 1 degrees of freedom, p= < 2.22e-16"]
+    },
+    {
+      "id": "signed_weighted_z",
+      "lines": ["Observed Expected        Z        p", "   1.000    1.619    0.962    0.336"]
+    },
+    {
+      "id": "offset_zero_probability",
+      "lines": ["Observed Expected        Z        p", "       2      Inf      NaN      NaN"]
+    },
+    {
+      "id": "compact_offset_exponent",
+      "lines": ["   Observed    Expected           Z           p", " 4.00000000  0.75166652 -3.74669210  0.00017918"]
+    }
+  ]
+}
