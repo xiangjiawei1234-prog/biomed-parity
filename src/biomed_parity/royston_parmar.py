@@ -6,11 +6,13 @@ from typing import Literal
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
+from scipy.interpolate import BSpline
 from scipy.optimize import brentq
 from scipy.special import erfcx, log_ndtr, ndtri_exp
 
 RoystonParmarScale = Literal["hazard", "odds", "normal"]
 TimeScale = Literal["log", "identity"]
+SplineBasis = Literal["rp", "splines2ns"]
 
 _DEFAULT_KNOTS = (-10.0, 10.0)
 _LOG_TWO = log(2)
@@ -97,6 +99,103 @@ def _spline_at(x, gamma, knots):
     return eta, slopes
 
 
+def _natural_collocation(knots):
+    """Natural B-spline coordinates at the knots, with an explicit intercept."""
+    count = len(knots)
+    augmented = np.r_[np.repeat(knots[0], 3), knots, np.repeat(knots[-1], 3)]
+    cubic = BSpline(augmented, np.eye(count + 2), 3)
+    left, right = cubic(knots[[0, -1]], nu=2)
+    transform = np.zeros((count + 2, count))
+    # Use the local null space of the endpoint curvatures (Wang and Yan, §1.3).
+    if count == 2:
+        transform[:, 1] = [0, 1, 2, 3]
+    elif count == 3:
+        transform[1:4, 1] = [-left[2]/left[1], 1, -right[-3]/right[-2]]
+        transform[-2:, 2] = [1, -right[-2]/right[-1]]
+    else:
+        transform[1:3, 1] = [1, -left[1]/left[2]]
+        internal = np.arange(2, count - 2)
+        transform[internal + 1, internal] = 1
+        transform[-3:-1, -2] = [-right[-2]/right[-3], 1]
+        transform[-3:, -1] = 1
+    transform[:, 1:] /= transform[:, 1:].sum(axis=0)
+    basis = cubic(knots) @ transform
+    basis[:, 0] = 1
+    return basis
+
+
+def royston_parmar_basis_transform(
+    knots: ArrayLike,
+    *,
+    source: SplineBasis = "splines2ns",
+    target: SplineBasis = "rp",
+) -> NDArray[np.float64]:
+    """Return the linear map from source to target spline coefficients.
+
+    The final two axes contain the matrix M such that target gamma = M @
+    source gamma. Knots include both boundaries in the selected time scale.
+    Leading knot dimensions select separate coefficient transforms.
+    """
+    bases = ("rp", "splines2ns")
+    if source not in bases or target not in bases:
+        raise ValueError("spline basis must be 'rp' or 'splines2ns'")
+    knots = _real_array(knots, "knots")
+    if not knots.ndim or knots.shape[-1] < 2 or not np.isfinite(knots).all():
+        raise ValueError("knots must contain at least two finite values along the last axis")
+    if np.any(knots[..., 1:] <= knots[..., :-1]):
+        raise ValueError("knots must be strictly increasing, including boundary knots")
+    with np.errstate(over="ignore"):
+        if not np.isfinite(knots[..., -1] - knots[..., 0]).all():
+            raise ValueError("boundary knot spacing must be finite")
+    count = knots.shape[-1]
+    output_shape = knots.shape[:-1] + (count, count)
+    if source == target or not knots.size:
+        return np.broadcast_to(np.eye(count), output_shape).copy()
+
+    grid, locations = np.unique(knots.reshape(-1, count), axis=0, return_inverse=True)
+    matrices = []
+    for row in grid:
+        span = row[-1] - row[0]
+        coordinate = (row - row[0]) / span
+        with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
+            _, basis, _, _ = _spline_terms(coordinate, np.broadcast_to(coordinate, (count, count)))
+            rp = np.column_stack((np.ones(count), coordinate, basis))
+            spline2 = _natural_collocation(coordinate)
+            try:
+                if source == "splines2ns":
+                    matrix = np.linalg.solve(rp, spline2)
+                    matrix[1] /= span
+                    matrix[0] -= row[0] * matrix[1]
+                    for _ in range(3):
+                        matrix[2:] /= span
+                else:
+                    for _ in range(3):
+                        rp[:, 2:] *= span
+                    rp[:, 1] = row
+                    matrix = np.linalg.solve(spline2, rp)
+            except np.linalg.LinAlgError as error:
+                raise ValueError("knots do not resolve an invertible spline basis") from error
+        if not np.isfinite(matrix).all():
+            raise ValueError("knots do not resolve a finite spline basis")
+        matrix[:, 0] = 0
+        matrix[0, 0] = 1
+        matrices.append(matrix)
+    return np.asarray(matrices)[locations].reshape(output_shape)
+
+
+def _as_rp_gamma(gamma, knots, spline):
+    if spline == "rp":
+        return gamma
+    transform = royston_parmar_basis_transform(knots, source=spline)
+    gamma = _real_array(gamma, "gamma")
+    if not gamma.ndim or gamma.shape[-1] != transform.shape[-1]:
+        raise ValueError("gamma and knots must have the same final dimension of at least two")
+    if not np.isfinite(gamma).all():
+        raise ValueError("gamma and knots must be finite")
+    with np.errstate(over="ignore", invalid="ignore"):
+        return np.einsum("...ij,...j->...i", transform, gamma)
+
+
 def _link_values(eta, scale):
     if scale == "hazard":
         cumulative = np.exp(eta)
@@ -137,14 +236,16 @@ def royston_parmar(
     knots: ArrayLike = _DEFAULT_KNOTS,
     scale: RoystonParmarScale = "hazard",
     timescale: TimeScale = "log",
+    spline: SplineBasis = "rp",
 ) -> RoystonParmarResult:
     """Evaluate the flexsurv RP spline basis and survival distribution.
 
     Supply boundary and interior knots on the selected time scale. The
-    final axis of gamma contains the intercept, slope, and one term per
-    interior knot. Leading dimensions broadcast with time. Nonpositive
+    final axis of gamma follows the selected basis, either ``rp`` or
+    ``splines2ns``. Leading dimensions broadcast with time. Nonpositive
     times have zero cumulative hazard, density, and instantaneous hazard.
     """
+    gamma = _as_rp_gamma(gamma, knots, spline)
     time, gamma, knots = _broadcast_inputs(_real_array(time, "time"), gamma, knots, scale, timescale)
     cumulative = np.zeros(time.shape)
     log_hazard = np.full(time.shape, -np.inf)
@@ -269,6 +370,7 @@ def royston_parmar_quantile(
     timescale: TimeScale = "log",
     lower_tail: bool = True,
     log_p: bool = False,
+    spline: SplineBasis = "rp",
 ) -> NDArray[np.float64]:
     """Invert a nondecreasing RP spline on the predictor scale.
 
@@ -276,6 +378,7 @@ def royston_parmar_quantile(
     The endpoint for a zero CDF probability follows flexsurv and is -inf.
     A spline with a positive right-tail slope defines a proper upper tail.
     """
+    gamma = _as_rp_gamma(gamma, knots, spline)
     probability, gamma, knots = _broadcast_inputs(_real_array(probability, "probability"), gamma, knots, scale, timescale)
     target = np.asarray(_quantile_target(probability, scale, lower_tail, log_p))
     result = target.copy()
