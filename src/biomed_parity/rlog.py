@@ -1,10 +1,10 @@
-"""Regularized log transformation with supplied DESeq2 dispersion and prior."""
+"""Regularized log transformation with supplied DESeq2 dispersion trends."""
 
 from dataclasses import dataclass
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
-from scipy.special import betaln, expit, gammaln, logsumexp
+from scipy.special import betaln, expit, gammaln, logsumexp, ndtri
 
 from .vst import _counts_matrix, _finite_real
 
@@ -43,6 +43,33 @@ def _log_normalization(counts, size_factors, normalization_factors):
             raise ValueError("normalization_factors must match counts and have positive values")
         return np.log(normalization_factors)
     return np.broadcast_to(0.0 if size_factors is None else np.log(size_factors), counts.shape)
+
+
+def _estimate_prior(log_normalized, dispersion, frozen_intercept):
+    # DESeq2 saves the base mean before applying the frozen intercept offset.
+    log_mean = logsumexp(log_normalized, axis=1) - np.log(log_normalized.shape[1])
+    with np.errstate(divide="ignore"):
+        log_weights = -np.logaddexp(-log_mean, np.log(dispersion))
+    if not np.isfinite(log_weights).any():
+        raise ValueError("estimating beta_prior_variance requires positive normalized counts")
+    weights = np.exp(log_weights - log_weights.max())
+    adjusted = log_normalized if frozen_intercept is None else log_normalized - frozen_intercept[:, None] * _LN2
+    log_half = -_LN2
+    values = np.abs(np.logaddexp(adjusted, log_half) - np.logaddexp(log_mean[:, None], log_half)) / _LN2
+    mass = np.broadcast_to(weights[:, None], values.shape)
+    keep = mass > 0
+    values, mass = values[keep], mass[keep]
+    order = np.argsort(values)
+    # Use the order statistics of weights normalized to the number of entries.
+    cumulative = np.cumsum(mass[order] * (len(values) / mass.sum()))
+    rank = 1 + (len(values) - 1) * .95
+    lower = np.floor(rank)
+    indexes = np.minimum(np.searchsorted(cumulative, [lower, lower + 1]), len(values) - 1)
+    pair = values[order[indexes]]
+    quantile = pair[0] + (rank - lower) * (pair[1] - pair[0])
+    if not np.isfinite(quantile) or quantile <= 8 * np.finfo(float).eps:
+        raise ValueError("automatic beta_prior_variance is zero or undefined; supply a positive value")
+    return float((quantile / ndtri(.975)) ** 2)
 
 
 def _deviance_terms(counts, dispersion):
@@ -123,17 +150,18 @@ def _fit_rlog(counts, log_offset, dispersion, log_normalized, prior_variance, fr
 def rlog(
     counts: ArrayLike,
     dispersion_fit: ArrayLike,
-    beta_prior_variance: float,
+    beta_prior_variance: float | None = None,
     *,
     size_factors: ArrayLike | None = None,
     normalization_factors: ArrayLike | None = None,
     intercept: ArrayLike | None = None,
 ) -> RLogResult:
-    """Apply the fixed-dispersion, fixed-prior DESeq2 regularized log transform.
+    """Apply the DESeq2 regularized logarithm using supplied dispersions.
 
     Rows are features and columns are samples. Supply multiplicative factors
     by sample or by matrix entry. The matrix takes precedence and the default
     is unit offsets. Dispersion values correspond to DESeq2's ``dispFit``.
+    Omitting beta_prior_variance estimates it by weighted upper-quantile matching.
     Omitting intercept fits it jointly with the sample effects, using at least
     two samples. Supplied log2 intercepts freeze the transform for new samples.
     In fitted mode all-zero features are skipped. In frozen mode nonfinite
@@ -143,10 +171,12 @@ def rlog(
     counts = _counts_matrix(counts)
     if np.any(counts != np.floor(counts)) or np.any(counts > np.iinfo(np.int32).max):
         raise ValueError("counts must be integers in the nonnegative 32-bit range")
-    prior = _finite_real(beta_prior_variance, "beta_prior_variance")
-    if prior.ndim or prior <= 0:
-        raise ValueError("beta_prior_variance must be a positive scalar")
-    prior = float(prior)
+    prior = None
+    if beta_prior_variance is not None:
+        supplied = _finite_real(beta_prior_variance, "beta_prior_variance")
+        if supplied.ndim or supplied <= 0:
+            raise ValueError("beta_prior_variance must be a positive scalar")
+        prior = float(supplied)
     frozen = intercept is not None
     n, n_samples = counts.shape
     if not frozen and n_samples < 2:
@@ -161,12 +191,16 @@ def rlog(
     transformed = np.zeros_like(counts)
     converged = np.zeros(n, dtype=bool)
     if not included.any():
+        if prior is None:
+            raise ValueError("estimating beta_prior_variance requires at least one fitted feature")
         return RLogResult(transformed, bases, prior, converged)
 
     y = counts[included]
     offset = offsets[included]
     with np.errstate(divide="ignore"):
         log_normalized = np.log(y) - offset
+    if prior is None:
+        prior = _estimate_prior(log_normalized, dispersion[included], bases[included] if frozen else None)
     if frozen and n_samples == 1 and prior >= 1e6:
         # DESeq2's single-column shortcut for effectively unpenalized fits.
         transformed[included] = log_normalized / _LN2
