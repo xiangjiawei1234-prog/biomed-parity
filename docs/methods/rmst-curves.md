@@ -31,7 +31,7 @@ Path("rmst-curves.json").write_text(json.dumps(data.to_dict(), allow_nan=False),
 | `rmst_polygons`、`rmtl_polygons` | 每个正宽区间一行、四个 `(time, survival)` 顶点。RMST 区域从 0 到曲线高度，RMTL 区域从曲线高度到 1。两者都只覆盖 `[0, tau]`，顶点积分分别等于该臂的 RMST 和 RMTL。 |
 | `confidence_band` | 指定 `pointwise_confidence_level` 时返回 `(time, lower, upper)` 阶梯坐标，使用 `survival::survfit(conf.type="log")` 的逐点对数尺度区间。原版 `plot.rmst2()` 隐藏该区间，因此默认值为 `None`。生存概率降到零时的区间在 NumPy 中是 `NaN`。 |
 
-`to_dict()` 将数组转为嵌套列表，无穷或缺失的数值转为 JSON `null`。使用曲线绘图时可把 `steps` 的两列传给 `plot`，并按顺序逐个填充 `rmst_polygons` 和 `rmtl_polygons` 的四点坐标。分组、颜色、线宽和填色样式由调用者决定。[survival::survfit 手册](https://stat.ethz.ch/R-manual/R-devel/library/survival/html/survfit.formula.html)
+`to_dict()` 将数组转为嵌套列表，无穷或缺失的数值转为 JSON `null`。可将数值交给绘图库，或调用 `plot_rmst2` 绘制双面板和面积填色。 [Matplotlib 绘图接口](rmst-plot.md) · [survival::survfit 手册](https://stat.ethz.ch/R-manual/R-devel/library/survival/html/survfit.formula.html)
 
 ## 验证
 
