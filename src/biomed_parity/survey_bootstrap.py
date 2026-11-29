@@ -69,7 +69,7 @@ def _sampling_groups(n, psu, strata, fpc, fpctype, method):
     population_info = _fpc_matrix(fpc, n, n_stages, fpctype)
     if n_stages > 1 and method == "mrbbootstrap" and fpc is None:
         warnings.warn("without fpc, mrbbootstrap uses only the first sampling stage", RuntimeWarning, stacklevel=3)
-    if method != "mrbbootstrap" or fpc is None:
+    if method != "rwyb" and (method != "mrbbootstrap" or fpc is None):
         identifiers = identifiers[:1]
     groups = []
     parent = [(0,)] * n

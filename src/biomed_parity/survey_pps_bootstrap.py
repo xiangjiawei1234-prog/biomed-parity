@@ -13,6 +13,19 @@ from .survey_bootstrap import _indices, _sampling_groups
 from .survey_replicates import SurveyReplicateDesign, svrepdesign
 
 
+def _ppswor_factors(probabilities, counts):
+    n, replicates = counts.shape
+    uncertain = probabilities < 1
+    adjusted = np.ones((n, replicates))
+    if uncertain.any():
+        pi = probabilities[uncertain, None]
+        root = np.sqrt(1 - pi)
+        # The common factor of two cancels and avoids halving tiny probabilities.
+        raw = pi * (2 / (1 + root)) + (2 * n / (n - 1)) * root * counts[uncertain]
+        adjusted[uncertain] = (raw / raw.sum(axis=0)) * uncertain.sum()
+    return adjusted
+
+
 def pps_bootstrap_design(
     inclusion_probabilities: ArrayLike,
     *,
@@ -137,13 +150,5 @@ def pps_bootstrap_design(
                 adjusted = baseline + (n / (n - 1)) * shrinkage * counts
                 factors[group.rows] *= adjusted[group.units]
                 continue
-            uncertain = pi < 1
-            if uncertain.any():
-                root = np.sqrt(1 - pi[uncertain])[:, None]
-                # Rationalize twice the raw factor to avoid cancellation near
-                # zero inclusion probability. The factor of two cancels below.
-                raw = pi[uncertain, None] * (2 / (1 + root)) + (2 * n / (n - 1)) * root * counts[uncertain]
-                adjusted = np.ones((n, replicates))
-                adjusted[uncertain] = (raw / raw.sum(axis=0)) * uncertain.sum()
-                factors[group.rows] = adjusted[group.units]
+            factors[group.rows] *= _ppswor_factors(pi, counts)[group.units]
     return svrepdesign(factors, weights, type="bootstrap", combined_weights=False, scale=1 / replicates, mse=mse)

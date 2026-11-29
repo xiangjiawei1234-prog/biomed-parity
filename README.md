@@ -114,6 +114,7 @@
 | 抽样调查 | `survey_brr.brr_replicate_design`、`brr_hadamard` | survey 4.5 | 17 组 BRR/Fay 设计与处理规则，186 个自动矩阵逐元素对照 |
 | 抽样调查 | `survey_bootstrap.as_svrepdesign` | survey 4.5 | 10 组 Canty–Davison、Rao–Wu、Preston 权重生成，含确定性 PSU 和三阶段设计 |
 | 抽样调查 | `survey_pps_bootstrap.pps_bootstrap_design` | svrep 0.9.2、survey 4.5 | 单阶段与两阶段 PPS/SRS 重复权重，21 次固定重复，含次级层、必入 PSU 与调整权重 |
+| 抽样调查 | `survey_rwyb.rwyb_bootstrap_design` | svrep 0.9.2、survey 4.5 | 任意嵌套阶段的 SRS、PPS 和 Poisson 重复权重，33 次固定重复及两种放回抽样口径 |
 | 抽样调查 | `survey_glm.svyglm` | survey 4.5 | 7 组重复权重 Gaussian 与二元 quasibinomial 回归 |
 | 证据综合 | `meta_analysis.meta_reml` | metafor 5.0-1 | 19 组区间与检验；Knapp–Hartung、预测区间、异质性剖面似然 |
 | 证据综合 | `meta_multilevel.meta_multilevel`、`meta_cluster_robust` | metafor 5.0-1、clubSandwich 0.7.0 | 8 个嵌套/交叉方案；嵌套与交叉随机项、已知相关核、CR0–CR2、HTZ |

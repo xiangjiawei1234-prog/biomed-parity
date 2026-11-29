@@ -230,7 +230,8 @@
         "五种 GLM 分布的单阶段与多阶段 Taylor 推断，含调查域及设计预测协方差",
         "Gamma 恒等及倒数链接的 Taylor 与复制设计拟合、偏移量和响应尺度预测",
         "单阶段分层 PPS 不放回的 Rao–Wu–Yue–Beaumont Bootstrap，含群组、必入单位与分析权重",
-        "两阶段 PPS 与 SRS 重复权重"
+        "两阶段 PPS 与 SRS 重复权重",
+        "任意阶段 Rao–Wu–Yue–Beaumont 重复权重，支持五种抽样方法、Poisson 响应阶段和按论文或 svrep 的放回校正"
       ],
       "evidence": [
         "docs/methods/survey-cox.md",
@@ -247,10 +248,11 @@
         "docs/methods/survey-glm-taylor.md",
         "docs/methods/survey-gamma-links.md",
         "docs/methods/survey-pps-bootstrap.md",
-        "docs/methods/survey-pps-two-stage.md"
+        "docs/methods/survey-pps-two-stage.md",
+        "docs/methods/survey-rwyb.md"
       ],
       "remaining": [
-        "三阶段及以上或其他抽样方法组合的 PPS Bootstrap、其他族和复杂抽样预测曲线"
+        "同一阶段不同层使用不同抽样方法、Antal–Tillé Bootstrap、复杂抽样 Cox 预测曲线和 GLM 其他族"
       ]
     },
     "mice-multiple-imputation": {

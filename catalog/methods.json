@@ -544,7 +544,8 @@
         "svyglm",
         "twophase",
         "svycoxph",
-        "svrep::as_bootstrap_design"
+        "svrep::as_bootstrap_design",
+        "svrep::make_rwyb_bootstrap_weights"
       ],
       "license": "GPL-2.0-only OR GPL-3.0-only",
       "assessment": "compatibility_gap",
@@ -558,7 +559,8 @@
         "同设计的 Taylor 与 BRR/Fay、Jackknife、Bootstrap 估计和方差",
         "域估计及孤立 PSU 约定",
         "两阶段设计和调查加权 Cox 回归",
-        "绝对权重约束、整群常数乘数、局部基准及递归多阶段方差"
+        "绝对权重约束、整群常数乘数、局部基准及递归多阶段方差",
+        "任意阶段 SRS、PPS 和 Poisson 抽样 Bootstrap，含放回抽样口径与调查域"
       ],
       "sources": [
         {
@@ -584,6 +586,10 @@
         {
           "label": "调查加权 Cox",
           "url": "https://search.r-project.org/CRAN/refmans/survey/html/svycoxph.html"
+        },
+        {
+          "label": "svrep 多阶段抽样 Bootstrap",
+          "url": "https://search.r-project.org/CRAN/refmans/svrep/html/make_rwyb_bootstrap_weights.html"
         },
         {
           "label": "svy 功能与对照说明",

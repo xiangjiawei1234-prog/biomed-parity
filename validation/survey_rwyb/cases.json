@@ -1,0 +1,6 @@
+[
+  {"id": "three_stage_srs", "seed": 178, "replicates": 8, "mse": false},
+  {"id": "four_stage_mixed", "seed": 625, "replicates": 9, "mse": true},
+  {"id": "poisson_singletons", "seed": 91, "replicates": 8, "mse": false},
+  {"id": "published_ppswr", "seed": 56, "replicates": 8, "mse": true}
+]
