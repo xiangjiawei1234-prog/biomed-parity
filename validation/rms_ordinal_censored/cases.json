@@ -1,0 +1,5 @@
+[
+  {"id":"logistic_mixed_censoring", "family":"logistic", "seed":56, "weights":true, "offset":true},
+  {"id":"probit_censored_penalized", "family":"probit", "seed":411, "penalty":0.7, "offset":true},
+  {"id":"cloglog_factor_intervals", "family":"cloglog", "seed":298, "categorical":true}
+]

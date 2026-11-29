@@ -2,12 +2,15 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from functools import partial
 from typing import Literal
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 from scipy.linalg import cho_factor, cho_solve, cho_solve_banded, cholesky_banded
 from scipy.optimize import minimize
+from scipy.sparse import csc_matrix
+from scipy.sparse.linalg import splu
 from scipy.special import log_ndtr, logit, ndtri
 
 from ._survival_inputs import _encode_labels
@@ -66,6 +69,52 @@ def _offset(values, n):
     return np.broadcast_to(array, (n,))
 
 
+def _outcome_intervals(lower, upper, levels, convention):
+    if upper is None:
+        labels, codes = _encode_labels(lower, levels, len(lower), "outcome")
+        return labels, codes, codes
+    upper = np.asarray(upper)
+    if upper.shape != lower.shape:
+        raise ValueError("upper must provide one upper outcome bound per row")
+    if lower.dtype.kind in "biuf" and upper.dtype.kind in "biuf":
+        a, b = lower, upper
+        if (np.isnan(a).any() or np.isnan(b).any() or np.any(a > b) or np.isposinf(a).any()
+            or np.isneginf(b).any() or np.any(np.isneginf(a) & np.isposinf(b))):
+            raise ValueError("numeric outcome intervals must be ordered and have at least one finite bound")
+        support = np.unique(a[a == b]) if levels is None else np.asarray(levels)
+        if (support.ndim != 1 or len(support) < 2 or support.dtype.kind not in "biuf"
+            or not np.isfinite(support).all() or (support[1:] <= support[:-1]).any()):
+            raise ValueError("numeric outcome intervals need increasing levels or at least two exact outcome values")
+        left = np.searchsorted(support, a, side="left")
+        right = np.searchsorted(support, b, side="right") - 1
+        open_left = np.isposinf(b)
+        open_right = np.isneginf(a)
+        left[open_left] = np.searchsorted(support, a[open_left], side="right")
+        right[open_right] = np.searchsorted(support, b[open_right], side="left") - 1
+        if np.any(left > right):
+            raise ValueError("every outcome interval must contain a supported level")
+        if convention == "rms_8.2-1":
+            left[open_left] = np.minimum(left[open_left] + 1, len(support) - 1)
+            right[open_right] = np.maximum(right[open_right] - 1, 0)
+        labels = tuple(support.tolist())
+    else:
+        endpoints = np.r_[lower, upper]
+        if endpoints.dtype.kind not in "USO" or any(not isinstance(x, str) for x in endpoints):
+            raise ValueError("outcome bounds must both be numeric or both be category labels")
+        support = np.unique(endpoints) if levels is None else np.asarray(levels)
+        if support.ndim != 1 or any(not isinstance(x, str) for x in support):
+            raise ValueError("levels must be a sequence of category labels")
+        labels = tuple(support.tolist())
+        lookup = {label: i for i, label in enumerate(labels)}
+        if len(lookup) != len(labels) or set(endpoints) - lookup.keys():
+            raise ValueError("levels must be unique and include all bounds")
+        left = np.array([lookup[item] for item in lower])
+        right = np.array([lookup[item] for item in upper])
+    if np.any(left > right):
+        raise ValueError("every outcome interval must contain a supported level")
+    return labels, left, right
+
+
 @dataclass(frozen=True)
 class OrdinalRegressionFit:
     levels: tuple
@@ -112,20 +161,20 @@ class OrdinalRegressionFit:
 
 
 class _OrdinalLikelihood:
-    def __init__(self, x, y, offset, weights, count, family, penalty):
+    def __init__(self, x, lower, upper, offset, weights, count, family, penalty):
         self.x, self.offset, self.weights, self.family = x, offset, weights, family
         self.count, self.penalty = count, penalty
-        self.has_lower = y > 0
-        self.has_upper = y < count
+        self.has_lower = lower > 0
+        self.has_upper = upper < count
         self.middle = self.has_lower & self.has_upper
-        self.lower = np.maximum(y - 1, 0)
-        self.upper = np.minimum(y, count - 1)
+        self.lower = np.maximum(lower - 1, 0)
+        self.upper = np.minimum(upper, count - 1)
 
     def _terms(self, alpha, beta):
         eta = self.x @ beta + self.offset
         c1, s1, f1, derivative1 = _link(alpha[self.lower] + eta, self.family)
         c2, s2, f2, derivative2 = _link(alpha[self.upper] + eta, self.family)
-        log_p = np.where(self.has_lower, c1, s2)
+        log_p = np.where(self.has_lower, c1, np.where(self.has_upper, s2, 0.))
         m = self.middle
         log_p[m] = _log_interval(c1[m], c2[m], s1[m], s2[m])
         with np.errstate(over="ignore", invalid="ignore"):
@@ -162,19 +211,33 @@ class _OrdinalLikelihood:
         b = self.weights * (r2**2 - r2 * derivative2)
         cross = self.weights * r1 * r2
         diagonal = self._threshold_sum(a, b)
-        off = np.bincount(self.lower[self.middle], cross[self.middle], minlength=self.count)[:-1]
-        factor = cholesky_banded(np.vstack((diagonal, np.r_[off, 0.])), lower=True)
+        distance = self.upper[self.middle] - self.lower[self.middle]
+        lower, upper = self.lower[self.middle], self.upper[self.middle]
+        coupling = cross[self.middle]
+        if distance.max(initial=0) <= 1:
+            band = np.vstack((diagonal, np.bincount(lower, coupling, minlength=self.count)))
+            solve_thresholds = partial(cho_solve_banded, (cholesky_banded(band, lower=True), True))
+        else:
+            diagonal_index = np.arange(self.count)
+            information = csc_matrix((np.r_[diagonal, coupling, coupling],
+                                      (np.r_[diagonal_index, lower, upper], np.r_[diagonal_index, upper, lower])),
+                                     shape=(self.count, self.count))
+            factor = splu(information, permc_spec="MMD_AT_PLUS_A", diag_pivot_thresh=0.,
+                          options={"SymmetricMode": True})
+            if not np.array_equal(factor.perm_r, factor.perm_c) or (factor.U.diagonal() <= 0).any():
+                raise np.linalg.LinAlgError("threshold information is not positive definite")
+            solve_thresholds = factor.solve
         mixed = np.zeros((self.count, len(beta)))
         np.add.at(mixed, self.lower, (a + cross)[:, None] * self.x)
         np.add.at(mixed, self.upper, (b + cross)[:, None] * self.x)
         slopes = (self.x.T * (a + b + 2 * cross)) @ self.x + self.penalty
-        solved = cho_solve_banded((factor, True), mixed)
+        solved = solve_thresholds(mixed) if len(beta) else mixed
         schur = slopes - mixed.T @ solved
         slope_cov = cho_solve(cho_factor(schur), np.eye(len(beta))) if len(beta) else schur
         if not full:
             return None, slope_cov, log_p
         negative_cross = -solved @ slope_cov
-        cut_cov = cho_solve_banded((factor, True), np.eye(self.count)) - negative_cross @ solved.T
+        cut_cov = solve_thresholds(np.eye(self.count)) - negative_cross @ solved.T
         return np.block([[cut_cov, negative_cross], [negative_cross.T, slope_cov]]), slope_cov, log_p
 
 
@@ -184,6 +247,8 @@ def fit_ordinal(
     *,
     family: OrdinalFamily = "logistic",
     levels: ArrayLike | None = None,
+    upper: ArrayLike | None = None,
+    censoring_convention: Literal["open", "rms_8.2-1"] = "open",
     offset: ArrayLike = 0,
     weights: ArrayLike | None = None,
     normwt: bool = False,
@@ -194,14 +259,19 @@ def fit_ordinal(
 ) -> OrdinalRegressionFit:
     """Fit a fixed-effect model for exceedance of ordered response thresholds.
 
-    The design excludes an intercept. Levels are ascending unless supplied
-    explicitly. Penalties apply only to slopes. Setting full_covariance=False
-    retains slope inference without allocating a dense threshold covariance.
+    With upper supplied, y is the lower outcome bound. Finite intervals are
+    closed. Infinite numeric endpoints give open one-sided censoring. Select
+    'rms_8.2-1' to replay that version's further shift of one-sided thresholds.
+    Numeric levels specify the supported values; their default
+    is the set of exact outcomes. Penalties apply only to slopes. Setting
+    full_covariance=False avoids allocating a dense threshold covariance.
     """
     y = np.asarray(y)
     if y.ndim != 1 or len(y) < 2:
         raise ValueError("y must contain at least two ordered observations")
-    labels, code = _encode_labels(y, levels, len(y), "outcome")
+    if censoring_convention not in ("open", "rms_8.2-1"):
+        raise ValueError("censoring_convention must be 'open' or 'rms_8.2-1'")
+    labels, lower_code, upper_code = _outcome_intervals(y, upper, levels, censoring_convention)
     count = len(labels) - 1
     if count < 1 or family not in _FAMILIES:
         raise ValueError("fit requires two or more levels and a supported ordinal family")
@@ -216,10 +286,16 @@ def fit_ordinal(
         supplied *= len(y) / supplied.sum()
     offset = _offset(offset, len(y))
     keep = supplied > 0
-    totals = np.bincount(code, weights=supplied, minlength=len(labels))
-    total = totals.sum()
+    total = supplied.sum()
+    if upper is None:
+        totals = np.bincount(lower_code, weights=supplied, minlength=len(labels))
+    else:
+        shares = supplied / (upper_code - lower_code + 1)
+        begin = np.bincount(lower_code, weights=shares, minlength=len(labels) + 1)
+        end = np.bincount(upper_code + 1, weights=shares, minlength=len(labels) + 1)
+        totals = np.cumsum((begin - end)[:-1])
     if not np.isfinite(total) or np.any(totals <= 0):
-        raise ValueError("every outcome level must have positive weight and the total must be finite")
+        raise ValueError("every outcome level must have positive compatible weight and the total must be finite")
 
     p = raw.shape[1]
     matrix = _slope_penalty(raw, raw.std(axis=0), penalty, penalty_matrix, categorical_blocks)
@@ -229,7 +305,7 @@ def fit_ordinal(
     scale = np.where(spread > 0, spread, 1)
     offset_center = (weight / total) @ offset[keep]
     scaled_penalty = matrix / np.outer(scale, scale)
-    loss = _OrdinalLikelihood((x - center) / scale, code[keep], offset[keep] - offset_center,
+    loss = _OrdinalLikelihood((x - center) / scale, lower_code[keep], upper_code[keep], offset[keep] - offset_center,
                               weight / total, count, family, scaled_penalty / total)
     exceedance = np.cumsum(totals[:0:-1])[::-1] / total
     if np.any((exceedance <= 0) | (exceedance >= 1)) or np.any(np.diff(exceedance) >= 0):
@@ -243,7 +319,7 @@ def fit_ordinal(
     alpha, beta, _ = loss.unpack(fit.x)
     try:
         covariance, slopes, log_p = loss.covariance(alpha, beta, full_covariance)
-    except (np.linalg.LinAlgError, ValueError) as error:
+    except (np.linalg.LinAlgError, ValueError, RuntimeError) as error:
         raise ValueError("ordinal observed information is not positive definite") from error
     coefficients = beta / scale
     slope_cov = slopes / total / np.outer(scale, scale)
