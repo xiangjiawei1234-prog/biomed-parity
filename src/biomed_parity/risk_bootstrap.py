@@ -14,13 +14,17 @@ from .risk_scores import _fit_censoring, _integrate_brier, _weighted_auc
 
 @dataclass(frozen=True)
 class BootstrapRiskSummary:
-    """Mean, replicate SD and percentile interval across out-of-bag scores."""
+    """Mean, replicate SD and percentile interval across resampled scores."""
 
     estimate: NDArray[np.float64]
     standard_error: NDArray[np.float64]
     lower: NDArray[np.float64]
     upper: NDArray[np.float64]
     replicates: NDArray[np.float64]
+
+    @property
+    def valid_counts(self) -> NDArray[np.int64]:
+        return np.isfinite(self.replicates).sum(axis=0)
 
 
 @dataclass(frozen=True)

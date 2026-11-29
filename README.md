@@ -88,6 +88,7 @@
 | 竞争风险 | `risk_resampled_roc.roc_resampled_competing_risks` | riskRegression 2026.03.11 | 袋外及折外 ROC 的双向插值和公共网格汇总 |
 | 竞争风险 | `risk_cross_validation.cross_validate_competing_risks` | riskRegression 2026.03.11 | 3 折与 4 折校验，核对折外风险及汇总评分 |
 | 竞争风险 | `risk_bootstrap.bootstrap_validate_competing_risks` | riskRegression 2026.03.11 | 3 组、21 次袋外验证，含子抽样、评分和模型差 |
+| 竞争风险 | `risk_external_bootstrap.bootstrap_external_competing_risks` | riskRegression 2026.03.11 | 4 组、24 次双样本外部验证，含训练不确定性及配对差 |
 | 竞争风险 | `risk_resampled.score_resampled_competing_risks` | riskRegression、prodlim 2026.03.11 | 15 次袋外重抽样与 7 组折分，核对留一 Brier、留对 AUC、区间与模型差值 |
 | 竞争风险 | `competing_calibration.calibrate_competing_risks`、`jackknife_cumulative_incidence` | riskRegression、prodlim 2026.03.11、KernSmooth | 7 组固定分组与 6 组自动带宽，含局部风险与 Jackknife 伪值 |
 | 竞争风险 | `competing_calibration_bootstrap.bootstrap_competing_risk_calibration` | riskRegression、prodlim 2026.03.11 | 4 组、64 次固定病例重抽样；逐点与同时区间 |

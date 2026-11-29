@@ -101,7 +101,8 @@
         "IPCW ROC 跳点和指定网格、切点灵敏度/特异度与预测值、逐人影响函数",
         "逆 Cox Efron 并列删失权重的精确导数与切点推断",
         "折外及袋外 ROC 的双方向公共网格插值、多模型及多时点平均",
-        "竞争风险校准的病例 Bootstrap 逐点与同时区间"
+        "竞争风险校准的病例 Bootstrap 逐点与同时区间",
+        "双样本外部验证 Bootstrap，含开发和验证队列分别重抽、重估 IPCW 及模型差"
       ],
       "evidence": [
         "docs/methods/competing-risk-scores.md",
@@ -112,10 +113,11 @@
         "docs/methods/risk-roc.md",
         "docs/methods/censoring-cox-efron.md",
         "docs/methods/risk-resampled-roc.md",
-        "docs/methods/competing-calibration-bootstrap.md"
+        "docs/methods/competing-calibration-bootstrap.md",
+        "docs/methods/risk-external-bootstrap.md"
       ],
       "remaining": [
-        "校准置信带、包含训练方差的成组推断"
+        "同队列重拟合与评分的联合方差，纳入训练方差的校准区间"
       ]
     },
     "gsdesign-group-sequential": {
@@ -246,7 +248,7 @@
         "docs/methods/survey-pps-two-stage.md"
       ],
       "remaining": [
-        "多阶段不等概率抽样 Bootstrap、其他族和复杂抽样预测曲线"
+        "三阶段及以上或其他抽样方法组合的 PPS Bootstrap、其他族和复杂抽样预测曲线"
       ]
     },
     "mice-multiple-imputation": {
@@ -373,7 +375,7 @@
         "ic_sp 固定设计比例风险及比例优势系数、分数权重、区间分布和预测",
         "病例及整群 Bootstrap 的系数协方差、保留组内权重与 Wald 推断",
         "固定时间与协变量的生存概率界、Bootstrap 逐点区间与有限网格同时带",
-        "四种分布的参数化 PH、PO 和 AFT，含混合删失、权重、预测与协方差"
+        "六种分布的参数化 PH、PO 和 AFT，含带符号的广义 Gamma、混合删失、权重、预测与协方差"
       ],
       "evidence": [
         "docs/methods/interval-censoring.md",
@@ -386,7 +388,7 @@
         "docs/methods/interval-parametric.md"
       ],
       "remaining": [
-        "Gamma 和广义 Gamma 参数模型、分层与截断、超出固定网格的生存曲线推断"
+        "分层与截断、超出固定网格的生存曲线推断"
       ]
     },
     "flexsurv-parametric-spline": {
@@ -424,7 +426,7 @@
         "docs/methods/royston-parmar-semimarkov-bootstrap.md"
       ],
       "remaining": [
-        "半 Markov 的参数区间和时变协变量、旧式插值死亡率表"
+        "半 Markov 的时变协变量、旧式插值死亡率表"
       ]
     },
     "jmbayes2-joint-model": {

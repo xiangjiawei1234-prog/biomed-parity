@@ -111,6 +111,7 @@
 | [竞争风险重抽样平均评分](methods/risk-resampled.md) | riskRegression 和 prodlim 2026.03.11 | 15 次袋外重抽样、7 组折分，核对留一 Brier、留对 AUC、区间和模型差 |
 | [竞争风险校准](methods/competing-risk-calibration.md) | riskRegression 和 prodlim 2026.03.11、KernSmooth | 7 组固定分组和 6 组自动带宽，含局部风险和逐行伪值对照 |
 | [竞争风险校准区间](methods/competing-calibration-bootstrap.md) | riskRegression 和 prodlim 2026.03.11 | 4 组、64 次固定病例重抽样，含逐点与同时区间及缺失抽样 |
+| [竞争风险双样本外部验证](methods/risk-external-bootstrap.md) | riskRegression 和 prodlim 2026.03.11 | 4 组、24 次抽样，含训练和外部验证变异、AUC/Brier/IBS 及配对差 |
 | [多状态准备](methods/mstate-prep.md) 与 [转移风险](methods/mstate-fit.md) | mstate 0.3.3 | 6 组常规宽表转换和 7 组风险拟合，其中 3 组串联验证最终状态概率与标准误 |
 | [转移特异协变量](methods/mstate-covariates.md) | mstate 0.3.3 | 5 组数值、分类或逻辑变量展开，含缺失值与短名 |
 | [多状态 Markov 检验](methods/mstate-markov.md) | mstate 0.3.3、survival 3.8-6 | 3 组轨迹及最优权重，5 个 Cox 协变量、偏移量和协方差设置 |

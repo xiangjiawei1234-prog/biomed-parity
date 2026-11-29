@@ -1,0 +1,6 @@
+[
+  {"id":"independent_two_cohorts", "resample":"both", "seed":845, "cause":2, "cox":false, "short_draw":true},
+  {"id":"train_only_cox", "resample":"training", "seed":1234, "cause":1, "cox":true},
+  {"id":"validation_only_cox", "resample":"validation", "seed":193, "cause":2, "cox":true},
+  {"id":"two_cohorts_stratified_cox", "resample":"both", "seed":717, "cause":1, "cox":true, "strata":true}
+]
