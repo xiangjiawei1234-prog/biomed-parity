@@ -9,7 +9,7 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 from scipy.integrate import quad
 
-from .royston_parmar import _monotone_grid, _real_array, royston_parmar, royston_parmar_quantile
+from .royston_parmar import _monotone_grid, _real_array, royston_parmar, royston_parmar_basis_transform, royston_parmar_quantile
 from .royston_parmar_bootstrap import _bootstrap_curve, _coefficient_draws, _replace_coefficients
 from .royston_parmar_regression import RoystonParmarFit
 from .royston_parmar_standardization import RoystonParmarScenario, StandardizedCurve, _profiles
@@ -65,6 +65,10 @@ def _restricted_mean(horizons, entries, gamma, options):
 
 def _evaluate_profiles(fit, measure, evaluation, entry, gamma, terms, *, allow_invalid):
     options = dict(knots=fit.knots, scale=fit.scale, timescale=fit.timescale)
+    if fit.spline != "rp":
+        transform = royston_parmar_basis_transform(fit.knots, source=fit.spline)
+        with np.errstate(over="ignore", invalid="ignore"):
+            gamma = np.einsum("ij,kj->ki", transform, gamma)
     estimates = np.full(evaluation.shape, np.nan)
     for row, (coefficients, values, starts) in enumerate(zip(gamma, evaluation, entry, strict=True)):
         try:

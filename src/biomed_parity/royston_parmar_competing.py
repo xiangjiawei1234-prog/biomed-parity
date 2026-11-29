@@ -9,7 +9,7 @@ from numpy.typing import ArrayLike, NDArray
 from scipy.integrate import quad_vec
 
 from .population_mortality import PopulationMortality
-from .royston_parmar import _monotone_grid, _real_array, _spline_at, royston_parmar
+from .royston_parmar import _as_rp_gamma, _monotone_grid, _real_array, _spline_at, royston_parmar
 from .royston_parmar_bootstrap import _coefficient_draws, _replace_coefficients
 from .royston_parmar_regression import RoystonParmarFit, _link_terms
 from .royston_parmar_standardization import RoystonParmarScenario, _profiles
@@ -85,7 +85,7 @@ def _population_for_causes(models, profiles, weights, mortality):
         if not isinstance(scenario, RoystonParmarScenario) or scenario.weights is not None or scenario.population_mortality is not None:
             raise ValueError("each cause profile must supply only design or ancillary rows; use shared weights and mortality")
         gamma, _, _, _ = _profiles(fit, scenario)
-        encoded.append(gamma)
+        encoded.append(_as_rp_gamma(gamma, fit.knots, fit.spline))
         sizes.add(len(gamma))
     if mortality is not None:
         sizes.add(len(mortality))

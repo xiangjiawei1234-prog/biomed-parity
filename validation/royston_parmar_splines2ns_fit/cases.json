@@ -1,0 +1,5 @@
+[
+  {"id": "weighted_hazard_two_ancillary", "seed": 3104, "n": 168, "kind": "right", "scale": "hazard", "knots": [-2.5, 0.37, 2.2], "rp_gamma": [-0.48, 1.05, -0.01], "ancillary": true, "weighted": true},
+  {"id": "normal_mixed_intervals", "seed": 124, "n": 144, "kind": "interval", "scale": "normal", "knots": [-2.1, -0.42, 0.68, 2.45], "rp_gamma": [-0.68, 1.12, 0.022, -0.018]},
+  {"id": "odds_with_delayed_entry", "seed": 5827, "n": 152, "kind": "counting", "scale": "odds", "knots": [-2.4, 0.1, 2.6], "rp_gamma": [-0.78, 1.23, 0.017]}
+]

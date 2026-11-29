@@ -13,9 +13,9 @@ from scipy.special import erfcx, log_ndtr
 
 from .interval_censoring import _observation_intervals
 from .royston_parmar import (
-    RoystonParmarResult, RoystonParmarScale, TimeScale, _DEFAULT_KNOTS, _LOG_MILLS_FACTOR,
-    _LOG_TWO, _SQRT_TWO, _broadcast_inputs, _link_values, _log_complement,
-    _real_array, _spline_at, _spline_terms, royston_parmar,
+    RoystonParmarResult, RoystonParmarScale, SplineBasis, TimeScale, _DEFAULT_KNOTS, _LOG_MILLS_FACTOR,
+    _LOG_TWO, _SQRT_TWO, _as_rp_gamma, _broadcast_inputs, _link_values, _log_complement,
+    _real_array, _spline_at, _spline_terms, royston_parmar, royston_parmar_basis_transform,
 )
 
 
@@ -33,6 +33,7 @@ class RoystonParmarFit:
     log_likelihood: float
     n_observations: int
     relative_survival: bool = False
+    spline: SplineBasis = "rp"
 
     def predict(
         self, time: ArrayLike, design: ArrayLike | None = None, *,
@@ -50,7 +51,7 @@ class RoystonParmarFit:
         gamma[..., 0] += location
         for j, effect in effects.items():
             gamma[..., j] += effect
-        options = dict(knots=self.knots, scale=self.scale, timescale=self.timescale)
+        options = dict(knots=self.knots, scale=self.scale, timescale=self.timescale, spline=self.spline)
         if entry is None:
             return royston_parmar(time, gamma, **options)
 
@@ -226,7 +227,7 @@ def royston_parmar_log_likelihood(
     left: ArrayLike, right: ArrayLike, gamma: ArrayLike, *, knots: ArrayLike = _DEFAULT_KNOTS,
     scale: RoystonParmarScale = "hazard", timescale: TimeScale = "log",
     entry: ArrayLike | None = None, weights: ArrayLike | None = None,
-    background_hazard: ArrayLike | None = None,
+    background_hazard: ArrayLike | None = None, spline: SplineBasis = "rp",
 ) -> float:
     """Weighted likelihood for exact events and left, right, or interval censoring.
 
@@ -240,6 +241,7 @@ def royston_parmar_log_likelihood(
     """
     intervals = _survival_intervals(left, right, entry, weights)
     background = _background_hazard(background_hazard, intervals)
+    gamma = _as_rp_gamma(gamma, knots, spline)
     _, gamma, knots = _broadcast_inputs(np.zeros(intervals.keep.shape), gamma, knots, scale, timescale)
     if gamma.ndim != 2:
         raise ValueError("gamma and knots require one row per observation or one common vector")
@@ -267,7 +269,7 @@ def _design_matrix(design, keep, name):
     return matrix
 
 
-def _time_basis(time, knots, timescale):
+def _time_basis(time, knots, timescale, transform=None):
     positive = (time > 0) & np.isfinite(time)
     x = np.log(time[positive]) if timescale == "log" else time[positive]
     basis = np.zeros((len(time), knots.size))
@@ -279,7 +281,9 @@ def _time_basis(time, knots, timescale):
         clipped, nonlinear, slopes, _ = _spline_terms(x, np.broadcast_to(knots, (len(x), len(knots))))
         basis[positive, 2:] = nonlinear + slopes * (x - clipped)[:, None]
         derivative[positive, 2:] = slopes
-    return basis, derivative
+    if transform is None:
+        return basis, derivative
+    return np.einsum("ij,jk->ik", basis, transform), np.einsum("ij,jk->ik", derivative, transform)
 
 
 def _expand_basis(basis, designs):
@@ -400,6 +404,7 @@ def fit_royston_parmar(
     scale: RoystonParmarScale = "hazard", timescale: TimeScale = "log", entry: ArrayLike | None = None,
     weights: ArrayLike | None = None, ancillary: Mapping[int, ArrayLike] | None = None,
     initial: ArrayLike | None = None, background_hazard: ArrayLike | None = None,
+    spline: SplineBasis = "rp",
 ) -> RoystonParmarFit:
     """Fit an RP regression with common knots supplied in the selected time units.
 
@@ -409,6 +414,8 @@ def fit_royston_parmar(
     index order. Design matrices exclude the intercept. Set
     n_internal_knots to request automatic knot selection. With no knot
     arguments the default no-interior-knot design retains (-10, 10).
+    The selected spline basis defines the fitted coefficients and which
+    basis column each ancillary design multiplies.
     Supply background_hazard to estimate the excess-risk distribution under
     known population hazards, using the same convention as the log likelihood.
     """
@@ -427,6 +434,7 @@ def fit_royston_parmar(
     if knots.ndim != 1:
         raise ValueError("fitting requires one vector of common knots")
     _broadcast_inputs(np.array(0.0), np.zeros_like(knots), knots, scale, timescale)
+    transform = None if spline == "rp" else royston_parmar_basis_transform(knots, source=spline)
     designs = {0: _design_matrix(design, intervals.keep, "design")}
     if ancillary is not None:
         if not isinstance(ancillary, Mapping) or not all(
@@ -437,9 +445,9 @@ def fit_royston_parmar(
     body = []
     with np.errstate(over="ignore", invalid="ignore"):
         for values in (intervals.left, intervals.right, intervals.entry):
-            basis, derivative = _time_basis(values, knots, timescale)
+            basis, _ = _time_basis(values, knots, timescale, transform)
             body.append(_TimeDesign(_expand_basis(basis, designs), values == 0, np.isinf(values)))
-        _, derivative = _time_basis(intervals.left, knots, timescale)
+        _, derivative = _time_basis(intervals.left, knots, timescale, transform)
         derivative = _expand_basis(derivative, designs)
         parameter_scale = np.max([np.max(np.abs(t.basis), axis=0) for t in body], axis=0)
         total = float(intervals.weights.sum())
@@ -469,10 +477,13 @@ def fit_royston_parmar(
         spread = np.std(transformed) or 1
         intercept = np.log(_LOG_TWO) if scale == "hazard" else 0.0
         starts = []
+        initial_transform = None if transform is None else royston_parmar_basis_transform(knots, source="rp", target=spline)
         for size in (1.0, 0.5, 2.0):
             start = np.zeros_like(parameter_scale)
             start[1] = size / spread
             start[0] = intercept - center * start[1]
+            if initial_transform is not None:
+                start[:knots.size] = initial_transform @ start[:knots.size]
             starts.append(start)
     else:
         start = _real_array(initial, "initial")
@@ -502,4 +513,4 @@ def fit_royston_parmar(
             start = stop
     return RoystonParmarFit(parameters[:knots.size], parameters[knots.size:location_stop], ancillary_coefficients,
         covariance, knots.copy(), scale, timescale, -total * float(best.fun), intervals.left.size,
-        background_hazard is not None)
+        background_hazard is not None, spline)

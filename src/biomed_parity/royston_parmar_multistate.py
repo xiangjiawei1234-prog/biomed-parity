@@ -9,7 +9,7 @@ from numpy.typing import ArrayLike, NDArray
 from scipy.integrate import solve_ivp
 from scipy.sparse import bmat, csc_matrix, eye, kron
 
-from .royston_parmar import _link_values, _monotone_grid, _real_array, _spline_at
+from .royston_parmar import _as_rp_gamma, _link_values, _monotone_grid, _real_array, _spline_at
 from .royston_parmar_regression import RoystonParmarFit
 from .royston_parmar_standardization import RoystonParmarScenario, _profiles
 
@@ -69,6 +69,7 @@ def _intensities(models, profiles, count):
         if len(gamma) != 1:
             raise ValueError("each transition requires exactly one covariate profile")
         try:
+            gamma = _as_rp_gamma(gamma, fit.knots, fit.spline)
             _, _, slopes = _monotone_grid(gamma[0], fit.knots, fit.timescale, require_positive_tail=False)
         except ValueError as error:
             raise ValueError(f"transition {edge} must have a nonnegative intensity") from error

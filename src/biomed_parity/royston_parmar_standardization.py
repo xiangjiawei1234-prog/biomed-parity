@@ -13,7 +13,7 @@ from scipy.special import expit, logit
 from scipy.stats import norm
 
 from .population_mortality import PopulationMortality
-from .royston_parmar import _monotone_grid, _real_array
+from .royston_parmar import _as_rp_gamma, _monotone_grid, _real_array, royston_parmar_basis_transform
 from .royston_parmar_regression import RoystonParmarFit, _link_terms, _time_basis
 
 
@@ -105,6 +105,7 @@ class _Population:
         self.gamma, self.designs, self.weights, self.population = _profiles(fit, scenario)
         self.fit = fit
         self.infer = infer
+        self.transform = None if fit.spline == "rp" else royston_parmar_basis_transform(fit.knots, source=fit.spline)
         self.parameter_count = len(fit.gamma) + sum(matrix.shape[1] for matrix in self.designs.values())
 
     def _gradient(self, basis, slopes, predictor, slope):
@@ -116,7 +117,7 @@ class _Population:
         return np.concatenate((primary, *effects))
 
     def _time_terms(self, time):
-        basis, slopes = _time_basis(np.array([time]), self.fit.knots, self.fit.timescale)
+        basis, slopes = _time_basis(np.array([time]), self.fit.knots, self.fit.timescale, self.transform)
         basis, slopes = basis[0], slopes[0]
         with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
             links = _link_terms(self.gamma @ basis, self.fit.scale)
@@ -175,7 +176,7 @@ class _Population:
                 start = stop
             return np.asarray(estimates)[order]
         if measure == "quantile":
-            for gamma in self.gamma:
+            for gamma in _as_rp_gamma(self.gamma, self.fit.knots, self.fit.spline):
                 _monotone_grid(gamma, self.fit.knots, self.fit.timescale)
             return np.asarray([self.quantile(q) for q in evaluation])
         estimates = []
