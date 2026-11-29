@@ -12,5 +12,20 @@
   {"id":"lnorm_po","distribution":"lnorm","model":"po","covariates":2,"weighted":true},
   {"id":"lnorm_aft","distribution":"lnorm","model":"aft","covariates":2},
   {"id":"baseline_missing_right","distribution":"weibull","model":"ph","covariates":0,
-   "weighted":true,"interval2":true}
+   "weighted":true,"interval2":true},
+  {"id":"gamma_ph","distribution":"gamma","model":"ph","covariates":2,"weighted":true},
+  {"id":"gamma_po","distribution":"gamma","model":"po","covariates":2},
+  {"id":"gamma_aft","distribution":"gamma","model":"aft","covariates":1,"interval2":true},
+  {"id":"ggamma_positive_ph","distribution":"generalgamma","model":"ph","covariates":2,
+   "weighted":true,"dataset":"positive","positive_shape":true},
+  {"id":"ggamma_positive_po","distribution":"generalgamma","model":"po","covariates":2,
+   "dataset":"positive","positive_shape":true},
+  {"id":"ggamma_positive_aft","distribution":"generalgamma","model":"aft","covariates":1,
+   "dataset":"positive","positive_shape":true},
+  {"id":"ggamma_negative_ph","distribution":"generalgamma","model":"ph","covariates":2,
+   "dataset":"negative"},
+  {"id":"ggamma_negative_po","distribution":"generalgamma","model":"po","covariates":2,
+   "weighted":true,"dataset":"negative"},
+  {"id":"ggamma_negative_aft","distribution":"generalgamma","model":"aft","covariates":1,
+   "weighted":true,"interval2":true,"dataset":"negative"}
 ]

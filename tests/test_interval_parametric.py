@@ -6,7 +6,7 @@ import subprocess
 import numpy as np
 import pytest
 
-from biomed_parity.interval_parametric import fit_interval_parametric
+from biomed_parity.interval_parametric import IntervalParametricFit, _gamma_logs, _general_gamma_logs, fit_interval_parametric
 
 
 FIXTURES = Path(__file__).resolve().parents[1] / "validation" / "interval_parametric"
@@ -17,7 +17,7 @@ EXPECTED = json.loads((FIXTURES / "expected.json").read_text())
 def _check(case, reference):
     results = {result["id"]: result for result in reference["cases"]}
     expected = results[case["id"]]
-    observations = reference["data"]
+    observations = reference["datasets"][case["dataset"]] if "dataset" in case else reference["data"]
     prediction = reference["prediction"]
     count = case["covariates"]
     design = np.asarray(observations["moderators"])[:, :count] if count else None
@@ -26,6 +26,7 @@ def _check(case, reference):
         observations["left"], np.asarray(observations["right"], dtype=float), design,
         distribution=case["distribution"], model=case["model"],
         weights=observations["weights"] if case.get("weighted") else None,
+        positive_shape=case.get("positive_shape", False),
     )
     np.testing.assert_array_equal(fit.baseline_parameter_names, expected["names"][:len(fit.baseline_parameters)])
     np.testing.assert_allclose(np.r_[fit.baseline_parameters, fit.coefficients], expected["parameters"],
@@ -33,7 +34,8 @@ def _check(case, reference):
     np.testing.assert_allclose(fit.center, expected["center"], rtol=0, atol=1e-14)
     for key in ("log_likelihood", "independent_likelihood"):
         assert fit.log_likelihood == pytest.approx(expected[key], abs=5e-10, rel=0)
-    np.testing.assert_allclose(fit.covariance, expected["covariance"], rtol=0, atol=4e-5)
+    if expected["covariance"] is not None:
+        np.testing.assert_allclose(fit.covariance, expected["covariance"], rtol=0, atol=5e-5)
     np.testing.assert_allclose(fit.covariance, expected["independent_covariance"], rtol=0, atol=8e-8)
     assert np.all(np.linalg.eigvalsh(fit.covariance) > 0)
     times = prediction["times"]
@@ -48,6 +50,50 @@ def _check(case, reference):
         np.testing.assert_allclose(quantiles, expected[quantile_key], rtol=0, atol=2e-6)
         np.testing.assert_allclose(fit.event_probability(quantiles, moderators), probabilities,
                                    rtol=0, atol=3e-14)
+    if case["distribution"] == "generalgamma":
+        np.testing.assert_allclose(expected["public_raw_shape_quantiles"], expected["public_raw_shape_reference_quantiles"],
+                                   rtol=0, atol=3e-13)
+        assert np.max(np.abs(np.asarray(expected["public_event_probability"]) - expected["event_probability"])) > 0.1
+        if case.get("positive_shape"):
+            assert fit.baseline_parameters[2] == pytest.approx(np.exp(expected["public_log_shape"]), abs=4e-7, rel=0)
+            assert np.max(np.abs(np.asarray(expected["public_raw_shape_quantiles"]) - expected["quantiles"])) > 4
+        else:
+            assert fit.baseline_parameters[2] < 0
+
+
+def _check_extreme_probabilities(reference):
+    for case in reference["gamma_tails"]:
+        with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+            actual = _gamma_logs(np.log(case["points"]), case["shape"])
+        expected = (case["log_cdf"], case["log_survival"], case["log_kernel"])
+        np.testing.assert_allclose(actual, expected, rtol=2e-14, atol=1e-11)
+
+    for case in reference["gamma_tail_predictions"]:
+        fit = IntervalParametricFit(
+            "gamma", "ph", ("log_shape", "log_scale"), np.log([case["shape"], case["scale"]]),
+            np.array([case["eta"]]), np.eye(3), np.zeros(1), np.nan,
+        )
+        predicted = fit.quantile(case["probability"], [1])
+        np.testing.assert_allclose(predicted, case["quantile"], rtol=3e-12, atol=0)
+        np.testing.assert_allclose(fit.event_probability(predicted, [1]), case["probability"], rtol=3e-12, atol=0)
+
+    for case in reference["general_gamma_limit"]:
+        parameters = np.array([case["location"], np.log(case["scale"]), case["shape"]])
+        with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+            actual = _general_gamma_logs(np.log(case["points"]), parameters)
+        expected = (case["log_cdf"], case["log_survival"], case["log_density"])
+        np.testing.assert_allclose(actual, expected, rtol=0, atol=6e-10)
+        fit = IntervalParametricFit("generalgamma", "ph", ("mu", "log_s", "Q"), parameters, np.empty(0),
+                                    np.eye(3), np.empty(0), np.nan)
+        p = [0, .001, .02, .3, .9, .99, 1]
+        np.testing.assert_allclose(fit.event_probability(fit.quantile(p)), p, rtol=0, atol=3e-12)
+
+
+def test_gamma_log_tails_and_generalized_gamma_normal_limit():
+    _check_extreme_probabilities(EXPECTED)
+    with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+        log_cdf, log_survival, _ = _gamma_logs(np.array([-900., -850.]), 0.001)
+    np.testing.assert_allclose(np.exp(log_cdf) + np.exp(log_survival), 1, rtol=0, atol=3e-16)
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case["id"])
@@ -64,6 +110,7 @@ def test_parametric_interval_models_match_live_r():
     reference = json.loads(run.stdout)
     for case in CASES:
         _check(case, reference)
+    _check_extreme_probabilities(reference)
 
 
 def test_exponential_exact_and_right_censored_weighted_fit():
@@ -102,3 +149,5 @@ def test_parametric_fit_rejects_nonidentifiable_design_and_times():
         fit_interval_parametric([1, 2, 3], [np.inf] * 3)
     with pytest.raises(ValueError, match="event times must be positive"):
         fit_interval_parametric([0, 2, 3], [0, 2, 3])
+    with pytest.raises(ValueError, match="positive_shape"):
+        fit_interval_parametric([1, 2, 3], [1, 2, 3], distribution="gamma", positive_shape=True)

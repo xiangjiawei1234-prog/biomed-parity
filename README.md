@@ -26,7 +26,7 @@
 | 生存分析 | `rmst_plot.plot_rmst2` | survRM2 1.0-4 | 14 组双臂曲线和面积顶点，Matplotlib 可选 |
 | 生存分析 | `interval_censoring.turnbull` | icenReg 2.0.16 | 8 组区间删失概率质量，含四种端点组合、准确时间、全右删失及权重 |
 | 生存分析 | `interval_regression.fit_interval_regression` | icenReg 2.0.16 | 6 组区间删失 PH 和 PO，含分数权重及基线和协变量生存 |
-| 生存分析 | `interval_parametric.fit_interval_parametric` | icenReg 2.0.16、独立 R Hessian | 13 组参数化 PH、PO、AFT，含四种分布、混合删失和病例权重 |
+| 生存分析 | `interval_parametric.fit_interval_parametric` | icenReg 2.0.16、独立 R Hessian | 22 组参数化 PH、PO、AFT，含六种分布（含 Gamma、广义 Gamma）、混合删失和病例权重 |
 | 生存分析 | `interval_bootstrap.bootstrap_interval_regression` | icenReg 2.0.16 | 2 组病例 Bootstrap、26 次重拟合；系数协方差与 Wald 推断 |
 | 生存分析 | `bootstrap_interval_regression(prediction_times=...)` | icenReg 2.0.16、独立 R | 21 次成功重拟合，核对病例及整群抽样的生存概率界、逐点和有限网格同时带 |
 | 生存分析 | `royston_parmar.royston_parmar`、`royston_parmar_quantile` | flexsurv 2.3.2 | 10 组分布与 9 组分位数，含三种链接、两种时间尺度与逐行参数 |
@@ -43,6 +43,7 @@
 | 生存分析 | `royston_parmar_multistate.predict_royston_parmar_multistate` | flexsurv 2.3.2、2.4.0、独立 R | 可逆转移、零点奇异强度、延迟入组和条件停留时间 |
 | 生存分析 | `royston_parmar_multistate_bootstrap.bootstrap_royston_parmar_multistate` | flexsurv 2.3.2、2.4.0、独立 R | 共享转移参数抽样、逐组区间及延迟入组 |
 | 生存分析 | `royston_parmar_semimarkov.simulate_royston_parmar_semimarkov` | flexsurv 2.3.2、2.4.0、独立 R | 可逆半 Markov 图、重置时钟、初始已停留时长和 Monte Carlo 误差 |
+| 生存分析 | `royston_parmar_semimarkov_bootstrap.bootstrap_royston_parmar_semimarkov` | flexsurv 2.3.2、2.4.0、独立 R | 参数区间、共享路径、跨转移相关抽样及 `pmatrix.simfs`/`totlos.simfs` 公开区间对照 |
 | 生存分析 | `joint_gaussian.fit_gaussian_joint`、`gaussian_joint_log_likelihood` | JM 1.5-2、独立 R 积分 | 3 组固定似然和 3 组最大似然拟合，含随机截距、斜率与延迟进入 |
 | 生存分析 | `joint_prediction.dynamic_survival_prediction` | JMbayes2 0.6-6、独立 R 积分 | 5 组地标预测与 1,200 组参数抽样对照，含相关随机斜率及极罕见生存 |
 | 生存分析 | `joint_prediction_accuracy.dynamic_roc`、`dynamic_brier` | JMbayes2 0.6-6、survival 3.8-6 | 3 组模型权重与 IPCW、ROC、AUC、逐点或积分 Brier |
@@ -89,6 +90,7 @@
 | 竞争风险 | `risk_bootstrap.bootstrap_validate_competing_risks` | riskRegression 2026.03.11 | 3 组、21 次袋外验证，含子抽样、评分和模型差 |
 | 竞争风险 | `risk_resampled.score_resampled_competing_risks` | riskRegression、prodlim 2026.03.11 | 15 次袋外重抽样与 7 组折分，核对留一 Brier、留对 AUC、区间与模型差值 |
 | 竞争风险 | `competing_calibration.calibrate_competing_risks`、`jackknife_cumulative_incidence` | riskRegression、prodlim 2026.03.11、KernSmooth | 7 组固定分组与 6 组自动带宽，含局部风险与 Jackknife 伪值 |
+| 竞争风险 | `competing_calibration_bootstrap.bootstrap_competing_risk_calibration` | riskRegression、prodlim 2026.03.11 | 4 组、64 次固定病例重抽样；逐点与同时区间 |
 | 竞争风险 | `competing_risks.cmprsk_timepoints`、`cmprsk_residuals_by_time` | cmprsk、pycmprsk | 82/82 项字段适配对照 |
 | 多状态 | `mstate_prep.msprep` | mstate 0.3.3 | 6 组宽表转换；左进入、并列、协变量复写 |
 | 多状态 | `mstate_covariates.expand_covariates` | mstate 0.3.3 | 5 组转移特异数值列与因子对比 |
@@ -109,7 +111,7 @@
 | 抽样调查 | `survey_jackknife.as_svrepdesign` | survey 4.5 | 13 组 JK1/JKn 权重生成、有限总体修正和孤立 PSU |
 | 抽样调查 | `survey_brr.brr_replicate_design`、`brr_hadamard` | survey 4.5 | 17 组 BRR/Fay 设计与处理规则，186 个自动矩阵逐元素对照 |
 | 抽样调查 | `survey_bootstrap.as_svrepdesign` | survey 4.5 | 10 组 Canty–Davison、Rao–Wu、Preston 权重生成，含确定性 PSU 和三阶段设计 |
-| 抽样调查 | `survey_pps_bootstrap.pps_bootstrap_design` | svrep 0.9.2、survey 4.5 | 20 次重复，含单阶段分层 PPS 不放回抽样、整群及必入单位 |
+| 抽样调查 | `survey_pps_bootstrap.pps_bootstrap_design` | svrep 0.9.2、survey 4.5 | 单阶段与两阶段 PPS/SRS 重复权重，21 次固定重复，含次级层、必入 PSU 与调整权重 |
 | 抽样调查 | `survey_glm.svyglm` | survey 4.5 | 7 组重复权重 Gaussian 与二元 quasibinomial 回归 |
 | 证据综合 | `meta_analysis.meta_reml` | metafor 5.0-1 | 19 组区间与检验；Knapp–Hartung、预测区间、异质性剖面似然 |
 | 证据综合 | `meta_multilevel.meta_multilevel`、`meta_cluster_robust` | metafor 5.0-1、clubSandwich 0.7.0 | 8 个嵌套/交叉方案；嵌套与交叉随机项、已知相关核、CR0–CR2、HTZ |

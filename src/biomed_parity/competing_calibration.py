@@ -257,6 +257,12 @@ def calibrate_competing_risks(
     full-cohort pseudo-values within the group. Values beyond the observed
     follow-up of a local group are undefined.
     """
+    _, _, _, result = _calibration_table(time, status, risks, horizon, cause, method,
+                                         estimator, groups, bandwidth, round_digits)
+    return result
+
+
+def _calibration_table(time, status, risks, horizon, cause, method, estimator, groups, bandwidth, round_digits):
     times, events = _outcomes(time, status, horizon, cause)
     risk = _numeric_vector(risks, "risks")
     if len(risk) != len(times) or np.any((risk < 0) | (risk > 1)):
@@ -278,7 +284,8 @@ def calibrate_competing_risks(
         observed = [pseudo[rows].mean() if len(rows) else np.nan for rows in neighborhoods]
     else:
         raise ValueError("estimator must be 'local' or 'jackknife'")
-    return RiskCalibration(
+    result = RiskCalibration(
         float(horizon), predicted, np.asarray(observed), np.array([len(p) for p in neighborhoods]),
         breaks, pseudo, bandwidth,
     )
+    return times, events, neighborhoods, result

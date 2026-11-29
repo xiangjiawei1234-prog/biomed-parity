@@ -5,9 +5,12 @@ from math import log, pi
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
+from scipy.integrate import quad
 from scipy.linalg import cho_factor, cho_solve
-from scipy.optimize import minimize
-from scipy.special import erfcx, log_expit, log_ndtr, ndtri_exp
+from scipy.optimize import brentq, minimize
+from scipy.special import (
+    erfcx, gammainc, gammaincc, gammainccinv, gammaincinv, gammaln, log_expit, log_ndtr, ndtri_exp,
+)
 
 from .interval_censoring import _observation_intervals
 from .interval_regression import _real_design
@@ -18,8 +21,12 @@ _BASELINE_NAMES = {
     "weibull": ("log_shape", "log_scale"),
     "loglogistic": ("log_alpha", "log_beta"),
     "lnorm": ("mu", "log_s"),
+    "gamma": ("log_shape", "log_scale"),
+    "generalgamma": ("mu", "log_s", "Q"),
 }
-_LOCATION = {"exponential": 0, "weibull": 1, "loglogistic": 0, "lnorm": 0}
+_LOCATION = {"exponential": 0, "weibull": 1, "loglogistic": 0, "lnorm": 0, "gamma": 1, "generalgamma": 0}
+_LOG_TWO_PI_HALF = log(2 * pi) / 2
+_FLOAT_EPS = np.finfo(float).eps
 
 
 @dataclass(frozen=True)
@@ -93,6 +100,117 @@ def _log_cumulative(log_cdf, log_survival):
     return np.where(log_cdf < -36, log_cdf, np.log(-log_survival))
 
 
+def _exp_remainder_factor(value):
+    """Return (exp(value) - 1 - value) / value**2, including its limit."""
+    series = 0.5 + value * (1/6 + value * (1/24 + value * (1/120 + value * (1/720 + value/5040))))
+    return np.where(np.abs(value) < 0.01, series, (np.expm1(value) - value) / value**2)
+
+
+def _stirling_error(shape):
+    reciprocal = 1 / shape
+    square = reciprocal**2
+    return reciprocal * (1/12 - square * (1/360 - square * (1/1260 - square * (1/1680 - square/1188))))
+
+
+def _gamma_tail_integral(argument, shape, upper):
+    # Substitute x = argument * exp(±v), then scale v by the endpoint slope.
+    # The remaining integrand is bounded by exp(-u), even in far tails.
+    slope = abs(argument - shape)
+
+    def integrand(u):
+        move = u / slope * (1 if upper else -1)
+        if move > 700:
+            return 0.0
+        penalty = argument * move**2 * float(_exp_remainder_factor(np.float64(move))) if move else 0.0
+        return float(np.exp(-u - penalty))
+
+    integral, _ = quad(integrand, 0, np.inf, epsabs=5e-14, epsrel=5e-14)
+    return log(integral) - log(slope)
+
+
+def _gamma_logs(log_argument, shape, log_ratio=None):
+    """Log tails and the log of x times the unit-scale Gamma density."""
+    log_argument = np.asarray(log_argument, dtype=float)
+    if not 0 < shape < np.inf:
+        return tuple(np.full_like(log_argument, np.nan) for _ in range(3))
+    argument = np.exp(log_argument)
+    if log_ratio is not None:
+        argument = np.where(np.abs(log_ratio) < 0.5, shape + shape * np.expm1(log_ratio), argument)
+    cdf, survival = gammainc(shape, argument), gammaincc(shape, argument)
+    log_cdf = np.where(cdf < 0.5, np.log(cdf), np.log1p(-survival))
+    log_survival = np.where(survival < 0.5, np.log(survival), np.log1p(-cdf))
+    if shape < 16:
+        log_kernel = shape * log_argument - argument - gammaln(shape)
+    else:
+        ratio = log_argument - log(shape) if log_ratio is None else log_ratio
+        log_kernel = (log(shape) / 2 - _LOG_TWO_PI_HALF - _stirling_error(shape)
+                      - shape * ratio**2 * _exp_remainder_factor(ratio))
+    log_kernel = np.where(np.isfinite(log_argument), log_kernel, -np.inf)
+    below_machine_range = (argument == 0) & np.isfinite(log_argument)
+    log_cdf = np.where(below_machine_range, shape * log_argument - gammaln(shape + 1), log_cdf)
+    log_survival = np.where(below_machine_range, np.log(-np.expm1(log_cdf)), log_survival)
+    tail_domain = (argument > 0) & np.isfinite(argument) & np.isfinite(log_kernel)
+    for values, upper in ((log_cdf, False), (log_survival, True)):
+        underflow = np.isneginf(values) & tail_domain
+        for index in np.flatnonzero(underflow):
+            values.flat[index] = log_kernel.flat[index] + _gamma_tail_integral(float(argument.flat[index]), shape, upper)
+    return log_cdf, log_survival, log_kernel
+
+
+def _gamma_inverse_log(log_cdf, log_survival, shape):
+    lower = log_cdf < -log(2)
+    inverse = np.where(lower, gammaincinv(shape, np.exp(log_cdf)), gammainccinv(shape, np.exp(log_survival)))
+    result = np.asarray(np.log(inverse))
+    target = np.where(lower, log_cdf, log_survival)
+    for index in np.flatnonzero(~np.isfinite(result) & np.isfinite(target)):
+        probability = target.flat[index]
+        tail_index = 0 if np.asarray(lower).flat[index] else 1
+        direction = 1 if tail_index == 0 else -1
+
+        def root(value):
+            return direction * (_gamma_logs(value, shape)[tail_index] - probability)
+
+        center = log(shape)
+        step = 1.0
+        while root(center - step) > 0 or root(center + step) < 0:
+            step *= 2
+        result.flat[index] = brentq(root, center - step, center + step, xtol=1e-12)
+    return result
+
+
+def _normal_limit(value, shape):
+    return (abs(shape) <= 1e-5) & (abs(shape) * np.maximum(1, np.abs(value))**3 <= 1e-3)
+
+
+def _general_gamma_logs(log_time, parameters):
+    location, log_scale, shape = parameters
+    value = (log_time - location) * np.exp(-log_scale)
+    if abs(shape) <= _FLOAT_EPS:
+        return log_ndtr(value), log_ndtr(-value), -value**2/2 - _LOG_TWO_PI_HALF - log_scale - log_time
+    normal = _normal_limit(value, shape)
+    log_cdf = np.empty_like(value)
+    log_survival = np.empty_like(value)
+    log_density = np.empty_like(value)
+    if np.any(normal):
+        # Expand the signed-shape density about the log-normal limit and integrate its moments.
+        w = value[normal]
+        square = w**2
+        log_phi = -square/2 - _LOG_TWO_PI_HALF
+        correction = shape * (square + 2)/6 - shape**2 * w * (square**2 + 2*square + 6)/72
+        lower, upper = log_ndtr(w), log_ndtr(-w)
+        log_cdf[normal] = lower + np.log1p(correction * np.exp(log_phi - lower))
+        log_survival[normal] = upper + np.log1p(-correction * np.exp(log_phi - upper))
+        log_density[normal] = (-square * _exp_remainder_factor(shape * w) - _LOG_TWO_PI_HALF
+                               - _stirling_error(shape**-2) - log_scale - log_time[normal])
+    if np.any(~normal):
+        ratio = shape * value[~normal]
+        size = shape**-2
+        lower, upper, kernel = _gamma_logs(np.log(size) + ratio, size, ratio)
+        log_cdf[~normal], log_survival[~normal] = (lower, upper) if shape > 0 else (upper, lower)
+        log_density[~normal] = kernel + log(abs(shape)) - log_scale - log_time[~normal]
+    return log_cdf, log_survival, log_density
+
+
 def _baseline_quantile(log_cdf, log_survival, log_hazard, parameters, distribution):
     if distribution == "exponential":
         return parameters[0] + log_hazard
@@ -100,7 +218,21 @@ def _baseline_quantile(log_cdf, log_survival, log_hazard, parameters, distributi
         return parameters[1] + log_hazard * np.exp(-parameters[0])
     if distribution == "loglogistic":
         return parameters[0] + (log_cdf - log_survival) * np.exp(-parameters[1])
+    if distribution == "gamma":
+        return parameters[1] + _gamma_inverse_log(log_cdf, log_survival, np.exp(parameters[0]))
     normal = np.where(log_cdf < -log(2), ndtri_exp(log_cdf), -ndtri_exp(log_survival))
+    if distribution == "generalgamma" and abs(parameters[2]) > _FLOAT_EPS:
+        shape = parameters[2]
+        limit = _normal_limit(normal, shape)
+        adjusted = np.asarray(normal).copy()
+        if np.any(limit):
+            z = normal[limit]
+            adjusted[limit] = z - shape * (z**2 + 2)/6 + shape**2 * z * (z**2 + 5)/36
+        if np.any(~limit):
+            lower, upper = (log_cdf, log_survival) if shape > 0 else (log_survival, log_cdf)
+            size = shape**-2
+            adjusted[~limit] = (_gamma_inverse_log(lower[~limit], upper[~limit], size) - log(size)) / shape
+        normal = adjusted
     return parameters[0] + np.exp(parameters[1]) * normal
 
 
@@ -116,14 +248,22 @@ def _baseline(log_time, parameters, distribution):
         log_cdf, log_survival = log_expit(odds), log_expit(-odds)
         log_cumulative = _log_cumulative(log_cdf, log_survival)
         log_hazard = log_shape + log_cdf - log_time
-    else:
+    elif distribution == "lnorm":
         location, log_scale = parameters
         z = (log_time - location) * np.exp(-log_scale)
         log_cdf, log_survival = log_ndtr(z), log_ndtr(-z)
         log_cumulative = _log_cumulative(log_cdf, log_survival)
         log_mills = np.where(z > 0, log(2 / pi) / 2 - np.log(erfcx(z / np.sqrt(2))),
-                             -0.5 * z * z - log(2 * pi) / 2 - log_survival)
+                             -0.5 * z * z - _LOG_TWO_PI_HALF - log_survival)
         log_hazard = log_mills - log_scale - log_time
+    else:
+        if distribution == "gamma":
+            log_cdf, log_survival, kernel = _gamma_logs(log_time - parameters[1], np.exp(parameters[0]))
+            log_density = kernel - log_time
+        else:
+            log_cdf, log_survival, log_density = _general_gamma_logs(log_time, parameters)
+        log_cumulative = _log_cumulative(log_cdf, log_survival)
+        log_hazard = log_density - log_survival
     return log_cdf, log_survival, log_cumulative, log_hazard
 
 
@@ -158,18 +298,26 @@ def _log_observations(log_left, log_right, exact, effect, parameters, distributi
 
 
 def _information(objective, coefficients):
-    # Finite differences of the unpenalized observed negative log likelihood.
-    steps = np.finfo(float).eps**0.25 * np.maximum(1.0, np.abs(coefficients))
-    moves = np.diag(steps)
-    information = np.empty((len(steps), len(steps)))
+    # Richardson extrapolation cancels the leading quadratic stencil error.
     value = objective(coefficients)
-    for i, dx in enumerate(moves):
-        information[i, i] = (objective(coefficients + dx) + objective(coefficients - dx) - 2 * value) / steps[i]**2
-        for j in range(i):
-            dy = moves[j]
-            cross = (objective(coefficients + dx + dy) + objective(coefficients - dx - dy)
-                     - objective(coefficients + dx - dy) - objective(coefficients - dx + dy))
-            information[i, j] = information[j, i] = cross / (4 * steps[i] * steps[j])
+    steps = _FLOAT_EPS**(1/6) * np.maximum(1.0, np.abs(coefficients))
+
+    def stencil(steps):
+        moves = np.diag(steps)
+        matrix = np.empty((len(steps), len(steps)))
+        for i, dx in enumerate(moves):
+            matrix[i, i] = (objective(coefficients + dx) + objective(coefficients - dx) - 2 * value) / steps[i]**2
+            for j in range(i):
+                dy = moves[j]
+                cross = (objective(coefficients + dx + dy) + objective(coefficients - dx - dy)
+                         - objective(coefficients + dx - dy) - objective(coefficients - dx + dy))
+                matrix[i, j] = matrix[j, i] = cross / (4 * steps[i] * steps[j])
+        return matrix
+
+    with np.errstate(invalid="ignore"):
+        information = (4 * stencil(steps / 2) - stencil(steps)) / 3
+    if not np.isfinite(information).all():
+        information = stencil(_FLOAT_EPS**0.25 * np.maximum(1.0, np.abs(coefficients)))
     if not np.isfinite(information).all():
         raise np.linalg.LinAlgError("the observed information is not finite")
     return information
@@ -183,6 +331,7 @@ def fit_interval_parametric(
     model: str = "ph",
     distribution: str = "weibull",
     weights: ArrayLike | None = None,
+    positive_shape: bool = False,
 ) -> IntervalParametricFit:
     """Fit an unpenalized PH, PO, or AFT model by interval likelihood.
 
@@ -190,9 +339,14 @@ def fit_interval_parametric(
     right for right censoring. Exact times must be positive. Finite intervals
     narrower than 1e-6 are evaluated at their midpoint as in icenReg.
     ``moderators`` is a finite numeric design without an intercept.
+    For ``generalgamma``, allow signed Q by default or constrain Q to be
+    positive as in icenReg. Both modes report parameters on the raw Q scale.
     """
     if distribution not in _BASELINE_NAMES or model not in ("ph", "po", "aft"):
-        raise ValueError("distribution must be exponential, weibull, loglogistic, or lnorm and model ph, po, or aft")
+        raise ValueError("distribution must be exponential, weibull, loglogistic, lnorm, gamma, or generalgamma "
+                         "and model ph, po, or aft")
+    if not isinstance(positive_shape, (bool, np.bool_)) or (positive_shape and distribution != "generalgamma"):
+        raise ValueError("positive_shape applies only to the generalgamma distribution")
     right = np.asarray(right)
     if right.dtype.kind in "biuf":
         right = np.where(np.isnan(right), np.inf, right)
@@ -236,9 +390,16 @@ def fit_interval_parametric(
     names = _BASELINE_NAMES[distribution]
     n_base = len(names)
 
+    def baseline_parameters(parameters):
+        baseline = parameters[:n_base].copy()
+        if positive_shape:
+            baseline[2] = np.exp(baseline[2])
+        return baseline
+
     def objective(parameters):
         effect = np.einsum("ij,j->i", design, parameters[n_base:])
-        log_obs = _log_observations(log_left, log_right, exact, effect, parameters[:n_base], distribution, model)
+        log_obs = _log_observations(log_left, log_right, exact, effect, baseline_parameters(parameters),
+                                    distribution, model)
         if not np.isfinite(log_obs).all():
             return np.inf
         return -float(np.sum(normalized * log_obs))
@@ -252,7 +413,10 @@ def fit_interval_parametric(
     covariance = cho_solve(cho_factor(information), np.eye(len(optimum.x))) / total_weight
     parameter_scale = np.r_[np.ones(n_base), scale]
     covariance = covariance / parameter_scale[:, None] / parameter_scale[None, :]
-    baseline = optimum.x[:n_base].copy()
+    baseline = baseline_parameters(optimum.x)
+    if positive_shape:
+        covariance[2] *= baseline[2]
+        covariance[:, 2] *= baseline[2]
     baseline[_LOCATION[distribution]] += anchor
     log_likelihood = -(optimum.fun * total_weight + anchor * weighting[exact].sum())
     return IntervalParametricFit(distribution, model, names, baseline, optimum.x[n_base:] / scale, covariance, center,

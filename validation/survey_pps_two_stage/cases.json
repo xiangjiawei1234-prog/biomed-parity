@@ -1,0 +1,5 @@
+[
+  {"id":"two_stage_survey_design","replicates":7,"seed":1409,"mse":true},
+  {"id":"stratified_fields_and_analysis_weights","replicates":8,"seed":643,"mse":false},
+  {"id":"certainty_parents_implicit_ssu","replicates":6,"seed":852,"mse":true}
+]

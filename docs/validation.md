@@ -1,6 +1,6 @@
 # 本地验证记录
 
-在 macOS arm64 本机运行。主要环境为 Python 3.12.7、NumPy 2.1.3、SciPy 1.14.1 和 R 4.5.3。开发快照 `31952a3` 启用实时 R 对照和本地可选参考库后，**2,059 项测试通过**，分六组执行，Python 警告视为错误。主要与最低依赖环境的默认套件均有 1,946 项通过，113 项实时 R 测试按配置跳过。该快照的 wheel 和源码包构建成功，已核对新增模块收录。下列专项证据也包含此快照之后的迁移，参考输入使用人工构造数据。
+在 macOS arm64 本机运行。主要环境为 Python 3.12.7、NumPy 2.1.3、SciPy 1.14.1 和 R 4.5.3。在 0.4.0 发布提交上启用实时 R 对照并将 Python 警告视为错误，**2,259 项测试通过**；28 项实时 R 测试因本机可选参考包缺失或版本不符按配置跳过。默认套件有 **2,138 项通过**，149 项实时 R 测试按配置跳过。该版本的 wheel 和源码包构建成功。下列专项证据包含此提交之前的迁移，参考输入使用人工构造数据。
 
 | 统计入口 | R 参考 | 覆盖 |
 | --- | --- | --- |
@@ -31,7 +31,7 @@
 | [生存终点样本量与日历](methods/group-sequential-survival.md) | gsDesign 3.11.0 | 15 个固定和组序贯场景，含分层入组、不同脱落率、事件目标和日历反算 |
 | [非比例风险加权 log-rank](methods/group-sequential-weighted-logrank.md) | gsDesign2 1.2.0、npsurvSS 1.1.0、mvtnorm | 5 个分层、非恒定风险或分段脱落的设计，独立核对得分矩、边界与越界概率 |
 | [加权 log-rank 样本量反算](methods/group-sequential-weighted-logrank-design.md) | gsDesign2 1.2.0、独立 R 求根 | 5 组连续入组量设计，核对分析时间、事件数、越界概率及目标把握度 |
-| [MaxCombo 越界与样本量](methods/group-sequential-maxcombo.md) | gsDesign2 1.2.0、独立 R 计算 | 5 个协方差和越界案例及 4 个固定日历反算案例，均含公开入口对照 |
+| [MaxCombo 越界与样本量](methods/group-sequential-maxcombo.md) 与 [固定日历反算](methods/group-sequential-maxcombo-design.md) | gsDesign2 1.2.0、独立 R 计算 | 5 个协方差和越界案例及 4 个固定日历反算案例，均含公开入口对照 |
 | [观察数据的 MaxCombo](methods/maxcombo-test.md) 与 [序贯检验](methods/maxcombo-sequential.md) | maxcombo 1.0、simtrial 1.1.0、独立 R | 6 组单期与 5 组序贯案例，含协方差、条件花费及界值 |
 | [组序贯重复推断](methods/group-sequential-inference.md) | gsDesign 3.11.0 | 10 组重复及序贯 p 值与正态重复区间 |
 | [组序贯预测把握度](methods/group-sequential-predictive.md) | gsDesign 3.11.0、独立 R | 6 组期中更新后的逐期概率，含极端 Z 值对数计算 |
@@ -44,7 +44,7 @@
 | [预测网格与置信带](methods/rms-prediction.md) | rms 8.2-1、multcomp 1.4-31 | 12 组数值与名义因子、样条、参考归零、Cox 定中心、点态与同时区间 |
 | [列线图分值](methods/nomogram.md) | rms 8.2-1 | 2 组样条、分类交互及线性和结局轴分值 |
 | [二元惩罚似然拟合](methods/rms-logistic.md) | rms 8.2-1 | 13 组系数、惩罚、协方差、有效自由度、加权和偏移量 |
-| [惩罚网格及连续优化](methods/rms-penalty.md) | rms 8.2-1、独立 R 优化 | 7 组 38 个网格点与 6 组连续案例，含权重、偏移量、目标自由度和 Gray 协方差 |
+| [惩罚网格及连续优化](methods/rms-penalty.md) 与 [连续选择](methods/rms-penalty-optimization.md) | rms 8.2-1、独立 R 优化 | 7 组 38 个网格点与 6 组连续案例，含权重、偏移量、目标自由度和 Gray 协方差 |
 | [按变量组快速向后筛选](methods/rms-fastbw.md) | rms 8.2-1、R `lm.fit` | 8 组及 22 个筛选步骤，含 9 次 OLS 直接重拟合 |
 | [重采样内的变量筛选](methods/rms-backward-validation.md) | rms 8.2-1 | 36 次重抽样、11 次仅截距模型，核对保留组、指标和区间 |
 | [标量及多参数合并](methods/mi-pooling.md) | mice 3.19.0，mitml 0.4-5 | 11 组标量推断、8 组总协方差及 D1/D2、4 组 D3/D4 嵌套似然 |
@@ -62,6 +62,7 @@
 | [调查 BRR/Fay 权重生成](methods/survey-brr.md) | survey 4.5 | 17 组 PSU 配对、拆分、合并、权重与协方差，另对照 186 个 Hadamard 矩阵 |
 | [调查 Bootstrap 权重生成](methods/survey-bootstrap.md) | survey 4.5 | 10 组方案、176 组抽样及 1,470 个因子，核对完整与调查域均值、总量与方差 |
 | [不等概率抽样 Bootstrap](methods/survey-pps-bootstrap.md) | svrep 0.9.2、survey 4.5 | 20 次单阶段 PPS 不放回重抽样，含分层、整群和必入单位 |
+| [两阶段 PPS 重复权重](methods/survey-pps-two-stage.md) | svrep 0.9.2、survey 4.5 | 两阶段 PPS 与 SRS 共 21 次固定重复，含次级层、必入 PSU、次级普查和调整权重 |
 | [重复权重 GLM](methods/survey-glm.md) | survey 4.5 | 7 组 Gaussian 和二元 quasibinomial，核对 17 个结果字段 |
 | [重复权重 GLM 的分布扩展](methods/survey-glm-families.md) | survey 4.5 | 8 组，含 Poisson、准 Poisson、Gamma 与分组准二项 |
 | [Gamma 恒等和倒数链接](methods/survey-gamma-links.md) | survey 4.5 | 8 组公开接口，含 Taylor、复制设计、偏移量与响应尺度协方差 |
@@ -88,6 +89,7 @@
 | [可逆多状态样条预测](methods/royston-parmar-multistate.md) | flexsurv 2.3.2、2.4.0、R deSolve | 4 条转移、2 个起点和 10 个预测时点，含转移矩阵及条件停留时间 |
 | [可逆多状态样条区间](methods/royston-parmar-multistate-bootstrap.md) | flexsurv 2.3.2、2.4.0、独立 R | 5 组对齐跨转移抽样及 10 个时点，核对逐次估计和区间 |
 | [半 Markov 样条预测](methods/royston-parmar-semimarkov.md) | flexsurv 2.3.2、2.4.0、独立 R | 3 组固定随机数重放及 2 组公开路径模拟，含起始已停留时间 |
+| [半 Markov 参数区间](methods/royston-parmar-semimarkov-bootstrap.md) | flexsurv 2.3.2、2.4.0、独立 R | 3 组参数、四时点与 12 条共享路径，含公开 `pmatrix.simfs`/`totlos.simfs` 区间对照 |
 | [高斯纵向–生存联合最大似然](methods/joint-gaussian.md) | JM 1.5-2、独立 R 积分和优化 | 3 组固定参数似然与 3 组拟合，含随机斜率、延迟进入、条件似然与协方差 |
 | [联合模型地标风险](methods/joint-prediction.md) | JMbayes2 0.6-6、独立 R 积分 | 5 组独立风险场景及 1,200 组公开模型抽样，核对风险均值和逐次条件概率 |
 | [地标 ROC、AUC 和 Brier](methods/joint-prediction-accuracy.md) | JMbayes2 0.6-6、survival 3.8-6 | 3 组及 12 套 1,001 点阈值网格，核对模型权重、IPCW、兼容模式和积分分数 |
@@ -99,7 +101,7 @@
 | [区间删失病例 Bootstrap](methods/interval-bootstrap.md) | icenReg 2.0.16 | 2 组 26 次成功重拟合及 1 次失败，核对系数、协方差与 Wald 推断 |
 | [区间删失整群 Bootstrap](methods/interval-cluster-bootstrap.md) | icenReg 2.0.16 | 两组 18 次重拟合及一次计划失败，核对不同群规模和保留组内权重 |
 | [区间删失生存预测的 Bootstrap](methods/interval-survival-bootstrap.md) | icenReg 2.0.16、独立 R | 21 次成功重拟合，含逐点百分位区间和两种尺度的有限网格同时带 |
-| [参数化区间删失回归](methods/interval-parametric.md) | icenReg 2.0.16、独立 R Hessian | 13 组，含四种分布、PH/PO/AFT、混合删失与权重 |
+| [参数化区间删失回归](methods/interval-parametric.md) | icenReg 2.0.16、独立 R Hessian | 22 组，含六种分布、PH/PO/AFT、负形状广义 Gamma、混合删失与权重 |
 | [竞争风险评分](methods/competing-risk-scores.md) | riskRegression 2026.03.11 | 4 个边际 KM 和 5 个反向 Cox 方案。九组对照兼容模式的 AUC 区间与影响函数，包括两个非默认目标原因案例 |
 | [竞争风险 ROC 与切点](methods/risk-roc.md) | riskRegression 2026.03.11、独立 R 扰动 | 15 条 ROC，含竞争原因、并列删失、逆 Cox 及切点预测值、标准误和逐人影响 |
 | [逆 Cox Efron 删失权重导数](methods/censoring-cox-efron.md) | survival 3.8-6 | 4 个逐记录权重扰动方案，核对并列删失、分层与空删失风险 |
@@ -108,6 +110,7 @@
 | [竞争风险袋外验证](methods/risk-bootstrap.md) | riskRegression 2026.03.11 | 3 组、21 次重拟合，核对袋外预测、评分、差值和 Bootstrap 区间 |
 | [竞争风险重抽样平均评分](methods/risk-resampled.md) | riskRegression 和 prodlim 2026.03.11 | 15 次袋外重抽样、7 组折分，核对留一 Brier、留对 AUC、区间和模型差 |
 | [竞争风险校准](methods/competing-risk-calibration.md) | riskRegression 和 prodlim 2026.03.11、KernSmooth | 7 组固定分组和 6 组自动带宽，含局部风险和逐行伪值对照 |
+| [竞争风险校准区间](methods/competing-calibration-bootstrap.md) | riskRegression 和 prodlim 2026.03.11 | 4 组、64 次固定病例重抽样，含逐点与同时区间及缺失抽样 |
 | [多状态准备](methods/mstate-prep.md) 与 [转移风险](methods/mstate-fit.md) | mstate 0.3.3 | 6 组常规宽表转换和 7 组风险拟合，其中 3 组串联验证最终状态概率与标准误 |
 | [转移特异协变量](methods/mstate-covariates.md) | mstate 0.3.3 | 5 组数值、分类或逻辑变量展开，含缺失值与短名 |
 | [多状态 Markov 检验](methods/mstate-markov.md) | mstate 0.3.3、survival 3.8-6 | 3 组轨迹及最优权重，5 个 Cox 协变量、偏移量和协方差设置 |

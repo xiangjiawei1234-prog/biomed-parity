@@ -28,6 +28,10 @@ class RoystonParmarSemiMarkov:
     n_paths: int
 
 
+class _PathStepExhaustion(ValueError):
+    """A simulated trajectory still needed a transition draw at the step limit."""
+
+
 @dataclass(frozen=True)
 class _Clock:
     destination: int
@@ -110,7 +114,7 @@ def _path_summaries(clocks, times, from_state, initial_age, size, depth, draws, 
             edges = clocks[j]
             if edges:
                 if step == depth:
-                    raise ValueError("a simulated path exhausted the available jump steps before the horizon")
+                    raise _PathStepExhaustion("a simulated path exhausted the available jump steps before the horizon")
                 if draws is None:
                     uniforms = np.maximum(rng.random((len(rows), len(edges))), np.nextafter(0., 1.))
                 else:
