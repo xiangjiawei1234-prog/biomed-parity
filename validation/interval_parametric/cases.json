@@ -1,0 +1,16 @@
+[
+  {"id":"exp_ph","distribution":"exponential","model":"ph","covariates":1},
+  {"id":"exp_po","distribution":"exponential","model":"po","covariates":2,"weighted":true},
+  {"id":"exp_aft","distribution":"exponential","model":"aft","covariates":2},
+  {"id":"weibull_ph","distribution":"weibull","model":"ph","covariates":2,"weighted":true},
+  {"id":"weibull_po","distribution":"weibull","model":"po","covariates":1},
+  {"id":"weibull_aft","distribution":"weibull","model":"aft","covariates":2,"weighted":true},
+  {"id":"loglogistic_ph","distribution":"loglogistic","model":"ph","covariates":2},
+  {"id":"loglogistic_po","distribution":"loglogistic","model":"po","covariates":2,"weighted":true},
+  {"id":"loglogistic_aft","distribution":"loglogistic","model":"aft","covariates":1},
+  {"id":"lnorm_ph","distribution":"lnorm","model":"ph","covariates":2},
+  {"id":"lnorm_po","distribution":"lnorm","model":"po","covariates":2,"weighted":true},
+  {"id":"lnorm_aft","distribution":"lnorm","model":"aft","covariates":2},
+  {"id":"baseline_missing_right","distribution":"weibull","model":"ph","covariates":0,
+   "weighted":true,"interval2":true}
+]
