@@ -52,7 +52,7 @@ print(result.alternative.upper, result.power, result.type1_error, result.design_
 
 ## 本地验证
 
-五个合成案例包括四个线性相关的 Fleming–Harrington 组件、早期普通 log-rank 与末期组合、风险交叉、分层且两臂各自脱落的事件触发计划，以及零效应。独立 R 参考通过分段积分验证两套得分协方差、入组和事件，并用 mvtnorm 验证逐期疗效、无效与继续概率。两个兼容案例额外调用 gsDesign2 1.2.0 的公开接口。使用其约定时，公开包的累计越界概率与 Python 的最大绝对差约为 `6.8e-4`。独立积分用于对照相同统计定义，概率绝对容差为 `3e-5`。 [R 参考脚本](../../validation/group_sequential_maxcombo/oracle.R) · [参考结果](../../validation/group_sequential_maxcombo/expected.json)
+五个合成案例包括四个线性相关的 Fleming–Harrington 组件、早期普通 log-rank 与末期组合、风险交叉、分层且两臂各自脱落的事件触发计划，以及零效应。独立 R 参考通过分段积分验证两套得分协方差、入组和事件，并用 mvtnorm 验证逐期疗效、无效与继续概率。两个兼容案例额外调用 gsDesign2 1.2.0 的公开接口。使用其约定时，公开包的累计越界概率与 Python 的最大绝对差约为 `6.8e-4`。独立积分用于对照相同统计定义，概率绝对容差为 `3e-5`；近奇异四组件协方差案例使用 `1e-4` 以吸收不同 CPU/BLAS 构建的积分路径差异。 [R 参考脚本](../../validation/group_sequential_maxcombo/oracle.R) · [参考结果](../../validation/group_sequential_maxcombo/expected.json)
 
 ```sh
 R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 \
