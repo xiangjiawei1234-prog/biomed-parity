@@ -1,0 +1,5 @@
+[
+  {"id": "correlated_slope", "seed": 221, "clusters": 28, "per_cluster": 16, "dimension": 2, "draws": 4200},
+  {"id": "two_slopes", "seed": 1382, "clusters": 38, "per_cluster": 22, "dimension": 3, "draws": 4200},
+  {"id": "singular_slope", "seed": 91, "clusters": 15, "per_cluster": 16, "dimension": 2, "draws": 4200, "singular": true}
+]

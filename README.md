@@ -102,7 +102,7 @@
 | 多状态 | `multistate.probtrans` | mstate 0.3.3 | 6 组占用概率；固定起点、固定终点、方差与协方差 |
 | 多重插补 | `chained_imputation.mice_impute` | mice 3.19.0 | 连续、二元、多分类、两层高斯与被动插补；按逐值对照、条件概率和分布矩验证 |
 | 多重插补 | `multilevel_imputation.impute_two_level_normal` | mice 3.19.0、pan 2.0 | 8 组设计逐项对照 + 6 组随机模型矩对照（每侧 2,200 次抽样，5σ 判定） |
-| 多重插补 | `multilevel_binary.impute_two_level_binary` | mice 3.19.0、lme4 2.0-1 | 3 组两层二元拟合、3 种簇抽样策略及链式调用 |
+| 多重插补 | `multilevel_binary.impute_two_level_binary` | mice 3.19.0、lme4 2.0-1 | 6 组两层二元拟合，含相关随机斜率、秩亏协方差、3 种簇抽样策略及链式调用 |
 | 多重插补 | `chained_imputation.mice_impute` 的 `mnar.norm`、`mnar.logreg` | mice 3.19.0 | 3 组连续和二元结局的非随机缺失偏移 |
 | 多重插补 | `imputation.pool_scalar`、`pool_parameters`、`pool_d1`–`pool_d4` | mice 3.19.0、mitml 0.4-5 | 标量、协方差、Wald、统计量及嵌套模型似然的合并 |
 | 抽样调查 | `survey_cox.svycoxph` | survey 4.5 | 12 个方案，含多阶段 Taylor 方差、亚总体、孤立 PSU、区间与设计自由度 |
