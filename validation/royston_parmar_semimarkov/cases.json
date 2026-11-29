@@ -1,0 +1,43 @@
+[
+  {
+    "id": "reversible_exponential",
+    "seed": 5132,
+    "states": ["well", "ill", "dead"],
+    "times": [0, 0.35, 1.25, 2.6, 4.8],
+    "initial_durations": [0.55, 0.9, 1.2],
+    "n_paths": 20000,
+    "edges": [
+      {"source": 0, "destination": 1, "dist": "exp", "parameters": [0.63]},
+      {"source": 0, "destination": 2, "dist": "exp", "parameters": [0.18]},
+      {"source": 1, "destination": 0, "dist": "exp", "parameters": [0.42]},
+      {"source": 1, "destination": 2, "dist": "exp", "parameters": [0.31]}
+    ]
+  },
+  {
+    "id": "reversible_mixed_survival_links",
+    "seed": 2684,
+    "states": ["well", "ill", "dead"],
+    "times": [0, 0.25, 0.95, 2.4, 5.2],
+    "initial_durations": [0.8, 0.45, 0],
+    "n_paths": 20000,
+    "edges": [
+      {"source": 0, "destination": 1, "dist": "weibull", "parameters": [0.72, 2.8]},
+      {"source": 0, "destination": 2, "dist": "lnorm", "parameters": [1.8, 0.73]},
+      {"source": 1, "destination": 0, "dist": "weibull", "parameters": [1.65, 2.15]},
+      {"source": 1, "destination": 2, "dist": "llogis", "parameters": [1.37, 2.6]}
+    ]
+  },
+  {
+    "id": "reversible_nonlinear_spline_replay",
+    "seed": 8691,
+    "states": ["well", "ill", "dead"],
+    "times": [0, 0.4, 1.1, 2.75, 5.2],
+    "initial_durations": [0.9, 0.65, 0],
+    "edges": [
+      {"source": 0, "destination": 1, "gamma": [-1.4, 0.91, 0.028], "knots": [-2, 0.1, 2.3], "scale": "hazard"},
+      {"source": 0, "destination": 2, "gamma": [-1.45, 0.8, -0.012], "knots": [-1.8, -0.1, 2], "scale": "normal"},
+      {"source": 1, "destination": 0, "gamma": [-1.1, 1.15, 0.014], "knots": [-2.1, 0.25, 2.2], "scale": "odds"},
+      {"source": 1, "destination": 2, "gamma": [-1.6, 1.34], "knots": [-2, 2.5], "scale": "hazard"}
+    ]
+  }
+]
