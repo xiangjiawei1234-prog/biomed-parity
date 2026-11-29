@@ -1,6 +1,6 @@
 """Survey-weighted Cox regression with multistage Taylor linearization."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from numbers import Real
 
 import numpy as np
@@ -8,6 +8,7 @@ from numpy.typing import ArrayLike, NDArray
 from scipy.stats import norm
 
 from ._cox import _RiskSets, _fit_likelihood
+from ._survey_cox_predict import SurveyCoxPrediction, _SurveyCoxPredictionState, _predict_survival
 from ._survey_taylor import _design_codes, _design_df, _recursive_variance
 from ._survival_inputs import _encode_labels, _event_vector, _fix_near_ties, _numeric_vector
 
@@ -27,6 +28,38 @@ class SurveyCoxResult:
     design_df: int
     residual_df: int
 
+
+@dataclass(frozen=True)
+class SurveyCoxModel(SurveyCoxResult):
+    """A survey Cox fit retaining the data needed for survival prediction."""
+
+    _prediction_state: _SurveyCoxPredictionState = field(repr=False, compare=False)
+
+    def predict_survival(
+        self,
+        covariates: ArrayLike,
+        *,
+        times: ArrayLike | None = None,
+        model_strata: ArrayLike | None = None,
+        se: bool = True,
+        convention: str = "linearization",
+    ) -> SurveyCoxPrediction:
+        """Predict survival curves with optional Taylor standard errors.
+
+        Return arrays with one row per covariate profile and one column per
+        time. Default times are the fitted event times. Supply the expected
+        baseline-hazard stratum of each profile for stratified fits.
+
+        The `linearization` convention uses Breslow baseline increments and
+        includes baseline and slope cross-covariance. The `survey_4.5`
+        convention matches `predict.svycoxph` for unstratified models,
+        including its separate tie handling for se=False.
+        """
+        return _predict_survival(
+            self._prediction_state, self.coefficients, self.covariance, covariates, times, model_strata, se, convention,
+        )
+
+
 def svycoxph(
     time: ArrayLike,
     status: ArrayLike,
@@ -42,6 +75,7 @@ def svycoxph(
     lonely_psu: str = "fail",
     ties: str = "efron",
     confidence_level: float = 0.95,
+    keep_model: bool = False,
 ) -> SurveyCoxResult:
     """Fit a right-censored weighted Cox model with recursive design covariance.
 
@@ -54,6 +88,7 @@ def svycoxph(
     By default the Taylor variance uses all supplied stages and rejects
     original noncertainty singleton strata. Set `ultimate_cluster=True`
     for first-stage variance, or select a different `lonely_psu` policy.
+    Set `keep_model=True` to retain the data needed for survival prediction.
     """
     weight = _numeric_vector(weights, "weights")
     count = len(weight)
@@ -61,6 +96,8 @@ def svycoxph(
         raise ValueError("sampling weights must be strictly positive")
     if not isinstance(ultimate_cluster, (bool, np.bool_)):
         raise ValueError("ultimate_cluster must be Boolean")
+    if not isinstance(keep_model, (bool, np.bool_)):
+        raise ValueError("keep_model must be Boolean")
     if lonely_psu not in ("fail", "remove", "certainty", "adjust", "average"):
         raise ValueError("lonely_psu must be fail, remove, certainty, adjust, or average")
     if ties not in ("efron", "breslow"):
@@ -88,11 +125,12 @@ def svycoxph(
     x = x[selected]
     x = _numeric_vector(x.ravel(), "covariates").reshape(x.shape)
     model_codes = np.zeros(len(times), dtype=int)
+    levels = None
     if model_strata is not None:
         model_strata = np.asarray(model_strata, dtype=object)
         if model_strata.shape != (count,):
             raise ValueError("model_strata must be one-dimensional and match time")
-        model_codes = _encode_labels(model_strata[selected], None, len(times), "model_strata")[1]
+        levels, model_codes = _encode_labels(model_strata[selected], None, len(times), "model_strata")
     clusters, groups, fractions = _design_codes(psu, strata, fpc, count)
 
     # Center and scale columns to keep Newton steps comparable across units.
@@ -125,8 +163,15 @@ def svycoxph(
         hazard_ratios = np.exp(coefficients)
         lower = np.exp(coefficients - critical * standard_errors)
         upper = np.exp(coefficients + critical * standard_errors)
-    return SurveyCoxResult(
+    result = SurveyCoxResult(
         coefficients, covariance, naive / np.outer(scales, scales), standard_errors,
         hazard_ratios, lower, upper, pvalues, float(likelihood), float(null),
         design_df, design_df - dimension + 1,
     )
+    if not keep_model:
+        return result
+    state = _SurveyCoxPredictionState(
+        times, event, x, weight, levels, model_codes, linearized, selected, clusters, groups, fractions,
+        ultimate_cluster, lonely_psu, ties,
+    )
+    return SurveyCoxModel(**vars(result), _prediction_state=state)
