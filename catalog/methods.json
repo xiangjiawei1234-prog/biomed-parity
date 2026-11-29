@@ -295,6 +295,7 @@
         "gsDesign",
         "gsProbability",
         "gsCP",
+        "gsPP",
         "sequentialPValue",
         "nSurv",
         "gsSurv",
@@ -965,7 +966,9 @@
       "r_entry_points": [
         "ic_np",
         "ic_sp",
+        "ic_par",
         "getSCurves",
+        "getFitEsts",
         "ir_clustBoot"
       ],
       "license": "LGPL (>= 2.0, < 3)",
@@ -1015,6 +1018,8 @@
         "fmsm",
         "pmatrix.fs",
         "totlos.fs",
+        "pmatrix.simfs",
+        "totlos.simfs",
         "survival::survexp"
       ],
       "license": "GPL-2.0-or-later",

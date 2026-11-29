@@ -10,7 +10,7 @@
 | [ROC DeLong](methods/roc-delong.md) | pROC 1.19.1 | 28 个 AUC、区间、配对及不配对场景 |
 | [部分 AUC 与 Bootstrap](methods/roc-bootstrap.md) | pROC 1.19.1 | 41 个完整/部分面积场景，61 次指定分层重抽样，含配对 Bootstrap 检验 |
 | [ROC 坐标与阈值区间](methods/roc-thresholds.md) | pROC 1.19.1 | 47 个坐标场景与 13 个固定重抽样区间场景；8214 行快照，坐标字段逐位一致 |
-| [固定操作点 ROC 比较](methods/roc-point-test.md) | pROC 1.19.1、MASS 7.3-65、logcondens 2.1.9 | 8 个场景和 344 次抽样，核对经验与平滑曲线、配对与独立比较 |
+| [固定操作点 ROC 比较](methods/roc-point-test.md) | pROC 1.19.1、MASS 7.3-65、logcondens 2.1.9 | 9 个场景和 387 次抽样，核对经验与平滑曲线、配对与独立比较 |
 | [Venkatraman 全曲线比较](methods/roc-venkatraman.md) | pROC 1.19.1 | 9 组、247 次 R 置换和 59 次合并比率复查，含六种并列秩方法 |
 | [ROC 自定义密度](methods/roc-custom-density.md) | pROC 1.19.1、MASS 7.3-65 | 6 组点估计与 5 种 Bootstrap 路线，含似然参数、协方差和 135 次固定抽样 |
 | [平滑 ROC 带宽选择](methods/roc-bandwidth.md) | R stats、pROC 1.19.1 | 12 组带宽、5 条曲线、4 个重采样设置和 112 次实际重拟合 |
@@ -34,6 +34,7 @@
 | [MaxCombo 越界与样本量](methods/group-sequential-maxcombo.md) | gsDesign2 1.2.0、独立 R 计算 | 5 个协方差和越界案例及 4 个固定日历反算案例，均含公开入口对照 |
 | [观察数据的 MaxCombo](methods/maxcombo-test.md) 与 [序贯检验](methods/maxcombo-sequential.md) | maxcombo 1.0、simtrial 1.1.0、独立 R | 6 组单期与 5 组序贯案例，含协方差、条件花费及界值 |
 | [组序贯重复推断](methods/group-sequential-inference.md) | gsDesign 3.11.0 | 10 组重复及序贯 p 值与正态重复区间 |
+| [组序贯预测把握度](methods/group-sequential-predictive.md) | gsDesign 3.11.0、独立 R | 6 组期中更新后的逐期概率，含极端 Z 值对数计算 |
 | [精确二项组序贯](methods/group-sequential-binomial.md) | gsDesign 3.11.0 | 10 组越界、条件概率、伤害、整数疗效界和 SPRT |
 | [精确二项疗效推断](methods/group-sequential-binomial-inference.md) | gsDesign 3.11.0、4.0.0 | 6 组重复和序贯 p 值及区间，5 组固定期次 Clopper–Pearson 区间 |
 | [逻辑回归验证](methods/logistic-validation.md) | rms 8.2-1 | 3 份数据及 R 选出的 53 次固定抽样。核对 11 个性能指标 |
@@ -63,6 +64,7 @@
 | [不等概率抽样 Bootstrap](methods/survey-pps-bootstrap.md) | svrep 0.9.2、survey 4.5 | 20 次单阶段 PPS 不放回重抽样，含分层、整群和必入单位 |
 | [重复权重 GLM](methods/survey-glm.md) | survey 4.5 | 7 组 Gaussian 和二元 quasibinomial，核对 17 个结果字段 |
 | [重复权重 GLM 的分布扩展](methods/survey-glm-families.md) | survey 4.5 | 8 组，含 Poisson、准 Poisson、Gamma 与分组准二项 |
+| [Gamma 恒等和倒数链接](methods/survey-gamma-links.md) | survey 4.5 | 8 组公开接口，含 Taylor、复制设计、偏移量与响应尺度协方差 |
 | [多阶段调查 GLM](methods/survey-glm-taylor.md) | survey 4.5 | 11 组，含五种分布、阶段抽样、缺失或调查域、偏移量和设计预测 |
 | [REML Meta 分析](methods/meta-reml.md) | metafor 5.0-1 | 19 个区间和假设检验场景，含 Knapp–Hartung 和异质性剖面似然 |
 | [多层 Meta 分析](methods/meta-multilevel.md) | metafor 5.0-1，clubSandwich 0.7.0 | 8 个相关采样及多层场景，含方差剖面区间、CR2 和 HTZ |
@@ -82,8 +84,10 @@
 | [多原因样条预测与驻留时间](methods/royston-parmar-competing.md) | flexsurv 2.3.2、2.4.0、独立 R | 3 组及 5 地标，含多个样条链接、背景死亡率与固定系数抽样 |
 | [个体条件样条预测与区间](methods/royston-parmar-prediction.md) | flexsurv 2.3.2、2.4.0、独立 R | 114 个点估计及 1,368 个参数抽样结果，含风险、RMST 和分位数 |
 | [替代自然样条基](methods/royston-parmar-splines2ns.md) | flexsurv 2.4.0、splines2 0.5.4 | 5 组模型及 3 组逐行参数，含双向基变换、分布及分位数 |
+| [替代自然样条回归](methods/royston-parmar-splines2ns.md#回归拟合与不确定性) | flexsurv 2.4.0、独立 R Hessian | 3 组合成数据拟合，含多个辅助基、混合删失、延迟入组及协方差 |
 | [可逆多状态样条预测](methods/royston-parmar-multistate.md) | flexsurv 2.3.2、2.4.0、R deSolve | 4 条转移、2 个起点和 10 个预测时点，含转移矩阵及条件停留时间 |
 | [可逆多状态样条区间](methods/royston-parmar-multistate-bootstrap.md) | flexsurv 2.3.2、2.4.0、独立 R | 5 组对齐跨转移抽样及 10 个时点，核对逐次估计和区间 |
+| [半 Markov 样条预测](methods/royston-parmar-semimarkov.md) | flexsurv 2.3.2、2.4.0、独立 R | 3 组固定随机数重放及 2 组公开路径模拟，含起始已停留时间 |
 | [高斯纵向–生存联合最大似然](methods/joint-gaussian.md) | JM 1.5-2、独立 R 积分和优化 | 3 组固定参数似然与 3 组拟合，含随机斜率、延迟进入、条件似然与协方差 |
 | [联合模型地标风险](methods/joint-prediction.md) | JMbayes2 0.6-6、独立 R 积分 | 5 组独立风险场景及 1,200 组公开模型抽样，核对风险均值和逐次条件概率 |
 | [地标 ROC、AUC 和 Brier](methods/joint-prediction-accuracy.md) | JMbayes2 0.6-6、survival 3.8-6 | 3 组及 12 套 1,001 点阈值网格，核对模型权重、IPCW、兼容模式和积分分数 |
@@ -95,6 +99,7 @@
 | [区间删失病例 Bootstrap](methods/interval-bootstrap.md) | icenReg 2.0.16 | 2 组 26 次成功重拟合及 1 次失败，核对系数、协方差与 Wald 推断 |
 | [区间删失整群 Bootstrap](methods/interval-cluster-bootstrap.md) | icenReg 2.0.16 | 两组 18 次重拟合及一次计划失败，核对不同群规模和保留组内权重 |
 | [区间删失生存预测的 Bootstrap](methods/interval-survival-bootstrap.md) | icenReg 2.0.16、独立 R | 21 次成功重拟合，含逐点百分位区间和两种尺度的有限网格同时带 |
+| [参数化区间删失回归](methods/interval-parametric.md) | icenReg 2.0.16、独立 R Hessian | 13 组，含四种分布、PH/PO/AFT、混合删失与权重 |
 | [竞争风险评分](methods/competing-risk-scores.md) | riskRegression 2026.03.11 | 4 个边际 KM 和 5 个反向 Cox 方案。九组对照兼容模式的 AUC 区间与影响函数，包括两个非默认目标原因案例 |
 | [竞争风险 ROC 与切点](methods/risk-roc.md) | riskRegression 2026.03.11、独立 R 扰动 | 15 条 ROC，含竞争原因、并列删失、逆 Cox 及切点预测值、标准误和逐人影响 |
 | [逆 Cox Efron 删失权重导数](methods/censoring-cox-efron.md) | survival 3.8-6 | 4 个逐记录权重扰动方案，核对并列删失、分层与空删失风险 |

@@ -128,7 +128,8 @@
         "非比例风险下分层加权 log-rank 得分矩、信息量和首次越界，含分段脱落与固定无效界",
         "从目标把握度反算共同入组率倍数、入组人数和逐期事件数，含固定日历或信息时间",
         "MaxCombo 零假设及备择协方差、任意期次活跃权重、越界概率和固定日历样本量反算",
-        "观察数据的单期及嵌套多期 MaxCombo，含风险集并列处理、联合协方差与条件/累计花费"
+        "观察数据的单期及嵌套多期 MaxCombo，含风险集并列处理、联合协方差与条件/累计花费",
+        "gsPP 的期中效应后验加权及逐期预测疗效、下界越界与继续观察概率"
       ],
       "evidence": [
         "docs/methods/group-sequential.md",
@@ -141,10 +142,11 @@
         "docs/methods/group-sequential-maxcombo.md",
         "docs/methods/group-sequential-maxcombo-design.md",
         "docs/methods/maxcombo-test.md",
-        "docs/methods/maxcombo-sequential.md"
+        "docs/methods/maxcombo-sequential.md",
+        "docs/methods/group-sequential-predictive.md"
       ],
       "remaining": [
-        "正态伤害界和二项无效/伤害界校准、预测把握度及其他阶段排序规则",
+        "正态伤害界和二项无效/伤害界校准、其他阶段排序规则",
         "整数样本规划、无效边界自动花费、允许任意替代漂移或自适应时点的设计"
       ]
     },
@@ -220,6 +222,7 @@
         "整群共同校准乘数、嵌套阶段局部总量、递归多阶段 Taylor 协方差",
         "Poisson、准 Poisson、Gamma 和分组准二项复制权重 GLM",
         "五种 GLM 分布的单阶段与多阶段 Taylor 推断，含调查域及设计预测协方差",
+        "Gamma 恒等及倒数链接的 Taylor 与复制设计拟合、偏移量和响应尺度预测",
         "单阶段分层 PPS 不放回的 Rao–Wu–Yue–Beaumont Bootstrap，含群组、必入单位与分析权重"
       ],
       "evidence": [
@@ -235,10 +238,11 @@
         "docs/methods/survey-calibration-stages.md",
         "docs/methods/survey-glm-families.md",
         "docs/methods/survey-glm-taylor.md",
+        "docs/methods/survey-gamma-links.md",
         "docs/methods/survey-pps-bootstrap.md"
       ],
       "remaining": [
-        "多阶段不等概率抽样 Bootstrap、非对数 Gamma 链接、其他族和复杂抽样预测曲线"
+        "多阶段不等概率抽样 Bootstrap、其他族和复杂抽样预测曲线"
       ]
     },
     "mice-multiple-imputation": {
@@ -364,7 +368,8 @@
         "加权 Turnbull 最大交集、端点精确识别、区间质量和生存概率界",
         "ic_sp 固定设计比例风险及比例优势系数、分数权重、区间分布和预测",
         "病例及整群 Bootstrap 的系数协方差、保留组内权重与 Wald 推断",
-        "固定时间与协变量的生存概率界、Bootstrap 逐点区间与有限网格同时带"
+        "固定时间与协变量的生存概率界、Bootstrap 逐点区间与有限网格同时带",
+        "四种分布的参数化 PH、PO 和 AFT，含混合删失、权重、预测与协方差"
       ],
       "evidence": [
         "docs/methods/interval-censoring.md",
@@ -373,10 +378,11 @@
         "validation/interval_regression/expected.json",
         "docs/methods/interval-bootstrap.md",
         "docs/methods/interval-cluster-bootstrap.md",
-        "docs/methods/interval-survival-bootstrap.md"
+        "docs/methods/interval-survival-bootstrap.md",
+        "docs/methods/interval-parametric.md"
       ],
       "remaining": [
-        "参数模型、分层与截断、超出固定网格的生存曲线推断"
+        "Gamma 和广义 Gamma 参数模型、分层与截断、超出固定网格的生存曲线推断"
       ]
     },
     "flexsurv-parametric-spline": {
@@ -393,7 +399,8 @@
         "个体条件生存、瞬时风险、累计风险、RMST、分位数及参数 Bootstrap",
         "可逆 Markov 图的样条转移矩阵和从指定时点起算的状态停留时间",
         "相关跨转移参数 Bootstrap 的状态概率和停留时间区间",
-        "splines2ns 参数的分布与分位数、双向样条基变换"
+        "splines2ns 双向基变换、分布和分位数、含多列位置及多个辅助基的回归拟合与推断",
+        "半 Markov 模型的重置时钟路径模拟、起始已停留时间及状态停留时间"
       ],
       "evidence": [
         "docs/methods/royston-parmar.md",
@@ -407,11 +414,11 @@
         "docs/methods/royston-parmar-prediction.md",
         "docs/methods/royston-parmar-multistate.md",
         "docs/methods/royston-parmar-multistate-bootstrap.md",
-        "docs/methods/royston-parmar-splines2ns.md"
+        "docs/methods/royston-parmar-splines2ns.md",
+        "docs/methods/royston-parmar-semimarkov.md"
       ],
       "remaining": [
-        "多列与多 ancillary 设计、splines2ns 原尺度拟合及推断",
-        "半 Markov 预测、旧式插值死亡率表"
+        "半 Markov 的参数区间和时变协变量、旧式插值死亡率表"
       ]
     },
     "jmbayes2-joint-model": {
