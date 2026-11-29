@@ -1,6 +1,6 @@
 # survey 的加权 Cox 回归
 
-Python 入口为 `biomed_parity.survey_cox.svycoxph`。支持右删失、数值设计矩阵、正抽样权重、一阶段分层聚类抽样、有限总体修正，以及独立设置的基线风险模型分层。Efron 和 Breslow 两种并列事件算法可选。 [survey 手册](https://r-survey.r-forge.r-project.org/pkgdown/docs/reference/svycoxph.html) · [带权 Cox 与抽样解释](https://www.mayo.edu/research/documents/biostat-58pdf/doc-10027288)
+Python 入口为 `biomed_parity.survey_cox.svycoxph`。支持右删失、数值设计矩阵、正抽样权重、单阶段或多阶段分层聚类抽样、有限总体修正，以及独立设置的基线风险模型分层。Efron 和 Breslow 两种并列事件算法可选。 [survey 手册](https://r-survey.r-forge.r-project.org/pkgdown/docs/reference/svycoxph.html) · [带权 Cox 与抽样解释](https://www.mayo.edu/research/documents/biostat-58pdf/doc-10027288)
 
 ```python
 from biomed_parity.survey_cox import svycoxph
@@ -16,13 +16,17 @@ fit = svycoxph(
 print(fit.hazard_ratios, fit.covariance)
 ```
 
-每行一个观测。分类变量应在调用前编码为数值列，设计矩阵无需截距。权重以样本均值归一化，对应 `rescale=TRUE`。估计的 Cox 得分按个体线性化，在每个抽样分层内按 PSU 加总、中心化并作小样本修正。可选 `fpc` 传各行所属抽样分层的第一阶段抽样比例，分层内保持恒定。默认等价于无有限总体修正。孤立 PSU 若无确定性抽样信息会报错。
+每行一个观测。分类变量应在调用前编码为数值列，设计矩阵无需截距。权重以模型样本均值归一化，对应 `rescale=TRUE`。估计的 Cox 得分在个体层面线性化，并在每个抽样层内按 PSU 加总、中心化及作小样本修正。
+
+多阶段设计将 `psu`、`strata` 和 `fpc` 按行与观测对齐，每列对应一个抽样阶段。同一父单位及子层中的抽样比例须保持恒定。省略抽样层或比例的尾列分别代表不分层或放回抽样。默认沿嵌套抽样单元递归计算 Taylor 方差，`ultimate_cluster=True` 只用首阶段。原设计中只有一个非必入单位的层默认报错，也可用 `lonely_psu` 选择 `remove`、`certainty`、`adjust` 或 `average`。 [多阶段 Taylor 方差](https://search.r-project.org/CRAN/refmans/survey/html/svyrecvar.html)
+
+传入布尔掩码 `subset` 估计亚总体。模型拟合使用掩码选中的观测，抽样方差仍保留各贡献层在原始设计中的单位数，域外行的线性化贡献为零。设计自由度按域内出现的首阶段单位和抽样层计算。域外的随访时间、结局和模型列可以缺失。
 
 返回回归系数、模型协方差、设计调整协方差、标准误、风险比、正态 Wald 风险比区间和 p 值、部分对数似然以及设计和残差自由度。R 回放使用 `method="breslow"` 或 `method="efron"` 指定并列事件算法。抽样分层 `strata` 与模型基线风险分层 `model_strata` 可分别传入。
 
-多阶段和两阶段抽样、复制权重、抽样子域、含时变协变量的起止时间记录、惩罚模型及分层预测曲线仍待验证。
+两相抽样、复制权重、含时变协变量的起止时间记录、惩罚模型及预测曲线仍待迁移。
 
-本地使用 R 4.5.3、survey 4.5 和 survival 3.8-6，验证五个 72 行人工方案，核对设计和朴素协方差在内的 12 个字段。另验证重排行及统一缩放权重后的结果不变。
+本地使用 R 4.5.3、survey 4.5 和 survival 3.8-6，核对五个单阶段方案及七个两阶段或三阶段方案。多阶段方案包含基线风险模型分层、部分抽样层仅保留一个 PSU 的亚总体、首阶段近似和三种孤立 PSU 方差策略。七个方案的系数最大绝对差为 `4.45e-15`，设计协方差最大绝对差为 `1.50e-15`。另验证重排、权重全局缩放及多阶段方差增量。
 
 ```sh
 R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 .venv/bin/python -m pytest tests/test_survey_cox.py

@@ -8,11 +8,11 @@ import warnings
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
+from ._survey_taylor import _stage_groups, _survey_covariance, _variance_codes
 from ._survival_inputs import _encode_labels
 from .survey_calibration import (
     SurveyCalibrationResult, _calibration_bounds, _calibration_inputs, _numeric, calibrate,
 )
-from .survey_cox import _survey_covariance
 from .survey_replicates import SurveyReplicateDesign
 
 
@@ -195,18 +195,6 @@ def calibrate_cluster_replicates(
         calibrated.__dict__["design_df"] = design.design_df
     return calibrated
 
-
-def _stage_groups(clusters, n):
-    labels = np.asarray(clusters, dtype=object)
-    if labels.ndim == 1:
-        labels = labels[:, None]
-    if labels.ndim != 2 or len(labels) != n or not labels.shape[1]:
-        raise ValueError("clusters must have one row per unit and one column per stage")
-    for index, column in enumerate(labels.T, start=1):
-        _encode_labels(column, None, n, f"clusters at stage {index}")
-    return labels
-
-
 def _stage_probabilities(probabilities, n, stage):
     values = _numeric(probabilities, "stage_probabilities")
     if values.ndim == 1:
@@ -277,13 +265,6 @@ def calibrate_within_stage(
         multipliers[rows] = fit.multipliers
         fits[key] = fit
     return SurveyStageCalibration(weights * multipliers, multipliers, prefix_weights, int(stage), fits)
-
-
-def _variance_codes(labels, n):
-    return np.column_stack([
-        _encode_labels(column, None, n, "sampling labels")[1] for column in labels.T
-    ])
-
 
 def calibrated_stage_total(
     values: ArrayLike,

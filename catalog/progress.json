@@ -216,7 +216,7 @@
     "survey-complex-design": {
       "status": "native_validated",
       "covered": [
-        "svycoxph 首阶段 Taylor 方差，Efron/Breslow",
+        "svycoxph 单阶段和多阶段 Taylor 方差、Efron/Breslow、调查域和孤立 PSU 策略",
         "twophase 两阶段均值与总量估计",
         "svrepdesign 九种已有重复权重设计的均值、总量、协方差及调查域",
         "线性、raking、logit 有界校准、重复权重再校准和一阶段 Taylor 总量",
@@ -252,7 +252,7 @@
         "docs/methods/survey-rwyb.md"
       ],
       "remaining": [
-        "同一阶段不同层使用不同抽样方法、Antal–Tillé Bootstrap、复杂抽样 Cox 预测曲线和 GLM 其他族"
+        "同一阶段不同层使用不同抽样方法、Antal–Tillé Bootstrap、Cox 预测曲线与复制设计、GLM 其他族"
       ]
     },
     "mice-multiple-imputation": {

@@ -12,7 +12,7 @@ from scipy.optimize import minimize
 from scipy.special import expit
 
 from ._survival_inputs import _encode_labels
-from .survey_cox import _survey_covariance
+from ._survey_taylor import _survey_covariance
 from .survey_replicates import SurveyReplicateDesign
 
 

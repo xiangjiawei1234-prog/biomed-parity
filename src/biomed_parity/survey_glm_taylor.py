@@ -10,8 +10,7 @@ from numpy.typing import ArrayLike, NDArray
 from scipy.special import expit
 from scipy.stats import t as student_t
 
-from .survey_calibration_stages import _stage_groups, _variance_codes
-from .survey_cox import _survey_covariance
+from ._survey_taylor import _design_codes, _design_df, _recursive_variance
 from .survey_glm import (
     _gamma_nonlog_mean,
     _linear_predictor,
@@ -128,75 +127,6 @@ class SurveyTaylorGLMResult:
         with np.errstate(invalid="ignore"):
             margin = student_t.isf((1 - confidence_level) / 2, self.inference_df) * errors
             return SurveyTaylorGLMPrediction(prediction, errors, prediction - margin, prediction + margin, covariance)
-
-
-def _design_codes(psu, strata, fpc, n):
-    labels = np.arange(n)[:, None] if psu is None else _stage_groups(psu, n)
-    clusters = _variance_codes(labels, n)
-    groups = np.zeros_like(clusters)
-    fractions = np.zeros(clusters.shape)
-    if strata is not None:
-        stage_labels = _stage_groups(strata, n)
-        if stage_labels.shape[1] > clusters.shape[1]:
-            raise ValueError("strata cannot specify more stages than psu")
-        groups[:, :stage_labels.shape[1]] = _variance_codes(stage_labels, n)
-    if fpc is not None:
-        supplied = _numeric(fpc, "fpc")
-        if supplied.ndim == 1:
-            supplied = supplied[:, None]
-        if (supplied.ndim != 2 or len(supplied) != n or not 1 <= supplied.shape[1] <= clusters.shape[1]
-                or not np.isfinite(supplied).all() or np.any((supplied < 0) | (supplied > 1))):
-            raise ValueError("fpc must contain row-by-stage sampling fractions in [0, 1]")
-        fractions[:, :supplied.shape[1]] = supplied
-    return clusters, groups, fractions
-
-
-def _group_rows(rows, labels):
-    ordered = rows[np.argsort(labels[rows], kind="stable")]
-    edges = np.flatnonzero(np.diff(labels[ordered])) + 1
-    return np.split(ordered, edges)
-
-
-def _recursive_variance(influence, included, clusters, strata, fractions, ultimate_cluster, lonely_psu):
-    dimension = influence.shape[1]
-
-    def stage_variance(rows, stage):
-        covariance = np.zeros((dimension, dimension))
-        cells = [group for group in _group_rows(rows, strata[:, stage]) if included[group].any()]
-        sampled = [_group_rows(group, clusters[:, stage]) for group in cells]
-        n_strata = len(cells)
-        counted = n_strata
-        if lonely_psu == "adjust" and n_strata:
-            center = influence[rows].sum(axis=0) / sum(map(len, sampled))
-        for group, units in zip(cells, sampled, strict=True):
-            fraction = fractions[group[0], stage]
-            if np.any(fractions[group, stage] != fraction):
-                raise ValueError("fpc must be constant within each stratum and parent sampling unit")
-            if 1 - fraction >= 1e-7:
-                if len(units) > 1 or lonely_psu == "fail":
-                    component, _ = _survey_covariance(
-                        influence[group], strata[group, stage], clusters[group, stage], fractions[group, stage],
-                    )
-                    covariance += component
-                elif lonely_psu == "adjust":
-                    residual = influence[group].sum(axis=0) - center
-                    covariance += (1 - fraction) * np.outer(residual, residual)
-                elif lonely_psu == "average":
-                    counted -= 1
-        if counted < n_strata:
-            covariance = covariance * (n_strata / counted) if counted else np.full_like(covariance, np.nan)
-
-        if not ultimate_cluster and stage + 1 < clusters.shape[1]:
-            for group, units in zip(cells, sampled, strict=True):
-                fraction = fractions[group[0], stage]
-                if fraction > 0:
-                    for unit in units:
-                        if included[unit].any():
-                            covariance += fraction * stage_variance(unit, stage + 1)
-        return covariance
-
-    return stage_variance(np.arange(len(included)), 0)
-
 
 def _response_and_trials(y, family):
     if y.ndim == 2:
@@ -347,9 +277,7 @@ def svyglm_taylor(
     covariance = _recursive_variance(
         influence, included, clusters, groups, fractions, ultimate_cluster, lonely_psu,
     )
-    positive = included & (weights > 0)
-    first_stage = np.column_stack((groups[positive, 0], clusters[positive, 0]))
-    design_df = len(np.unique(first_stage, axis=0)) - len(np.unique(first_stage[:, 0]))
+    design_df = _design_df(clusters, groups, included & (weights > 0))
     residual_df = design_df + 1 - len(estimate)
     inference_df = float(residual_df if df_resid is None else df_resid)
     errors = np.sqrt(np.diag(covariance))

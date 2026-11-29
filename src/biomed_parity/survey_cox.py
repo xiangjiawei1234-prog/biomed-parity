@@ -1,4 +1,4 @@
-"""Survey-weighted Cox regression with first-stage Taylor linearization."""
+"""Survey-weighted Cox regression with multistage Taylor linearization."""
 
 from dataclasses import dataclass
 from numbers import Real
@@ -8,6 +8,7 @@ from numpy.typing import ArrayLike, NDArray
 from scipy.stats import norm
 
 from ._cox import _RiskSets, _fit_likelihood
+from ._survey_taylor import _design_codes, _design_df, _recursive_variance
 from ._survival_inputs import _encode_labels, _event_vector, _fix_near_ties, _numeric_vector
 
 
@@ -26,31 +27,6 @@ class SurveyCoxResult:
     design_df: int
     residual_df: int
 
-
-def _survey_covariance(linearized, strata, psu, fpc):
-    dimension = linearized.shape[1]
-    covariance = np.zeros((dimension, dimension))
-    design_df = 0
-    for stratum in np.unique(strata):
-        mask = strata == stratum
-        fractions = fpc[mask]
-        fraction = float(fractions[0])
-        if np.any(fractions != fraction):
-            raise ValueError("fpc sampling fraction must be constant within each stratum")
-        clusters, indices = np.unique(psu[mask], return_inverse=True)
-        count = len(clusters)
-        design_df += count - 1
-        if fraction == 1:
-            continue
-        if count < 2:
-            raise ValueError("a sampling stratum has only one non-certainty PSU")
-        totals = np.zeros((count, dimension))
-        np.add.at(totals, indices, linearized[mask])
-        centered = totals - totals.mean(axis=0)
-        covariance += ((1 - fraction) * count / (count - 1)) * (centered.T @ centered)
-    return covariance, design_df
-
-
 def svycoxph(
     time: ArrayLike,
     status: ArrayLike,
@@ -61,48 +37,63 @@ def svycoxph(
     strata: ArrayLike | None = None,
     model_strata: ArrayLike | None = None,
     fpc: ArrayLike | None = None,
+    subset: ArrayLike | None = None,
+    ultimate_cluster: bool = False,
+    lonely_psu: str = "fail",
     ties: str = "efron",
     confidence_level: float = 0.95,
 ) -> SurveyCoxResult:
-    """Fit a right-censored weighted Cox model with one-stage design covariance.
+    """Fit a right-censored weighted Cox model with recursive design covariance.
 
     Use one row per observation and strictly positive sampling weights. Supply
-    sampling stratum and PSU IDs separately from baseline-hazard model strata.
-    If supplied, fpc contains first-stage sampling fractions by observation.
+    sampling unit IDs, stratum IDs and FPC fractions in vectors or matrices
+    with successive stages in columns. Baseline-hazard model strata are
+    specified separately. A Boolean domain mask selects the model rows while
+    retaining the original unit counts in contributing sampling strata.
+
+    By default the Taylor variance uses all supplied stages and rejects
+    original noncertainty singleton strata. Set `ultimate_cluster=True`
+    for first-stage variance, or select a different `lonely_psu` policy.
     """
-    times = _numeric_vector(time, "time")
-    event = _event_vector(status)
     weight = _numeric_vector(weights, "weights")
-    count = len(times)
-    x = np.asarray(covariates)
-    if x.ndim == 1:
-        x = x[:, None]
-    if (
-        x.ndim != 2 or len(x) != count or x.shape[1] == 0
-        or x.dtype.kind not in "buif" or not np.isfinite(x).all()
-    ):
-        raise ValueError("covariates must contain finite numeric columns aligned with time")
-    if not (len(event) == len(weight) == count):
-        raise ValueError("time, status and weights must all have the same length")
-    if np.any(times < 0) or not event.any():
-        raise ValueError("nonnegative follow-up and at least one event are required")
+    count = len(weight)
     if np.any(weight <= 0):
         raise ValueError("sampling weights must be strictly positive")
+    if not isinstance(ultimate_cluster, (bool, np.bool_)):
+        raise ValueError("ultimate_cluster must be Boolean")
+    if lonely_psu not in ("fail", "remove", "certainty", "adjust", "average"):
+        raise ValueError("lonely_psu must be fail, remove, certainty, adjust, or average")
     if ties not in ("efron", "breslow"):
         raise ValueError("ties must be 'efron' or 'breslow'")
     if not isinstance(confidence_level, Real) or not 0 < confidence_level < 1:
         raise ValueError("confidence_level must be between 0 and 1")
-
-    sampling_codes = np.zeros(count, dtype=int) if strata is None else _encode_labels(
-        strata, None, count, "strata"
-    )[1]
-    psu_codes = np.arange(count) if psu is None else _encode_labels(psu, None, count, "psu")[1]
-    model_codes = np.zeros(count, dtype=int) if model_strata is None else _encode_labels(
-        model_strata, None, count, "model_strata"
-    )[1]
-    fractions = np.zeros(count) if fpc is None else _numeric_vector(fpc, "fpc")
-    if len(fractions) != count or np.any((fractions < 0) | (fractions > 1)):
-        raise ValueError("fpc must contain one sampling fraction in [0, 1] per observation")
+    selected = np.ones(count, dtype=bool) if subset is None else np.asarray(subset)
+    if selected.shape != (count,) or selected.dtype.kind != "b":
+        raise ValueError("subset must be a Boolean mask with one row per design observation")
+    if not selected.any():
+        raise ValueError("subset must select at least one observation")
+    time, status = np.asarray(time), np.asarray(status)
+    if time.shape != (count,) or status.shape != (count,):
+        raise ValueError("time, status and weights must all have the same length")
+    times = _numeric_vector(time[selected], "time")
+    event = _event_vector(status[selected])
+    if np.any(times < 0) or not event.any():
+        raise ValueError("nonnegative follow-up and at least one event are required")
+    weight = weight[selected]
+    x = np.asarray(covariates)
+    if x.ndim == 1:
+        x = x[:, None]
+    if x.ndim != 2 or len(x) != count or x.shape[1] == 0:
+        raise ValueError("covariates must contain finite numeric columns aligned with time")
+    x = x[selected]
+    x = _numeric_vector(x.ravel(), "covariates").reshape(x.shape)
+    model_codes = np.zeros(len(times), dtype=int)
+    if model_strata is not None:
+        model_strata = np.asarray(model_strata, dtype=object)
+        if model_strata.shape != (count,):
+            raise ValueError("model_strata must be one-dimensional and match time")
+        model_codes = _encode_labels(model_strata[selected], None, len(times), "model_strata")[1]
+    clusters, groups, fractions = _design_codes(psu, strata, fpc, count)
 
     # Center and scale columns to keep Newton steps comparable across units.
     scales = x.std(axis=0)
@@ -123,8 +114,10 @@ def svycoxph(
     for subset in sets:
         scores[subset.order] = subset.evaluate(beta, ties, linearize=True)
     coefficients = beta / scales
-    linearized = (scores @ naive) / scales
-    covariance, design_df = _survey_covariance(linearized, sampling_codes, psu_codes, fractions)
+    linearized = np.zeros((count, dimension))
+    linearized[selected] = (scores @ naive) / scales
+    covariance = _recursive_variance(linearized, selected, clusters, groups, fractions, ultimate_cluster, lonely_psu)
+    design_df = _design_df(clusters, groups, selected)
     standard_errors = np.sqrt(np.diag(covariance))
     critical = norm.isf((1 - confidence_level) / 2)
     with np.errstate(divide="ignore", invalid="ignore", over="ignore"):

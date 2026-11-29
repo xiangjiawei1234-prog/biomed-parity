@@ -1,0 +1,9 @@
+[
+  {"id": "two_stages", "stages": 2, "ties": "breslow"},
+  {"id": "three_stages_stratified", "stages": 3, "ties": "efron", "model_strata": true},
+  {"id": "domain", "stages": 3, "ties": "efron", "domain": true},
+  {"id": "domain_ultimate_cluster", "stages": 3, "ties": "efron", "domain": true, "ultimate_cluster": true},
+  {"id": "lonely_adjust", "stages": 3, "ties": "efron", "lonely": "adjust"},
+  {"id": "lonely_average", "stages": 3, "ties": "efron", "lonely": "average"},
+  {"id": "lonely_remove", "stages": 3, "ties": "efron", "lonely": "remove"}
+]

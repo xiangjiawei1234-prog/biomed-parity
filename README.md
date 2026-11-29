@@ -104,7 +104,7 @@
 | 多重插补 | `multilevel_binary.impute_two_level_binary` | mice 3.19.0、lme4 2.0-1 | 3 组两层二元拟合、3 种簇抽样策略及链式调用 |
 | 多重插补 | `chained_imputation.mice_impute` 的 `mnar.norm`、`mnar.logreg` | mice 3.19.0 | 3 组连续和二元结局的非随机缺失偏移 |
 | 多重插补 | `imputation.pool_scalar`、`pool_parameters`、`pool_d1`–`pool_d4` | mice 3.19.0、mitml 0.4-5 | 标量、协方差、Wald、统计量及嵌套模型似然的合并 |
-| 抽样调查 | `survey_cox.svycoxph` | survey 4.5 | 5 个方案；加权偏似然、Taylor 方差、区间与设计自由度 |
+| 抽样调查 | `survey_cox.svycoxph` | survey 4.5 | 12 个方案，含多阶段 Taylor 方差、亚总体、孤立 PSU、区间与设计自由度 |
 | 抽样调查 | `survey_twophase.survey_twophase` | survey 4.5 | 10 种设计；两阶段均值与总量、分层、整群与有限总体校正 |
 | 抽样调查 | `survey_replicates.svrepdesign` | survey 4.5 | 14 组给定重复权重设计，含均值、总量、协方差和调查域 |
 | 抽样调查 | `survey_calibration.calibrate`、`calibrate_replicates`、`calibrated_total` | survey 4.5 | 15 组线性、raking 和 logit 校准，含有限界、重复权重和 Taylor 方差 |
