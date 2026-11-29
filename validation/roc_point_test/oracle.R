@@ -23,6 +23,10 @@ evaluate <- function(case) {
             percent = isTRUE(case$percent), levels = c(0, 1), quiet = TRUE)
         smooth <- smooths[[i]]
         if (!is.null(smooth)) {
+            if (!is.null(smooth$old_coordinates)) {
+                smooth$old.coords <- smooth$old_coordinates
+                smooth$old_coordinates <- NULL
+            }
             if (smooth$method == "fitdistr") {
                 smooth$density.controls <- smooth$control_distribution
                 smooth$density.cases <- smooth$case_distribution

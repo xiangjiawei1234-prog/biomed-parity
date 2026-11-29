@@ -76,8 +76,8 @@ def _probabilities(confidence_level):
     return (tail, 0.5, 1 - tail)
 
 
-def _fitter(method, bw, kernel, adjust, cut, old_coordinates, control_distribution, case_distribution,
-    density_controls=None, density_cases=None):
+def _fitter(method, bw, kernel, adjust, cut, control_distribution, case_distribution,
+    density_controls=None, density_cases=None, *, old_coordinates=False):
     if not isinstance(old_coordinates, (bool, np.bool_)) or (old_coordinates and method != "density"):
         raise ValueError("old_coordinates must be boolean and only applies to method='density'")
     if density_controls is not None or density_cases is not None:
@@ -164,8 +164,8 @@ def bootstrap_smooth_auc_ci(
     """
     probabilities = _probabilities(confidence_level)
     labels, scores = _binary_inputs(labels, scores)
-    fit = _fitter(method, bw, kernel, adjust, cut, old_coordinates, control_distribution, case_distribution,
-        density_controls, density_cases)
+    fit = _fitter(method, bw, kernel, adjust, cut, control_distribution, case_distribution,
+        density_controls, density_cases, old_coordinates=old_coordinates)
     settings = dict(direction=direction, n=n, partial_auc=partial_auc, focus=focus, standardize=standardize,
         allow_below_chance=allow_below_chance, percent=percent)
     observed = fit(labels, scores, **settings)
@@ -222,8 +222,8 @@ def bootstrap_smooth_sensitivity_ci(
         or not np.isfinite(targets).all() or np.any((targets < 0) | (targets > scale))):
         raise ValueError(f"specificity must contain finite values in [0, {scale:g}]")
     targets = targets.astype(float)
-    fit = _fitter(method, bw, kernel, adjust, cut, old_coordinates, control_distribution, case_distribution,
-        density_controls, density_cases)
+    fit = _fitter(method, bw, kernel, adjust, cut, control_distribution, case_distribution,
+        density_controls, density_cases, old_coordinates=old_coordinates)
     settings = dict(direction=direction, n=n, percent=percent)
     observed = fit(labels, scores, **settings)
     settings["direction"] = observed.direction
@@ -276,8 +276,8 @@ def bootstrap_smooth_paired_test(
     _validate_alternative(alternative)
     labels, scores_1 = _binary_inputs(labels, scores_1)
     _, scores_2 = _binary_inputs(labels, scores_2)
-    fit = _fitter(method, bw, kernel, adjust, cut, old_coordinates, control_distribution, case_distribution,
-        density_controls, density_cases)
+    fit = _fitter(method, bw, kernel, adjust, cut, control_distribution, case_distribution,
+        density_controls, density_cases, old_coordinates=old_coordinates)
     settings = dict(direction=direction, n=n, partial_auc=partial_auc, focus=focus, standardize=standardize,
         allow_below_chance=allow_below_chance, percent=percent)
     return SmoothPairedAucResult(*_smooth_auc_test(
@@ -368,8 +368,8 @@ def bootstrap_smooth_unpaired_test(
     _validate_alternative(alternative)
     first = _binary_inputs(labels_1, scores_1)
     second = _binary_inputs(labels_2, scores_2)
-    fit = _fitter(method, bw, kernel, adjust, cut, old_coordinates, control_distribution, case_distribution,
-        density_controls, density_cases)
+    fit = _fitter(method, bw, kernel, adjust, cut, control_distribution, case_distribution,
+        density_controls, density_cases, old_coordinates=old_coordinates)
     settings = dict(direction=direction, n=n, partial_auc=partial_auc, focus=focus, standardize=standardize,
         allow_below_chance=allow_below_chance, percent=percent)
     return SmoothUnpairedAucResult(*_smooth_auc_test(

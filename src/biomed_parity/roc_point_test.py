@@ -29,12 +29,14 @@ class ROCPointSmoothing:
     case_distribution: ParametricDistribution = "normal"
     density_controls: DensityEstimator | None = None
     density_cases: DensityEstimator | None = None
+    old_coordinates: bool = False
 
     def _refitter(self, percent):
         fitter = _fitter(
             self.method, self.bw, self.kernel, self.adjust, self.cut,
             self.control_distribution, self.case_distribution,
             self.density_controls, self.density_cases,
+            old_coordinates=self.old_coordinates,
         )
 
         def fit(labels, scores, direction):

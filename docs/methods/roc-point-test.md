@@ -26,7 +26,7 @@ print(result.estimate_1, result.estimate_2, result.standard_error, result.p_valu
 
 ## 本地验证
 
-用 R 4.5.3、pROC 1.19.1、MASS 7.3-65 和 logcondens 2.1.9 验证 8 个合成场景，共 344 次固定抽样。覆盖经验曲线、混合经验和核密度、独立参数分布和对数凹平滑、双正态、百分制及零方差边界。参考脚本逐次重拟合并调用公开 `roc.test()`。两端均舍弃 25 次抽样。在 0–1 尺度上，原始坐标、差值及标准误最大绝对偏差低于 `1.2e-14`，检验统计量和 p 值低于 `2e-14`。 [用例](../../validation/roc_point_test/cases.json) · [R 参考脚本](../../validation/roc_point_test/oracle.R) · [参考值](../../validation/roc_point_test/expected.json)
+用 R 4.5.3、pROC 1.19.1、MASS 7.3-65 和 logcondens 2.1.9 验证 9 个合成场景，共 387 次固定抽样。覆盖经验曲线、混合经验和核密度、独立参数分布和对数凹平滑、双正态、百分制及零方差边界。参考脚本逐次重拟合并调用公开 `roc.test()`。两端均舍弃 25 次抽样。在 0–1 尺度上，原始坐标、差值及标准误最大绝对偏差低于 `1.2e-14`，检验统计量和 p 值低于 `2e-14`。 [用例](../../validation/roc_point_test/cases.json) · [R 参考脚本](../../validation/roc_point_test/oracle.R) · [参考值](../../validation/roc_point_test/expected.json)
 
 当前推断使用从重抽样数据重拟合的曲线。外部给定的固定密度与自定义分布未进入此入口。pROC 在个别退化的双正态曲线上可能于求取坐标时终止，数值对照覆盖参考检验可用的场景。 [双正态端点约定](roc-smoothing.md)
 
