@@ -1,5 +1,7 @@
 # 竞争风险校准的 Bootstrap 区间
 
+有独立开发队列且需在重复中重拟合模型时，可用 [双样本外部校准](competing-calibration-external.md)。
+
 `bootstrap_competing_risk_calibration` 用于固定时点的模型校准外部验证。原始预测值确定分组或近邻，抽样后沿用组和预测横坐标。在每次病例重抽样中，重新计算组内 Aalen–Johansen 风险或全队列 Jackknife 伪值，再按原近邻汇总。支持指定切点、分位数组及固定或自动选择带宽的近邻。 [校准点估计](competing-risk-calibration.md) · [R 校准手册](https://search.r-project.org/CRAN/refmans/riskRegression/html/plotCalibration.html)
 
 ```python

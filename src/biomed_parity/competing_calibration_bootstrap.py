@@ -22,6 +22,28 @@ class RiskCalibrationBootstrap:
     simultaneous_interval: NDArray[np.float64]
 
 
+def _calibration_intervals(draws, estimate, confidence_level, bounds=None):
+    valid = np.isfinite(draws)
+    valid_counts = valid.sum(axis=0)
+    covered = np.isfinite(estimate)
+    pointwise = np.full((len(estimate), 2), np.nan)
+    simultaneous = pointwise.copy()
+    errors = np.full(len(estimate), np.nan)
+    tail = (1 - confidence_level) / 2
+    for j in np.flatnonzero((valid_counts >= 2) & covered):
+        estimates = draws[valid[:, j], j]
+        errors[j] = estimates.std(ddof=1)
+        pointwise[j] = np.quantile(estimates, [tail, 1 - tail])
+    complete = valid[:, covered].all(axis=1) if covered.any() else np.zeros(len(draws), dtype=bool)
+    if complete.sum() >= 2:
+        difference = np.abs(draws[complete][:, covered] - estimate[covered])
+        critical = np.quantile(difference.max(axis=1), confidence_level)
+        simultaneous[covered] = estimate[covered, None] + [-critical, critical]
+        if bounds is not None:
+            simultaneous = simultaneous.clip(*bounds)
+    return valid_counts, int(complete.sum()), errors, pointwise, simultaneous
+
+
 def bootstrap_competing_risk_calibration(
     time: ArrayLike,
     status: ArrayLike,
@@ -80,23 +102,5 @@ def bootstrap_competing_risk_calibration(
                 size = multiplicity[neighbors].sum()
                 draws[i, j] = totals[neighbors].sum() / size if size else np.nan
 
-    valid = np.isfinite(draws)
-    valid_counts = valid.sum(axis=0)
-    covered = np.isfinite(point.observed)
-    pointwise = np.full((len(neighborhoods), 2), np.nan)
-    simultaneous = pointwise.copy()
-    errors = np.full(len(neighborhoods), np.nan)
-    tail = (1 - confidence_level) / 2
-    for j in np.flatnonzero((valid_counts >= 2) & covered):
-        estimates = draws[valid[:, j], j]
-        errors[j] = estimates.std(ddof=1)
-        pointwise[j] = np.quantile(estimates, [tail, 1 - tail])
-    complete = valid[:, covered].all(axis=1) if covered.any() else np.zeros(count, dtype=bool)
-    if complete.sum() >= 2:
-        estimates = draws[complete][:, covered]
-        difference = np.abs(estimates - point.observed[covered])
-        critical = np.quantile(difference.max(axis=1), confidence_level)
-        simultaneous[covered] = point.observed[covered, None] + [-critical, critical]
-        if estimator == "local":
-            simultaneous = simultaneous.clip(0., 1.)
-    return RiskCalibrationBootstrap(point, draws, valid_counts, int(complete.sum()), errors, pointwise, simultaneous)
+    bounds = (0., 1.) if estimator == "local" else None
+    return RiskCalibrationBootstrap(point, draws, *_calibration_intervals(draws, point.observed, confidence_level, bounds))

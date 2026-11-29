@@ -93,6 +93,7 @@
 | 竞争风险 | `risk_resampled.score_resampled_competing_risks` | riskRegression、prodlim 2026.03.11 | 15 次袋外重抽样与 7 组折分，核对留一 Brier、留对 AUC、区间与模型差值 |
 | 竞争风险 | `competing_calibration.calibrate_competing_risks`、`jackknife_cumulative_incidence` | riskRegression、prodlim 2026.03.11、KernSmooth | 7 组固定分组与 6 组自动带宽，含局部风险与 Jackknife 伪值 |
 | 竞争风险 | `competing_calibration_bootstrap.bootstrap_competing_risk_calibration` | riskRegression、prodlim 2026.03.11 | 4 组、64 次固定病例重抽样；逐点与同时区间 |
+| 竞争风险 | `competing_calibration_external.bootstrap_external_competing_risk_calibration` | R lm、prodlim 2026.03.11 | 4 组、40 次双样本重抽样，含模型重拟合和配对校准差区间 |
 | 竞争风险 | `competing_risks.cmprsk_timepoints`、`cmprsk_residuals_by_time` | cmprsk、pycmprsk | 82/82 项字段适配对照 |
 | 多状态 | `mstate_prep.msprep` | mstate 0.3.3 | 6 组宽表转换；左进入、并列、协变量复写 |
 | 多状态 | `mstate_covariates.expand_covariates` | mstate 0.3.3 | 5 组转移特异数值列与因子对比 |

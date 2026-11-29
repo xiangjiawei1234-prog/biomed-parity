@@ -1,0 +1,6 @@
+[
+  {"id": "both_local", "seed": 228, "resample": "both", "estimator": "local", "cause": 1, "horizon": 5, "confidence_level": 0.90, "cutpoints": [0, 0.26, 0.49, 0.69, 0.95, 1]},
+  {"id": "both_jackknife", "seed": 812, "resample": "both", "estimator": "jackknife", "cause": 2, "horizon": 4, "confidence_level": 0.93, "cutpoints": 4},
+  {"id": "training_only", "seed": 109, "resample": "training", "estimator": "local", "cause": 1, "horizon": 4.5, "confidence_level": 0.95, "cutpoints": 4},
+  {"id": "validation_only", "seed": 7, "resample": "validation", "estimator": "jackknife", "cause": 2, "horizon": 4, "confidence_level": 0.90, "cutpoints": [0, 0.26, 0.49, 0.70, 1]}
+]
