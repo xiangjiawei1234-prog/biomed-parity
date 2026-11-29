@@ -30,7 +30,7 @@ print(matched.penalty, matched.effective_df)
 - 返回值包含惩罚、自由度、准则得分、拟合结果、Gray 调整协方差和搜索次数。`at_boundary` 表示至少一个强度达到搜索上下界。默认以含相同偏移量的仅截距模型为似然比参考，设 `null_model="intercept_only"` 可用 `rms` 的无偏移参考。两种口径会给全部候选加上同一个常数。
 - 本地 `rms` 8.2-1 的帮助页描述了连续优化。直接调用 `method="optimize"` 或 `target.df` 均返回运行错误，帮助页的示例也将这些调用留为未实现的例子。对照脚本以 R 的 `optimize`、`optim`、`constrOptim` 和 `uniroot` 搜索，由 `lrm.fit` 与独立 Hessian 计算目标，并在找到的强度上调用公开的 `pentrace` 网格接口复核。 [rms 参考手册](https://cran.r-project.org/web/packages/rms/refman/rms.html#pentrace) · [R 对照脚本](../../validation/rms_penalty_optimization/oracle.R)
 
-六组合成案例覆盖标量内部解与边界解、权重与偏移量、自由及有序命名强度，以及标量和命名目标自由度。本机的准则得分最大绝对差低于 `1.6e-9`，自由度差低于 `2.8e-7`。 [参考结果](../../validation/rms_penalty_optimization/expected.json)
+六组合成案例覆盖标量内部解与边界解、权重与偏移量、自由及有序命名强度，以及标量和命名目标自由度。本机的准则得分最大绝对差低于 `1.6e-9`，自由度差低于 `2.8e-7`；不同 BLAS 与优化器构建的停止位置差异另按更宽的绝对容差验证。 [参考结果](../../validation/rms_penalty_optimization/expected.json)
 
 ```sh
 R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 \
