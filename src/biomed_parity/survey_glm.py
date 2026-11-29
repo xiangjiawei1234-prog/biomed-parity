@@ -14,6 +14,11 @@ from scipy.stats import t as student_t
 from .survey_replicates import SurveyReplicateDesign, _replicate_covariance
 
 
+_DEFAULT_LINKS = {
+    "gaussian": "identity", "quasibinomial": "logit", "poisson": "log", "quasipoisson": "log", "gamma": "log",
+}
+
+
 @dataclass(frozen=True)
 class SurveyGLMResult:
     """Full-sample GLM coefficients, replicate inference, and model diagnostics."""
@@ -46,6 +51,27 @@ def _numeric(values, name):
     if array.dtype.kind not in "buif":
         raise ValueError(f"{name} must be numeric")
     return array.astype(float)
+
+
+def _model_link(family, link):
+    if not isinstance(family, str) or family not in _DEFAULT_LINKS:
+        raise ValueError("family must be gaussian, quasibinomial, poisson, quasipoisson, or gamma")
+    default = _DEFAULT_LINKS[family]
+    if link is None:
+        return default
+    if not isinstance(link, str) or link not in (("log", "identity", "inverse") if family == "gamma" else (default,)):
+        choices = "log, identity, or inverse" if family == "gamma" else default
+        raise ValueError(f"link for {family} must be {choices}")
+    return link
+
+
+def _model_start(start, size):
+    if start is None:
+        return None
+    values = _numeric(start, "start")
+    if values.shape != (size,) or not np.isfinite(values).all():
+        raise ValueError("start must have one finite value per model coefficient")
+    return values
 
 
 def _weighted_least_squares(matrix, target, weights, tolerance):
@@ -134,19 +160,90 @@ def _weighted_log_fit(x, y, w, off, gamma, epsilon, maxit, tolerance, start):
     raise _FitError(f"{family} fit did not converge")
 
 
-def _weighted_fit(matrix, response, weights, offset, family, epsilon, maxit, start=None, initial_trials=None):
+def _gamma_nonlog_mean(eta, link):
+    if link == "identity":
+        return eta
+    with np.errstate(divide="ignore", over="ignore"):
+        return np.reciprocal(eta)
+
+
+def _weighted_gamma_nonlog_fit(matrix, response, weights, offset, link, epsilon, maxit, tolerance, start):
+    rows = weights > 0
+    x, y, w, off = matrix[rows], response[rows], weights[rows], offset[rows]
+    previous = start
+    with np.errstate(over="ignore", invalid="ignore"):
+        eta = _gamma_nonlog_mean(response, link) if start is None else _linear_predictor(matrix, start, offset)
+    means = _gamma_nonlog_mean(eta, link)
+    if not np.isfinite(eta).all() or not np.isfinite(means).all() or np.any(means <= 0):
+        raise _FitError(f"Gamma {link}-link start must produce finite positive means")
+    deviance = _log_deviance(y, means[rows], w, True)
+
+    for _ in range(maxit):
+        with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+            fitted = means[rows]
+            relative_error = (y - fitted) / fitted
+            if link == "identity":
+                correction = y - fitted
+                root_weight = np.sqrt(w) / fitted
+            else:
+                correction = -relative_error * eta[rows]
+                root_weight = np.sqrt(w) * fitted
+            target = eta[rows] - off + correction
+            working_weight = root_weight**2
+        if not np.isfinite(target).all() or not np.isfinite(working_weight).all():
+            raise _FitError(f"Gamma {link}-link working values are nonfinite")
+        coefficients, naive = _weighted_least_squares(x, target, working_weight, tolerance)
+        for _ in range(maxit + 1):
+            with np.errstate(over="ignore", invalid="ignore"):
+                eta = _linear_predictor(matrix, coefficients, offset)
+            means = _gamma_nonlog_mean(eta, link)
+            if np.isfinite(eta).all() and np.isfinite(means).all() and np.all(means > 0):
+                current = _log_deviance(y, means[rows], w, True)
+                if np.isfinite(current):
+                    break
+            if previous is None:
+                raise _FitError(f"Gamma {link}-link first step is infeasible; supply start with positive means")
+            coefficients = 0.5 * coefficients + 0.5 * previous
+        else:
+            raise _FitError(f"Gamma {link}-link fit could not recover a feasible step")
+        if abs(current - deviance) / (0.1 + abs(current)) < epsilon:
+            residual = y - means[rows]
+            with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+                relative_error = residual / means[rows]
+                pearson = np.sum(w * relative_error**2)
+                # Survey linearizes with the final working residuals and the
+                # WLS weights stored from the last Fisher-scoring iteration.
+                score = working_weight * residual if link == "identity" else (
+                    -(working_weight / means[rows]) * relative_error
+                )
+            if not np.isfinite(pearson):
+                raise _FitError(f"Gamma {link}-link fit produced a nonfinite Pearson statistic")
+            if not np.isfinite(score).all():
+                raise _FitError(f"Gamma {link}-link fit produced a nonfinite working score")
+            working_score = np.zeros_like(response)
+            working_score[rows] = score
+            return coefficients, naive, means, current, pearson, working_score
+        previous = coefficients
+        deviance = current
+    raise _FitError(f"Gamma {link}-link fit did not converge")
+
+
+def _weighted_fit(matrix, response, weights, offset, family, epsilon, maxit, start=None, initial_trials=None, link=None):
     if not np.isfinite(weights).all():
         raise _FitError("prior model weights must be finite")
     inform = weights > 0
-    x, y, w, off = matrix[inform], response[inform], weights[inform], offset[inform]
-    if x.shape[0] < x.shape[1]:
+    if np.count_nonzero(inform) < matrix.shape[1]:
         raise _FitError("too few positive-weight rows for the model")
     tolerance = min(1e-7, epsilon / 1000)
+    if family == "gamma" and link in ("identity", "inverse"):
+        return _weighted_gamma_nonlog_fit(matrix, response, weights, offset, link, epsilon, maxit, tolerance, start)
+
+    x, y, w, off = matrix[inform], response[inform], weights[inform], offset[inform]
     if family == "gaussian":
         coefficients, naive = _weighted_least_squares(x, y - off, w, tolerance)
         fitted = _linear_predictor(matrix, coefficients, offset)
         deviance = np.sum(w * (y - fitted[inform]) ** 2)
-        return coefficients, naive, fitted, deviance, deviance
+        return coefficients, naive, fitted, deviance, deviance, None
 
     if family != "quasibinomial":
         coefficients, naive, deviance, pearson = _weighted_log_fit(
@@ -155,7 +252,7 @@ def _weighted_fit(matrix, response, weights, offset, family, epsilon, maxit, sta
         fitted = _log_mean(_linear_predictor(matrix, coefficients, offset))
         if not np.isfinite(fitted).all():
             raise _FitError("log-link fit produced nonfinite fitted means")
-        return coefficients, naive, fitted, deviance, pearson
+        return coefficients, naive, fitted, deviance, pearson, None
 
     if start is None:
         # The grouped response starts from row trial counts; the binary
@@ -185,7 +282,7 @@ def _weighted_fit(matrix, response, weights, offset, family, epsilon, maxit, sta
                 raise _FitError("binary logistic fit reached a numerical boundary")
             difference = y * expit(-eta) - (1 - y) * expit(eta)
             pearson = np.sum(w * (difference**2 / variance))
-            return coefficients, naive, fitted, current, pearson
+            return coefficients, naive, fitted, current, pearson, None
         deviance = current
     raise _FitError("binary logistic fit did not converge")
 
@@ -222,8 +319,10 @@ def svyglm(
     epsilon: float = 1e-8,
     maxit: int = 25,
     grouped_replication: str = "trials",
+    link: str | None = None,
+    start: ArrayLike | None = None,
 ) -> SurveyGLMResult:
-    """Fit a replicate-weight identity, logit, or log-link survey GLM.
+    """Fit a replicate-weight generalized linear model.
 
     Outcomes and numeric covariates are aligned with the design's rows.
     An intercept is added first unless disabled. Use ``covariates=None``
@@ -232,6 +331,9 @@ def svyglm(
     Missing model rows are dropped unless ``na_rm=False``. Coefficient
     inference uses survey's residual degrees of freedom or ``df_resid``.
     ``rescale`` controls the full-sample prior weights used in diagnostics.
+    Gamma models default to the log link and can use the identity or
+    inverse link. Supply an initial coefficient vector via ``start``.
+    Replicates start at the converged full-sample fit.
     A quasibinomial two-column response holds successes and failures.
     Its replicates retain the trial totals by default. Set
     ``grouped_replication="survey"`` to reproduce survey 4.5's use of
@@ -239,8 +341,7 @@ def svyglm(
     """
     if not isinstance(design, SurveyReplicateDesign):
         raise TypeError("design must be a SurveyReplicateDesign")
-    if family not in ("gaussian", "quasibinomial", "poisson", "quasipoisson", "gamma"):
-        raise ValueError("family must be gaussian, quasibinomial, poisson, quasipoisson, or gamma")
+    link = _model_link(family, link)
     if grouped_replication not in ("trials", "survey"):
         raise ValueError("grouped_replication must be 'trials' or 'survey'")
     if not all(isinstance(flag, (bool, np.bool_)) for flag in (intercept, na_rm)) or (
@@ -258,6 +359,7 @@ def svyglm(
 
     n = design.sampling_weights.size
     y, x, off = _model_inputs(values, covariates, offset, n, intercept, family)
+    start = _model_start(start, x.shape[1])
     selected = np.ones(n, dtype=bool)
     if subset is not None:
         selected = np.asarray(subset)
@@ -302,8 +404,8 @@ def svyglm(
 
     with np.errstate(over="ignore"):
         prior = full_weights if trials is None else full_weights * trials
-    coefficients, naive, fitted, deviance, pearson = _weighted_fit(
-        x, y, prior, off, family, epsilon, maxit, initial_trials=trials,
+    coefficients, naive, fitted, deviance, pearson, _ = _weighted_fit(
+        x, y, prior, off, family, epsilon, maxit, start=start, initial_trials=trials, link=link,
     )
     # R resets zero-prior rows only with a one-dimensional binomial input.
     replicate_response = np.where(full_weights == 0, 0, y) if family == "quasibinomial" and trials is None else y
@@ -316,7 +418,7 @@ def svyglm(
                     with np.errstate(over="ignore"):
                         prior *= trials
                 replicates[i] = _weighted_fit(
-                    x, replicate_response, prior, off, family, epsilon, maxit, start=coefficients,
+                    x, replicate_response, prior, off, family, epsilon, maxit, start=coefficients, link=link,
                 )[0]
             except _FitError:
                 continue

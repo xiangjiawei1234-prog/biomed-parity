@@ -12,7 +12,16 @@ from scipy.stats import t as student_t
 
 from .survey_calibration_stages import _stage_groups, _variance_codes
 from .survey_cox import _survey_covariance
-from .survey_glm import _linear_predictor, _log_mean, _model_inputs, _numeric, _weighted_fit
+from .survey_glm import (
+    _gamma_nonlog_mean,
+    _linear_predictor,
+    _log_mean,
+    _model_inputs,
+    _model_link,
+    _model_start,
+    _numeric,
+    _weighted_fit,
+)
 
 
 @dataclass(frozen=True)
@@ -48,6 +57,7 @@ class SurveyTaylorGLMResult:
     included: NDArray[np.bool_]
     family: str
     intercept: bool
+    link: str | None = None
 
     def predict(
         self,
@@ -90,22 +100,34 @@ class SurveyTaylorGLMResult:
             matrix = np.column_stack((np.full(count, first), matrix))
 
         prediction = _linear_predictor(matrix, self.coefficients, shifts)
+        inverse_derivative = None
         if type == "response" and self.family == "quasibinomial":
             derivative = expit(prediction) * expit(-prediction)
             matrix = matrix * derivative[:, None]
             prediction = expit(prediction)
-        elif type == "response" and self.family != "gaussian":
+        elif type == "response" and self.link == "inverse":
+            prediction = _gamma_nonlog_mean(prediction, self.link)
+            with np.errstate(over="ignore"):
+                inverse_derivative = -prediction**2
+        elif type == "response" and self.family != "gaussian" and self.link != "identity":
             prediction = _log_mean(prediction)
             matrix = matrix * prediction[:, None]
         covariance = None
         if vcov:
             covariance = np.einsum("ij,jk,lk->il", matrix, self.covariance, matrix)
+            if inverse_derivative is not None:
+                with np.errstate(over="ignore", invalid="ignore"):
+                    covariance *= inverse_derivative[:, None] * inverse_derivative
             variance = np.diag(covariance)
         else:
             variance = np.einsum("ij,jk,ik->i", matrix, self.covariance, matrix)
+            if inverse_derivative is not None:
+                with np.errstate(over="ignore", invalid="ignore"):
+                    variance *= inverse_derivative**2
         errors = np.sqrt(np.maximum(0, variance))
-        margin = student_t.isf((1 - confidence_level) / 2, self.inference_df) * errors
-        return SurveyTaylorGLMPrediction(prediction, errors, prediction - margin, prediction + margin, covariance)
+        with np.errstate(invalid="ignore"):
+            margin = student_t.isf((1 - confidence_level) / 2, self.inference_df) * errors
+            return SurveyTaylorGLMPrediction(prediction, errors, prediction - margin, prediction + margin, covariance)
 
 
 def _design_codes(psu, strata, fpc, n):
@@ -193,11 +215,11 @@ def _response_and_trials(y, family):
     return y, None
 
 
-def _score_and_pearson(y, fitted, weights, family):
+def _score_and_pearson(y, fitted, weights, family, working_score):
     residual = y - fitted
     if family == "gamma":
-        score = weights * (residual / fitted)
         pearson = residual / fitted
+        score = weights * pearson if working_score is None else working_score
     elif family == "gaussian":
         score = weights * residual
         pearson = residual
@@ -243,6 +265,8 @@ def svyglm_taylor(
     confidence_level: float = 0.95,
     epsilon: float = 1e-8,
     maxit: int = 25,
+    link: str | None = None,
+    start: ArrayLike | None = None,
 ) -> SurveyTaylorGLMResult:
     """Fit a weighted GLM with stratified, possibly multistage Taylor inference.
 
@@ -254,9 +278,11 @@ def svyglm_taylor(
     with-replacement sampling, respectively. A domain or a missing outcome
     gives zero influence for excluded rows while retaining the original
     sampled PSU counts in contributing strata.
+    Gamma models default to the log link. Use ``link="identity"`` or
+    ``link="inverse"`` for alternative links. ``start`` may provide an
+    initial coefficient vector for the iterative fit.
     """
-    if family not in ("gaussian", "quasibinomial", "poisson", "quasipoisson", "gamma"):
-        raise ValueError("family must be gaussian, quasibinomial, poisson, quasipoisson, or gamma")
+    link = _model_link(family, link)
     if lonely_psu not in ("fail", "remove", "certainty", "adjust", "average"):
         raise ValueError("lonely_psu must be fail, remove, certainty, adjust, or average")
     if not all(isinstance(flag, (bool, np.bool_)) for flag in (intercept, na_rm, rescale, ultimate_cluster)):
@@ -281,6 +307,7 @@ def svyglm_taylor(
     if offset is not None and np.ndim(offset) == 0:
         offset = np.broadcast_to(offset, (n,))
     y, x, off = _model_inputs(values, covariates, offset, n, intercept, family)
+    start = _model_start(start, x.shape[1])
     clusters, groups, fractions = _design_codes(psu, strata, fpc, n)
     selected = np.ones(n, dtype=bool) if subset is None else np.asarray(subset)
     if selected.shape != (n,) or selected.dtype.kind != "b":
@@ -310,11 +337,11 @@ def svyglm_taylor(
         prior = prior * case
         if trials is not None:
             prior *= trials
-    estimate, naive, fitted, deviance, _ = _weighted_fit(
-        matrix, y, prior, offsets, family, epsilon, maxit, initial_trials=trials,
+    estimate, naive, fitted, deviance, _, working_score = _weighted_fit(
+        matrix, y, prior, offsets, family, epsilon, maxit, start=start, initial_trials=trials, link=link,
     )
 
-    scores, pearson = _score_and_pearson(y, fitted, prior, family)
+    scores, pearson = _score_and_pearson(y, fitted, prior, family, working_score)
     influence = np.zeros((n, matrix.shape[1]))
     influence[included] = np.einsum("ij,jk,i->ik", matrix, naive, scores)
     covariance = _recursive_variance(
@@ -333,5 +360,5 @@ def svyglm_taylor(
     return SurveyTaylorGLMResult(
         estimate, covariance, naive, errors, statistics, pvalues, estimate - margin, estimate + margin,
         design_df, residual_df, inference_df, float(deviance), _pearson_dispersion(pearson, prior, sampling),
-        fitted, influence, included, family, intercept,
+        fitted, influence, included, family, intercept, link,
     )

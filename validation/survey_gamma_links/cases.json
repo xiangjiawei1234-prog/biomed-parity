@@ -1,0 +1,10 @@
+[
+  {"id":"identity_taylor_nested","design":"taylor","link":"identity","nested":true,"offset":true,"case_weights":true,"domain":true},
+  {"id":"inverse_taylor_no_intercept","design":"taylor","link":"inverse","offset":true,"intercept":false,"start":[0.6,0.08],"rescale":false},
+  {"id":"identity_taylor_requires_start","design":"taylor","link":"identity","stress":true,"start":[3,-0.3]},
+  {"id":"identity_taylor_halving","design":"taylor","link":"identity","halving":true,"start":[7,0]},
+  {"id":"inverse_taylor_halving","design":"taylor","link":"inverse","halving":true,"start":[7,0]},
+  {"id":"identity_replicate_jackknife","design":"replicate","link":"identity","offset":true,"jackknife":true,"domain":true,"scale":0.8333333333333334},
+  {"id":"inverse_replicate_mse","design":"replicate","link":"inverse","offset":true,"combined":true,"mse":true,"rescale":true,"start":[0.65,0,0],"scale":0.27},
+  {"id":"inverse_replicate_intercept_only","design":"replicate","link":"inverse","intercept_only":true,"scale":0.35}
+]
