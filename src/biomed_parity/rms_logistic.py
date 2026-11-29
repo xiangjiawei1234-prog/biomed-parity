@@ -56,6 +56,27 @@ def _default_penalty(x, spread, categorical_blocks):
     return matrix
 
 
+def _slope_penalty(x, spread, penalty, penalty_matrix, categorical_blocks):
+    factors = _finite_array(penalty, "penalty")
+    p = x.shape[1]
+    if factors.shape not in ((), (p,)) or np.any(factors < 0):
+        raise ValueError("penalty must be nonnegative with one factor or one per slope")
+    if penalty_matrix is None:
+        base = _default_penalty(x, spread, categorical_blocks)
+    else:
+        if len(categorical_blocks):
+            raise ValueError("categorical_blocks apply only to the default penalty matrix")
+        base = _finite_array(penalty_matrix, "penalty_matrix")
+        if base.shape != (p, p) or not np.allclose(base, base.T, rtol=1e-12, atol=1e-15):
+            raise ValueError("penalty_matrix must be symmetric with one row and column per slope")
+        base = base * 0.5 + base.T * 0.5
+        values = np.linalg.eigvalsh(base)
+        if p and values[0] < -p * np.finfo(float).eps * np.max(np.abs(values)):
+            raise ValueError("penalty_matrix must be positive semidefinite")
+    root = np.broadcast_to(np.sqrt(factors), (p,))
+    return (base * root[:, None]) * root
+
+
 def _case_weights(weights, y, normwt):
     if weights is None:
         return None
@@ -139,29 +160,11 @@ def fit_penalized_logistic(
     offset = offset - offset_center
     null_intercept = _null_intercept(y, weights, offset)
 
-    factors = _finite_array(penalty, "penalty")
     p = x.shape[1]
-    if factors.shape not in ((), (p,)) or np.any(factors < 0):
-        raise ValueError("penalty must be nonnegative with one factor or one per slope")
-
     center = x.mean(axis=0)
     centered = x - center
     spread = centered.std(axis=0)
-    if penalty_matrix is None:
-        base = _default_penalty(x, spread, categorical_blocks)
-    else:
-        if len(categorical_blocks):
-            raise ValueError("categorical_blocks apply only to the default penalty matrix")
-        base = _finite_array(penalty_matrix, "penalty_matrix")
-        if base.shape != (p, p) or not np.allclose(base, base.T, rtol=1e-12, atol=1e-15):
-            raise ValueError("penalty_matrix must be symmetric with one row and column per slope")
-        base = base * 0.5 + base.T * 0.5
-        values = np.linalg.eigvalsh(base)
-        if p and values[0] < -p * np.finfo(float).eps * np.max(np.abs(values)):
-            raise ValueError("penalty_matrix must be positive semidefinite")
-
-    root = np.broadcast_to(np.sqrt(factors), (p,))
-    applied_penalty = (base * root[:, None]) * root
+    applied_penalty = _slope_penalty(x, spread, penalty, penalty_matrix, categorical_blocks)
     spread = np.where(spread == 0, 1, spread)
     scaled_penalty = (applied_penalty / spread[:, None]) / spread
     design = np.column_stack((np.ones(len(y)), centered / spread))

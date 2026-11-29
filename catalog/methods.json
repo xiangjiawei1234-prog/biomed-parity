@@ -391,6 +391,7 @@
       "r_package": "rms",
       "r_entry_points": [
         "lrm",
+        "orm",
         "cph",
         "calibrate",
         "validate",

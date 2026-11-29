@@ -163,6 +163,7 @@
         "datadist 数值和名义因子、预测网格、参考归零及有限网格点态与同时置信带",
         "已有拟合模型的列线图分值、样条、分类交互和结局轴",
         "lrm 二元惩罚似然、连续与分类默认惩罚、自定义半正定矩阵及有效自由度",
+        "orm 五种链接的固定效应有序回归、权重、偏移量、斜率惩罚及类别预测",
         "二元 lrm 病例权重、归一化权重、logit 偏移量及仅截距拟合",
         "pentrace 二元惩罚网格、病例权重、偏移量、信息准则和 Gray 协方差",
         "标量或命名惩罚连续优化，及按标量或比例路径反解目标有效自由度",
@@ -176,13 +177,14 @@
         "docs/methods/rms-prediction.md",
         "docs/methods/nomogram.md",
         "docs/methods/rms-logistic.md",
+        "docs/methods/rms-ordinal.md",
         "docs/methods/rms-penalty.md",
         "docs/methods/rms-penalty-optimization.md",
         "docs/methods/rms-fastbw.md",
         "docs/methods/rms-backward-validation.md"
       ],
       "remaining": [
-        "公式、有序分类评分、列线图自动刻度与绘图、重采样区间",
+        "公式、有序结局区间删失及随机效应模型、列线图自动刻度与绘图、重采样区间",
         "联合病例权重或整群抽样的变量筛选、偏移量验证、其他结局"
       ]
     },

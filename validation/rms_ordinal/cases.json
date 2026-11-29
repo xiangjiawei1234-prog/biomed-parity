@@ -1,0 +1,13 @@
+[
+  {"id":"logistic_custom_penalty_offset", "family":"logistic", "seed":12, "levels":[0,1,3,9],
+   "offset":true, "weights":true, "penalty":[1.2,0.6], "penalty_matrix":[[0.7,0.12],[0.12,1.1]]},
+  {"id":"probit_normalized_weights", "family":"probit", "seed":27, "levels":[1,2,3,4,7],
+   "offset":true, "weights":true, "normwt":true},
+  {"id":"loglog_ordered_labels", "family":"loglog", "seed":32,
+   "levels":["none","mild","medium","severe"], "offset":true, "scores":[0,1,3,6]},
+  {"id":"cloglog_categorical_penalty", "family":"cloglog", "seed":46, "levels":[0,1,3,7],
+   "categorical_blocks":[[1,2]], "penalty":1.4},
+  {"id":"cauchit", "family":"cauchit", "seed":61, "levels":[0,1,3,5], "weights":true},
+  {"id":"intercept_only", "family":"logistic", "seed":79, "levels":[0,2,3,8], "intercept_only":true},
+  {"id":"binary", "family":"logistic", "seed":83, "levels":[0,1], "penalty":0.6, "offset":true}
+]

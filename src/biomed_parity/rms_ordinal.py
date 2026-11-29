@@ -1,0 +1,261 @@
+"""Penalized cumulative-probability modeling for ordered outcomes."""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Literal
+
+import numpy as np
+from numpy.typing import ArrayLike, NDArray
+from scipy.linalg import cho_factor, cho_solve, cho_solve_banded, cholesky_banded
+from scipy.optimize import minimize
+from scipy.special import log_ndtr, logit, ndtri
+
+from ._survival_inputs import _encode_labels
+from .rms_logistic import _finite_array, _slope_penalty
+
+
+OrdinalFamily = Literal["logistic", "probit", "loglog", "cloglog", "cauchit"]
+_FAMILIES = ("logistic", "probit", "loglog", "cloglog", "cauchit")
+
+
+def _link(eta, family):
+    """Log CDF, log survival, log derivative, and log-derivative score."""
+    with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
+        if family == "logistic":
+            low, high = -np.logaddexp(0, -eta), -np.logaddexp(0, eta)
+            return low, high, low + high, -np.tanh(eta / 2)
+        if family == "probit":
+            return log_ndtr(eta), log_ndtr(-eta), -.5 * (eta**2 + np.log(2 * np.pi)), -eta
+        if family == "cauchit":
+            radius = np.hypot(1, eta)
+            return (np.log(np.arctan2(1, -eta) / np.pi), np.log(np.arctan2(1, eta) / np.pi),
+                    -np.log(np.pi) - 2 * np.log(radius), -2 * (eta / radius) / radius)
+        x = eta if family == "cloglog" else -eta
+        intensity = np.exp(x)
+        low = np.where(x < -36, x, np.log(-np.expm1(-intensity)))
+        high = -intensity
+        density = x - intensity
+        derivative = 1 - intensity
+        return (low, high, density, derivative) if family == "cloglog" else (high, low, density, -derivative)
+
+
+def _inverse_link(probability, family):
+    if family == "logistic":
+        return logit(probability)
+    if family == "probit":
+        return ndtri(probability)
+    if family == "loglog":
+        return -np.log(-np.log(probability))
+    if family == "cloglog":
+        return np.log(-np.log1p(-probability))
+    return np.tan(np.pi * (probability - .5))
+
+
+def _log_interval(left_cdf, right_cdf, left_survival, right_survival):
+    from_cdf = left_cdf <= right_survival
+    high = np.where(from_cdf, left_cdf, right_survival)
+    low = np.where(from_cdf, right_cdf, left_survival)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return np.where(np.isneginf(high), -np.inf, high + np.log(-np.expm1(low - high)))
+
+
+def _offset(values, n):
+    array = _finite_array(values, "offset")
+    if array.shape not in ((), (1,), (n,)):
+        raise ValueError("offset must be a scalar or contain one value per row")
+    return np.broadcast_to(array, (n,))
+
+
+@dataclass(frozen=True)
+class OrdinalRegressionFit:
+    levels: tuple
+    family: OrdinalFamily
+    intercepts: NDArray[np.float64]
+    coefficients: NDArray[np.float64]
+    covariance: NDArray[np.float64] | None
+    slope_covariance: NDArray[np.float64]
+    penalty_matrix: NDArray[np.float64]
+    log_likelihood: float
+    penalized_log_likelihood: float
+
+    def _prediction_links(self, x, offset):
+        if x is None:
+            offsets = np.atleast_1d(_finite_array(offset, "offset"))
+            predictor = _offset(offsets, len(offsets))
+        else:
+            design = np.atleast_2d(_finite_array(x, "x"))
+            if design.ndim != 2 or design.shape[1] != len(self.coefficients):
+                raise ValueError("x must have one column per fitted slope")
+            with np.errstate(over="ignore", invalid="ignore"):
+                predictor = design @ self.coefficients + _offset(offset, len(design))
+            if np.isnan(predictor).any():
+                raise ValueError("prediction design gives an undefined linear predictor")
+        return _link(predictor[:, None] + self.intercepts, self.family)
+
+    def predict_exceedance(self, x: ArrayLike | None = None, *, offset: ArrayLike = 0) -> NDArray[np.float64]:
+        """Return P(Y >= level) for each level above the first."""
+        return np.exp(self._prediction_links(x, offset)[0])
+
+    def predict_proba(self, x: ArrayLike | None = None, *, offset: ArrayLike = 0) -> NDArray[np.float64]:
+        """Return category probabilities in the fitted level order."""
+        cdf, survival, _, _ = self._prediction_links(x, offset)
+        interior = _log_interval(cdf[:, :-1], cdf[:, 1:], survival[:, :-1], survival[:, 1:])
+        return np.exp(np.column_stack((survival[:, 0], interior, cdf[:, -1])))
+
+    def predict_mean(self, x: ArrayLike | None = None, *, offset: ArrayLike = 0,
+                     scores: ArrayLike | None = None) -> NDArray[np.float64]:
+        """Average numeric outcome levels or supplied scores under fitted probabilities."""
+        values = _finite_array(self.levels if scores is None else scores, "outcome scores")
+        if values.shape != (len(self.levels),):
+            raise ValueError("scores must have one value per fitted outcome level")
+        return self.predict_proba(x, offset=offset) @ values
+
+
+class _OrdinalLikelihood:
+    def __init__(self, x, y, offset, weights, count, family, penalty):
+        self.x, self.offset, self.weights, self.family = x, offset, weights, family
+        self.count, self.penalty = count, penalty
+        self.has_lower = y > 0
+        self.has_upper = y < count
+        self.middle = self.has_lower & self.has_upper
+        self.lower = np.maximum(y - 1, 0)
+        self.upper = np.minimum(y, count - 1)
+
+    def _terms(self, alpha, beta):
+        eta = self.x @ beta + self.offset
+        c1, s1, f1, derivative1 = _link(alpha[self.lower] + eta, self.family)
+        c2, s2, f2, derivative2 = _link(alpha[self.upper] + eta, self.family)
+        log_p = np.where(self.has_lower, c1, s2)
+        m = self.middle
+        log_p[m] = _log_interval(c1[m], c2[m], s1[m], s2[m])
+        with np.errstate(over="ignore", invalid="ignore"):
+            r1 = np.exp(np.subtract(f1, log_p, out=np.full_like(f1, -np.inf), where=self.has_lower))
+            r2 = -np.exp(np.subtract(f2, log_p, out=np.full_like(f2, -np.inf), where=self.has_upper))
+        return log_p, r1, r2, derivative1, derivative2
+
+    def _threshold_sum(self, left, right):
+        return (np.bincount(self.lower, weights=left, minlength=self.count)
+                + np.bincount(self.upper, weights=right, minlength=self.count))
+
+    def loss(self, parameters):
+        alpha, beta, gaps = self.unpack(parameters)
+        if not np.isfinite(alpha).all() or np.any(np.diff(alpha) >= 0):
+            return np.inf, np.zeros_like(parameters)
+        log_p, r1, r2, _, _ = self._terms(alpha, beta)
+        if not all(np.isfinite(x).all() for x in (log_p, r1, r2)):
+            return np.inf, np.zeros_like(parameters)
+        grad = self._threshold_sum(-self.weights * r1, -self.weights * r2)
+        beta_penalty = self.penalty @ beta
+        slope = -(self.weights * (r1 + r2)) @ self.x + beta_penalty
+        gradients = np.r_[grad.sum(), -gaps * np.cumsum(grad[:0:-1])[::-1], slope]
+        return float(-self.weights @ log_p + .5 * beta @ beta_penalty), gradients
+
+    def unpack(self, parameters):
+        with np.errstate(over="ignore"):
+            gaps = np.exp(parameters[1:self.count])
+            alpha = parameters[0] - np.r_[0., np.cumsum(gaps)]
+        return alpha, parameters[self.count:], gaps
+
+    def covariance(self, alpha, beta, full):
+        log_p, r1, r2, derivative1, derivative2 = self._terms(alpha, beta)
+        a = self.weights * (r1**2 - r1 * derivative1)
+        b = self.weights * (r2**2 - r2 * derivative2)
+        cross = self.weights * r1 * r2
+        diagonal = self._threshold_sum(a, b)
+        off = np.bincount(self.lower[self.middle], cross[self.middle], minlength=self.count)[:-1]
+        factor = cholesky_banded(np.vstack((diagonal, np.r_[off, 0.])), lower=True)
+        mixed = np.zeros((self.count, len(beta)))
+        np.add.at(mixed, self.lower, (a + cross)[:, None] * self.x)
+        np.add.at(mixed, self.upper, (b + cross)[:, None] * self.x)
+        slopes = (self.x.T * (a + b + 2 * cross)) @ self.x + self.penalty
+        solved = cho_solve_banded((factor, True), mixed)
+        schur = slopes - mixed.T @ solved
+        slope_cov = cho_solve(cho_factor(schur), np.eye(len(beta))) if len(beta) else schur
+        if not full:
+            return None, slope_cov, log_p
+        negative_cross = -solved @ slope_cov
+        cut_cov = cho_solve_banded((factor, True), np.eye(self.count)) - negative_cross @ solved.T
+        return np.block([[cut_cov, negative_cross], [negative_cross.T, slope_cov]]), slope_cov, log_p
+
+
+def fit_ordinal(
+    x: ArrayLike | None,
+    y: ArrayLike,
+    *,
+    family: OrdinalFamily = "logistic",
+    levels: ArrayLike | None = None,
+    offset: ArrayLike = 0,
+    weights: ArrayLike | None = None,
+    normwt: bool = False,
+    penalty: ArrayLike = 0,
+    penalty_matrix: ArrayLike | None = None,
+    categorical_blocks: Sequence[Sequence[int]] = (),
+    full_covariance: bool = True,
+) -> OrdinalRegressionFit:
+    """Fit a fixed-effect model for exceedance of ordered response thresholds.
+
+    The design excludes an intercept. Levels are ascending unless supplied
+    explicitly. Penalties apply only to slopes. Setting full_covariance=False
+    retains slope inference without allocating a dense threshold covariance.
+    """
+    y = np.asarray(y)
+    if y.ndim != 1 or len(y) < 2:
+        raise ValueError("y must contain at least two ordered observations")
+    labels, code = _encode_labels(y, levels, len(y), "outcome")
+    count = len(labels) - 1
+    if count < 1 or family not in _FAMILIES:
+        raise ValueError("fit requires two or more levels and a supported ordinal family")
+    if not all(isinstance(flag, (bool, np.bool_)) for flag in (normwt, full_covariance)):
+        raise ValueError("normwt and full_covariance must be boolean")
+    raw = np.empty((len(y), 0)) if x is None else _finite_array(x, "x")
+    supplied = np.ones(len(y)) if weights is None else _finite_array(weights, "weights")
+    if raw.ndim != 2 or len(raw) != len(y) or supplied.shape != y.shape or np.any(supplied < 0):
+        raise ValueError("design and nonnegative weights must align with outcomes")
+    if normwt and supplied.max() > 0:
+        supplied /= supplied.max()
+        supplied *= len(y) / supplied.sum()
+    offset = _offset(offset, len(y))
+    keep = supplied > 0
+    totals = np.bincount(code, weights=supplied, minlength=len(labels))
+    total = totals.sum()
+    if not np.isfinite(total) or np.any(totals <= 0):
+        raise ValueError("every outcome level must have positive weight and the total must be finite")
+
+    p = raw.shape[1]
+    matrix = _slope_penalty(raw, raw.std(axis=0), penalty, penalty_matrix, categorical_blocks)
+    x, weight = raw[keep], supplied[keep]
+    center = x.mean(axis=0)
+    spread = x.std(axis=0)
+    scale = np.where(spread > 0, spread, 1)
+    offset_center = (weight / total) @ offset[keep]
+    scaled_penalty = matrix / np.outer(scale, scale)
+    loss = _OrdinalLikelihood((x - center) / scale, code[keep], offset[keep] - offset_center,
+                              weight / total, count, family, scaled_penalty / total)
+    exceedance = np.cumsum(totals[:0:-1])[::-1] / total
+    if np.any((exceedance <= 0) | (exceedance >= 1)) or np.any(np.diff(exceedance) >= 0):
+        raise ValueError("outcome weights cannot resolve distinct empirical thresholds")
+    alpha = _inverse_link(exceedance, family)
+    initial = np.r_[alpha[0], np.log(-np.diff(alpha)), np.zeros(p)]
+    fit = minimize(loss.loss, initial, jac=True, method="L-BFGS-B",
+                   options={"ftol": 5e-16, "gtol": 2e-9, "maxiter": 2000, "maxls": 40})
+    if not np.isfinite(fit.fun) or not np.isfinite(fit.jac).all() or np.max(np.abs(fit.jac)) > 2e-6:
+        raise ValueError("ordinal likelihood optimization did not converge")
+    alpha, beta, _ = loss.unpack(fit.x)
+    try:
+        covariance, slopes, log_p = loss.covariance(alpha, beta, full_covariance)
+    except (np.linalg.LinAlgError, ValueError) as error:
+        raise ValueError("ordinal observed information is not positive definite") from error
+    coefficients = beta / scale
+    slope_cov = slopes / total / np.outer(scale, scale)
+    intercepts = alpha - offset_center - center @ coefficients
+    if covariance is not None:
+        cross = covariance[:count, count:]
+        center_scale = center / scale
+        adjust = cross @ center_scale
+        covariance[:count, :count] += center_scale @ slopes @ center_scale - adjust[:, None] - adjust
+        cross[:] = (cross - center_scale @ slopes) / scale
+        covariance[count:, :count] = cross.T
+        covariance /= total
+        covariance[count:, count:] = slope_cov
+    return OrdinalRegressionFit(labels, family, intercepts, coefficients, covariance, slope_cov, matrix,
+                                float(weight @ log_p), -float(total * fit.fun))

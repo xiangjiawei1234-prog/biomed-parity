@@ -46,6 +46,7 @@
 | [预测网格与置信带](methods/rms-prediction.md) | rms 8.2-1、multcomp 1.4-31 | 12 组数值与名义因子、样条、参考归零、Cox 定中心、点态与同时区间 |
 | [列线图分值](methods/nomogram.md) | rms 8.2-1 | 2 组样条、分类交互及线性和结局轴分值 |
 | [二元惩罚似然拟合](methods/rms-logistic.md) | rms 8.2-1 | 13 组系数、惩罚、协方差、有效自由度、加权和偏移量 |
+| [有序累积概率回归](methods/rms-ordinal.md) | rms 8.2-1 | 7 组、五种链接及 511 阈值特例，含权重、偏移量、协方差和类别预测 |
 | [惩罚网格及连续优化](methods/rms-penalty.md) 与 [连续选择](methods/rms-penalty-optimization.md) | rms 8.2-1、独立 R 优化 | 7 组 38 个网格点与 6 组连续案例，含权重、偏移量、目标自由度和 Gray 协方差 |
 | [按变量组快速向后筛选](methods/rms-fastbw.md) | rms 8.2-1、R `lm.fit` | 8 组及 22 个筛选步骤，含 9 次 OLS 直接重拟合 |
 | [重采样内的变量筛选](methods/rms-backward-validation.md) | rms 8.2-1 | 36 次重抽样、11 次仅截距模型，核对保留组、指标和区间 |
