@@ -42,7 +42,7 @@
 | 生存分析 | `royston_parmar_prediction.predict_royston_parmar_profiles` | flexsurv 2.3.2、2.4.0 | 3 组个体条件生存、风险、RMST、分位数及参数区间 |
 | 生存分析 | `royston_parmar_multistate.predict_royston_parmar_multistate` | flexsurv 2.3.2、2.4.0、独立 R | 可逆转移、零点奇异强度、延迟入组和条件停留时间 |
 | 生存分析 | `royston_parmar_multistate_bootstrap.bootstrap_royston_parmar_multistate` | flexsurv 2.3.2、2.4.0、独立 R | 共享转移参数抽样、逐组区间及延迟入组 |
-| 生存分析 | `royston_parmar_semimarkov.simulate_royston_parmar_semimarkov` | flexsurv 2.3.2、2.4.0、独立 R | 可逆半 Markov 图、重置时钟、初始已停留时长和 Monte Carlo 误差 |
+| 生存分析 | `royston_parmar_semimarkov.simulate_royston_parmar_semimarkov` | flexsurv 2.3.2、2.4.0、独立 R | 可逆半 Markov 图、重置时钟、初始已停留时长、入状态更新协变量和 Monte Carlo 误差 |
 | 生存分析 | `royston_parmar_semimarkov_bootstrap.bootstrap_royston_parmar_semimarkov` | flexsurv 2.3.2、2.4.0、独立 R | 参数区间、共享路径、跨转移相关抽样及 `pmatrix.simfs`/`totlos.simfs` 公开区间对照 |
 | 生存分析 | `joint_gaussian.fit_gaussian_joint`、`gaussian_joint_log_likelihood` | JM 1.5-2、独立 R 积分 | 3 组固定似然和 3 组最大似然拟合，含随机截距、斜率与延迟进入 |
 | 生存分析 | `joint_prediction.dynamic_survival_prediction` | JMbayes2 0.6-6、独立 R 积分 | 5 组地标预测与 1,200 组参数抽样对照，含相关随机斜率及极罕见生存 |

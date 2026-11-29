@@ -407,7 +407,8 @@
         "相关跨转移参数 Bootstrap 的状态概率和停留时间区间",
         "splines2ns 双向基变换、分布和分位数、含多列位置及多个辅助基的回归拟合与推断",
         "半 Markov 模型的重置时钟路径模拟、起始已停留时间及状态停留时间",
-        "半 Markov 样条状态概率与停留时间的参数区间"
+        "半 Markov 样条状态概率与停留时间的参数区间",
+        "半 Markov 入状态时更新位置及辅助协变量，含年龄和参数 Bootstrap"
       ],
       "evidence": [
         "docs/methods/royston-parmar.md",
@@ -426,7 +427,7 @@
         "docs/methods/royston-parmar-semimarkov-bootstrap.md"
       ],
       "remaining": [
-        "半 Markov 的时变协变量、旧式插值死亡率表"
+        "半 Markov 非线性时变编码，旧式插值死亡率表"
       ]
     },
     "jmbayes2-joint-model": {

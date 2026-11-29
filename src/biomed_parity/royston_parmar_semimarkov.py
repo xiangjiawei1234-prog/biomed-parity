@@ -1,17 +1,17 @@
 """Clock-reset multi-state simulation from transition-specific survival splines."""
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from numbers import Integral
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
-from .royston_parmar import _monotone_grid, _quantile_target, _real_array, _spline_at
+from .royston_parmar import _as_rp_gamma, _link_values, _monotone_grid, _quantile_target, _real_array, _spline_at
 from .royston_parmar_competing import _Cause
 from .royston_parmar_multistate import _intensities
 from .royston_parmar_regression import RoystonParmarFit
-from .royston_parmar_standardization import RoystonParmarScenario
+from .royston_parmar_standardization import RoystonParmarScenario, _profiles
 
 
 @dataclass(frozen=True)
@@ -33,6 +33,13 @@ class _PathStepExhaustion(ValueError):
 
 
 @dataclass(frozen=True)
+class _ClockRates:
+    gamma: NDArray[np.float64]
+    predictor: NDArray[np.float64]
+    slope: NDArray[np.float64]
+
+
+@dataclass(frozen=True)
 class _Clock:
     destination: int
     edge_index: int
@@ -42,25 +49,45 @@ class _Clock:
     slope: NDArray[np.float64]
     at_origin: float
     at_initial_age: float
+    rates: _ClockRates | None = None
 
-    def wait(self, uniforms, age, first):
+    def wait(self, uniforms, age, first, elapsed):
+        gamma = self.cause.gamma
+        predictor, slope = self.predictor, self.slope
         cumulative = self.at_initial_age if first else self.at_origin
+        updating = self.rates is not None and not first
+        if updating:
+            interval = elapsed[:, None]
+            gamma = gamma + interval * self.rates.gamma
+            predictor = predictor + interval * self.rates.predictor
+            slope = slope + interval * self.rates.slope
+            origin = predictor[:, 0]
+            if self.cause.fit.timescale == "log":
+                origin = np.where(slope[:, 0] > 0, -np.inf, origin)
+            with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+                cumulative, _, _ = _link_values(origin, self.cause.fit.scale)
+            if not np.isfinite(cumulative).all():
+                raise ValueError("updated profiles must have finite cumulative hazards at the state origin")
+
+        shape = (len(uniforms), len(self.grid))
+        curve = np.broadcast_to(predictor, shape)
+        slope = np.broadcast_to(slope, shape)
         target = _quantile_target(-cumulative + np.log1p(-uniforms), self.cause.fit.scale, False, True)
-        if self.slope[0] == 0:
-            target = np.maximum(target, self.predictor[0])
-        segment = np.searchsorted(self.predictor, target, side="right")
+        target = np.where(slope[:, 0] > 0, target, np.maximum(target, curve[:, 0]))
+        segment = (np.count_nonzero(target[:, None] >= curve, axis=1) if updating
+                   else np.searchsorted(self.predictor, target, side="right"))
         left = segment == 0
         right = segment == len(self.grid)
         interior = ~(left | right)
         coordinate = np.empty_like(target)
         if left.any():
-            coordinate[left] = self.grid[0] + (target[left] - self.predictor[0]) / self.slope[0]
-        coordinate[right] = self.grid[-1] + (target[right] - self.predictor[-1]) / self.slope[-1]
+            coordinate[left] = self.grid[0] + (target[left] - curve[left, 0]) / slope[left, 0]
+        coordinate[right] = self.grid[-1] + (target[right] - curve[right, -1]) / slope[right, -1]
         if interior.any():
             index = segment[interior]
             lo, hi = self.grid[index - 1], self.grid[index]
             value = target[interior]
-            gamma = np.broadcast_to(self.cause.gamma, (len(index), self.cause.gamma.shape[-1]))
+            gamma = np.broadcast_to(gamma, (len(uniforms), gamma.shape[-1]))[interior]
             if gamma.shape[-1] == 2:
                 coordinate[interior] = (value - gamma[:, 0]) / gamma[:, 1]
             else:
@@ -77,8 +104,36 @@ class _Clock:
         return np.maximum(0, event_age - age)
 
 
-def _clocks(models, profiles, ages):
+def _clock_rates(fit, profile, gamma, grid, horizon):
+    if (not isinstance(profile, RoystonParmarScenario) or profile.weights is not None
+        or profile.population_mortality is not None):
+        raise ValueError("covariate rates must specify one encoded design and ancillary profile per transition")
+    rate, _, _, _ = _profiles(replace(fit, gamma=np.zeros_like(fit.gamma)), profile)
+    if len(rate) != 1:
+        raise ValueError("covariate rates must specify exactly one profile per transition")
+    rate = _as_rp_gamma(rate, fit.knots, fit.spline)[0]
+    if not rate.any():
+        return None
+    # The spline derivative is affine in calendar time, so monotonicity at
+    # both endpoints also holds for state entries between those endpoints.
+    with np.errstate(over="ignore", invalid="ignore"):
+        final_gamma = gamma + horizon * rate
+        predictor, slope = _spline_at(grid, np.broadcast_to(rate, (len(grid), len(rate))),
+                                    np.broadcast_to(fit.knots, (len(grid), len(fit.knots))))
+    try:
+        _monotone_grid(final_gamma, fit.knots, fit.timescale)
+    except ValueError as error:
+        raise ValueError("updated profiles must define nondecreasing splines through the horizon") from error
+    if not np.isfinite(predictor).all() or not np.isfinite(slope).all():
+        raise ValueError("covariate rates must give finite spline changes")
+    return _ClockRates(rate, predictor, slope)
+
+
+def _clocks(models, profiles, ages, covariate_rates, horizon):
     intensities = sorted(_intensities(models, profiles, len(ages)), key=lambda x: (x.origin, x.destination))
+    rates = {} if covariate_rates is None else covariate_rates
+    if not isinstance(rates, Mapping) or set(rates) - models.keys():
+        raise ValueError("covariate_rates must be keyed by fitted transitions")
     grouped = [[] for _ in ages]
     for index, intensity in enumerate(intensities):
         cause = _Cause(intensity.fit, intensity.gamma)
@@ -88,8 +143,10 @@ def _clocks(models, profiles, ages):
         at_initial_age = -cause.initial_log_survival(ages[intensity.origin]).item()
         if not np.isfinite(at_origin) or not np.isfinite(at_initial_age):
             raise ValueError("all transitions require finite cumulative hazards at the starting duration")
+        edge = (intensity.origin, intensity.destination)
+        updating = _clock_rates(fit, rates[edge], gamma, grid, horizon) if edge in rates else None
         grouped[intensity.origin].append(_Clock(intensity.destination, index, cause, grid, predictor, slope,
-                                               at_origin, at_initial_age))
+                                               at_origin, at_initial_age, updating))
     return grouped, len(intensities)
 
 
@@ -120,7 +177,7 @@ def _path_summaries(clocks, times, from_state, initial_age, size, depth, draws, 
                 else:
                     uniforms = draws[rows, step][:, [edge.edge_index for edge in edges]]
                 for i, edge in enumerate(edges):
-                    waits = edge.wait(uniforms[:, i], initial_age if step == 0 else 0., step == 0)
+                    waits = edge.wait(uniforms[:, i], initial_age if step == 0 else 0., step == 0, start)
                     with np.errstate(over="ignore"):
                         event = np.maximum(start + waits, np.nextafter(start, np.inf))
                     earlier = event < end
@@ -146,6 +203,7 @@ def simulate_royston_parmar_semimarkov(
     *,
     initial_durations: ArrayLike = 0.,
     profiles: Mapping[tuple[int, int], RoystonParmarScenario] | None = None,
+    covariate_rates: Mapping[tuple[int, int], RoystonParmarScenario] | None = None,
     n_paths: int | None = None,
     max_steps: int = 1000,
     seed: int | np.random.Generator | None = None,
@@ -158,6 +216,9 @@ def simulate_royston_parmar_semimarkov(
     starting state. Fixed CDF uniforms replace the RNG and determine the path
     and step counts, with axes path, step, and edge sorted by (from, to). An
     optional leading axis supplies different uniform arrays by starting state.
+    Covariate rates give the change per unit elapsed time in each encoded
+    design column. Covariate values update on arrival at a state and stay
+    fixed during its simulated stay.
     """
     if isinstance(states, str):
         raise ValueError("states must be a sequence of labels")
@@ -172,7 +233,7 @@ def simulate_royston_parmar_semimarkov(
         raise ValueError("initial_durations must be a nonnegative finite scalar or one value per state")
     ages = np.broadcast_to(ages, (len(labels),)).copy()
     grid, order = np.unique(elapsed, return_inverse=True)
-    clocks, count = _clocks(models, profiles, ages)
+    clocks, count = _clocks(models, profiles, ages, covariate_rates, grid[-1])
     if not isinstance(max_steps, Integral) or isinstance(max_steps, (bool, np.bool_)) or max_steps < 1:
         raise ValueError("max_steps must be a positive integer")
     if n_paths is not None and (not isinstance(n_paths, Integral) or isinstance(n_paths, (bool, np.bool_)) or n_paths < 1):

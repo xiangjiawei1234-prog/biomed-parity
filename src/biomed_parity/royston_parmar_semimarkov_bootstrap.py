@@ -45,6 +45,7 @@ def bootstrap_royston_parmar_semimarkov(
     *,
     initial_durations: ArrayLike = 0.0,
     profiles: Mapping[tuple[int, int], RoystonParmarScenario] | None = None,
+    covariate_rates: Mapping[tuple[int, int], RoystonParmarScenario] | None = None,
     coefficient_draws: Mapping[tuple[int, int], ArrayLike] | None = None,
     n_resamples: int | None = None,
     n_paths: int | None = None,
@@ -75,7 +76,7 @@ def bootstrap_royston_parmar_semimarkov(
     parameter_seed, path_seed = np.random.default_rng(seed).integers(0, 2**63, size=2)
     parameter_rng = np.random.default_rng(parameter_seed)
     path_rng = np.random.default_rng(path_seed)
-    options = dict(initial_durations=initial_durations, profiles=profiles, n_paths=n_paths,
+    options = dict(initial_durations=initial_durations, profiles=profiles, covariate_rates=covariate_rates, n_paths=n_paths,
                    max_steps=max_steps, uniforms=uniforms)
 
     def simulate(labels, fits, elapsed):

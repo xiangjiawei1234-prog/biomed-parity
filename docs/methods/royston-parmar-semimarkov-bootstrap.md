@@ -1,5 +1,7 @@
 # 半 Markov 样条预测的参数区间
 
+参数重抽样可同时使用 `covariate_rates`，按每次入状态时的时间更新协变量。 [时变协变量约定](royston-parmar-semimarkov.md#在入状态时更新协变量)
+
 `bootstrap_royston_parmar_semimarkov` 对以进入状态为起点计时的多状态样条模型计算占用概率和预期停留时间的逐点百分位区间。原始拟合和每次参数抽样均从指定初始停留时长开始模拟，跳转后重新计时。 [半 Markov 点预测](royston-parmar-semimarkov.md) · [flexsurv 转移概率区间](https://chjackson.github.io/flexsurv/reference/pmatrix.simfs.html) · [flexsurv 停留时间区间](https://chjackson.github.io/flexsurv/reference/totlos.simfs.html)
 
 ```python

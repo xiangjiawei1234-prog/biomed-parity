@@ -1,5 +1,7 @@
 # 本地验证记录
 
+0.4.0 之后的开发快照 `9b84229` 通过 2,274 项实时 R 对照，20 项可选 Matplotlib 测试在基础运行中跳过。主环境与最低依赖环境的默认套件各通过 2,144 项，跳过 150 项可选或实时检查。wheel 和源码包均构建成功，并核对收录双样本外部验证模块。
+
 在 macOS arm64 本机运行。主要环境为 Python 3.12.7、NumPy 2.1.3、SciPy 1.14.1 和 R 4.5.3。在 0.4.0 发布提交上启用实时 R 对照并将 Python 警告视为错误，**2,259 项测试通过**；28 项实时 R 测试因本机可选参考包缺失或版本不符按配置跳过。默认套件有 **2,138 项通过**，149 项实时 R 测试按配置跳过。该版本的 wheel 和源码包构建成功。下列专项证据包含此提交之前的迁移，参考输入使用人工构造数据。
 
 | 统计入口 | R 参考 | 覆盖 |
@@ -89,6 +91,7 @@
 | [可逆多状态样条预测](methods/royston-parmar-multistate.md) | flexsurv 2.3.2、2.4.0、R deSolve | 4 条转移、2 个起点和 10 个预测时点，含转移矩阵及条件停留时间 |
 | [可逆多状态样条区间](methods/royston-parmar-multistate-bootstrap.md) | flexsurv 2.3.2、2.4.0、独立 R | 5 组对齐跨转移抽样及 10 个时点，核对逐次估计和区间 |
 | [半 Markov 样条预测](methods/royston-parmar-semimarkov.md) | flexsurv 2.3.2、2.4.0、独立 R | 3 组固定随机数重放及 2 组公开路径模拟，含起始已停留时间 |
+| [半 Markov 时变协变量](methods/royston-parmar-semimarkov.md#在入状态时更新协变量) | flexsurv 2.3.2、2.4.0、独立 R | 年龄随时间增长的公开模拟及两组重放，含辅助效应与参数抽样 |
 | [半 Markov 参数区间](methods/royston-parmar-semimarkov-bootstrap.md) | flexsurv 2.3.2、2.4.0、独立 R | 3 组参数、四时点与 12 条共享路径，含公开 `pmatrix.simfs`/`totlos.simfs` 区间对照 |
 | [高斯纵向–生存联合最大似然](methods/joint-gaussian.md) | JM 1.5-2、独立 R 积分和优化 | 3 组固定参数似然与 3 组拟合，含随机斜率、延迟进入、条件似然与协方差 |
 | [联合模型地标风险](methods/joint-prediction.md) | JMbayes2 0.6-6、独立 R 积分 | 5 组独立风险场景及 1,200 组公开模型抽样，核对风险均值和逐次条件概率 |
