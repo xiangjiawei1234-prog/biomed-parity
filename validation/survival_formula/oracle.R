@@ -23,7 +23,9 @@ d[["time + weeks"]] <- d$t
 d[["hospital region"]] <- d$hospital
 
 compare <- function(case) {
-    rows <- if (isTRUE(case$subset)) which(d$eligible) else i
+    rows <- if (!is.null(case$subset_expression)) {
+        which(eval(parse(text = case$subset_expression), envir = d))
+    } else if (isTRUE(case$subset)) which(d$eligible) else i
     arguments <- list(formula = as.formula(case$formula), data = d, subset = rows, na.action = na.omit)
     if (!is.null(case$rho)) arguments$rho <- case$rho
     fit <- do.call(survdiff, arguments)

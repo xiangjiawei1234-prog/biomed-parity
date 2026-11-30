@@ -18,7 +18,7 @@ EXPECTED = json.loads((REFERENCE / "expected.json").read_text())
 def _verify(case, reference):
     expected = next(x["expected"] for x in reference["cases"] if x["id"] == case["id"])
     data = reference["data"]
-    subset = data["eligible"] if case.get("subset") else None
+    subset = case.get("subset_expression", data["eligible"] if case.get("subset") else None)
     fit = survdiff_formula(case["formula"], data, levels=reference["levels"] if "arm" in case["formula"] else None,
                           subset=subset, rho=case.get("rho", 0))
     np.testing.assert_array_equal(fit.used_rows, expected["used_rows"])
@@ -68,6 +68,18 @@ def test_malformed_formula_and_unknown_column_have_actionable_errors():
     with pytest.raises(ValueError, match="offset on its own"):
         survdiff_formula("Surv(t, event) ~ offset(t) + arm", data)
     with pytest.raises(ValueError, match="column names"):
-        survdiff_formula("Surv(t, event) ~ I(arm)", data)
+        survdiff_formula("Surv(t, event) ~ unsupported(arm)", data)
     with pytest.raises(ValueError, match="no column 'group'"):
         survdiff_formula("Surv(t, event) ~ group", data)
+
+
+def test_subset_expression_with_nullable_booleans():
+    data = {"t": [1, 2, 3, 4, 5, 6], "e": [1, 0, 1, 1, 0, 1], "g": ["a", "b"] * 3,
+            "eligible": [True, None, False, True, True, None]}
+    formula = "Surv(time = t, event = e, type='right') ~ g"
+    fit = survdiff_formula(formula, data, subset="eligible & t > 1 | t == 1")
+    np.testing.assert_array_equal(fit.used_rows, [0, 3, 4])
+    with pytest.raises(ValueError, match="logical value"):
+        survdiff_formula(formula, data, subset="t")
+    with pytest.raises(ValueError, match="right-censored"):
+        survdiff_formula("Surv(t, e, type='left') ~ g", data)

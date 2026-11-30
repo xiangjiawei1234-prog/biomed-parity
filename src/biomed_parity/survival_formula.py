@@ -8,13 +8,15 @@ import re
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
+from ._survival_formula_expression import (
+    _COLUMN_TERM, _CONSTANTS, _column_name, _compile_expression, _evaluate_expression,
+)
 from .survival import SurvDiffOneSampleResult, SurvDiffResult, survdiff, survdiff_one_sample
 
 
-_COLUMN = r"(?:`[^`]+`|(?:[^\W\d]|\.)[\w.]*)"
-_FORMULA = re.compile(rf"\s*(?:survival::)?Surv\s*\(\s*({_COLUMN})\s*(?:,\s*({_COLUMN})\s*)?\)\s*~\s*(.+)\s*")
-_COLUMN_TERM = re.compile(_COLUMN)
-_SPECIAL = re.compile(r"(strata|offset)\s*\((.*)\)")
+_RESPONSE = re.compile(r"(?:survival::)?Surv\s*\((.*)\)", re.DOTALL)
+_SURV_ARGUMENT = re.compile(r"(time|time2|event|type)\s*=(?!=)\s*(.+)", re.DOTALL)
+_SPECIAL = re.compile(r"(strata|offset)\s*\((.*)\)", re.DOTALL)
 _FLAG = re.compile(r"(shortlabel|na\.group)\s*=\s*(TRUE|FALSE)")
 
 
@@ -33,38 +35,68 @@ class _Stratum:
 
 
 def _split(text, separator):
-    # Separators within backticks belong to column names.
-    return [part.strip() for part in re.split(rf"{separator}(?=(?:[^`]*`[^`]*`)*[^`]*$)", text)]
-
-
-def _column_name(term):
-    if not _COLUMN_TERM.fullmatch(term):
-        raise ValueError("formula terms must use column names, optionally in backticks")
-    return term.strip("`")
+    parts, start, depth, quote, escaped = [], 0, 0, None, False
+    for index, char in enumerate(text):
+        if quote is not None:
+            if not escaped and char == quote:
+                quote = None
+            escaped = not escaped and char == "\\"
+        elif char in "`'\"":
+            quote = char
+        elif char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth < 0:
+                raise ValueError("unbalanced parentheses in survival formula")
+        elif not depth and char == separator:
+            parts.append(text[start:index].strip())
+            start = index + 1
+    if depth or quote is not None:
+        raise ValueError("unbalanced parentheses or quotes in survival formula")
+    return [*parts, text[start:].strip()]
 
 
 def _parse(formula):
-    match = _FORMULA.fullmatch(formula) if isinstance(formula, str) else None
-    if match is None:
+    pieces = _split(formula, "~") if isinstance(formula, str) else []
+    match = _RESPONSE.fullmatch(pieces[0]) if len(pieces) == 2 else None
+    if match is None or not pieces[1]:
         raise ValueError("formula must start with Surv(time) or Surv(time, event), followed by ~")
-    time, event, rhs = match.groups()
+    response = _split(match[1], ",")
+    named, positional = {}, []
+    for argument in response:
+        parsed = _SURV_ARGUMENT.fullmatch(argument)
+        if parsed is None:
+            positional.append(argument)
+        elif parsed[1] in named:
+            raise ValueError(f"duplicate Surv argument {parsed[1]}")
+        else:
+            named[parsed[1]] = parsed[2]
+    if "type" in named and named.pop("type") not in ('"right"', "'right'"):
+        raise ValueError("Surv formula tests require right-censored data")
+    if "time2" in named and "event" not in named:
+        named["event"] = named.pop("time2")
+    for parameter in ("time", "event"):
+        if parameter not in named and positional:
+            named[parameter] = positional.pop(0)
+    if positional or "time" not in named or "time2" in named or not all(named.values()):
+        raise ValueError("Surv requires a time expression and an optional event expression")
     groups, stratification, offsets = [], [], []
-    for term in _split(rhs, r"\+"):
+    for term in _split(pieces[1], "+"):
         special = _SPECIAL.fullmatch(term)
         if special is None:
-            name = _column_name(term)
-            if name not in groups:
-                groups.append(name)
+            if term not in groups:
+                groups.append(term)
             continue
         command, arguments = special.groups()
         if command == "offset":
-            offsets.append(_column_name(arguments.strip()))
+            offsets.append(arguments.strip())
             continue
         columns, flags = [], {}
         for argument in _split(arguments, ","):
             flag = _FLAG.fullmatch(argument)
             if flag is None:
-                columns.append(_column_name(argument))
+                columns.append(argument)
             else:
                 key, value = flag.groups()
                 if key in flags:
@@ -79,7 +111,7 @@ def _parse(formula):
         raise ValueError("use one offset on its own for a one-sample test")
     if not offsets and not groups:
         raise ValueError("a comparison needs at least one group column")
-    return _column_name(time), None if event is None else _column_name(event), groups, stratification, offsets
+    return named["time"], named.get("event"), groups, stratification, offsets
 
 
 def _missing(value):
@@ -160,7 +192,7 @@ def survdiff_formula(
     formula: str,
     data,
     *,
-    subset: ArrayLike | None = None,
+    subset: ArrayLike | str | None = None,
     missing: str = "omit",
     levels: Mapping[str, Sequence] | None = None,
     rho: float = 0,
@@ -170,8 +202,8 @@ def survdiff_formula(
 
     Accept simple group terms joined by ``+``, ``strata(...)`` and a sole
     ``offset(...)`` for one-sample tests. A group is the joint combination
-    of ordinary group columns. The formula only resolves named columns.
-    ``subset`` is a Boolean mask or zero-based indices. ``levels`` overrides
+    of ordinary group terms. Terms can be named columns or vector expressions.
+    ``subset`` is a Boolean expression, row mask, or zero-based indices. ``levels`` overrides
     category order; pandas categorical columns also supply their own order.
     """
     time, event, groups, strata, offsets = _parse(formula)
@@ -180,14 +212,30 @@ def survdiff_formula(
     if not isinstance(timefix, (bool, np.bool_)):
         raise ValueError("timefix must be a boolean")
     levels = {} if levels is None else levels
+    expressions = [time, *groups, *offsets, *(name for s in strata for name in s.names)]
+    if event is not None:
+        expressions.append(event)
+    names, compiled = {}, {}
+    for expression in dict.fromkeys(expressions):
+        if _COLUMN_TERM.fullmatch(expression) and expression not in _CONSTANTS:
+            names[expression] = _column_name(expression)
+        else:
+            tree, variables, names[expression] = _compile_expression(expression)
+            compiled[expression] = tree, variables
+    time, event = names[time], None if event is None else names[event]
+    groups = list(dict.fromkeys(names[expression] for expression in groups))
+    offsets = [names[expression] for expression in offsets]
+    strata = [_Stratum(tuple(names[expression] for expression in s.names), s.shortlabel, s.na_group) for s in strata]
     factor_names = set(groups).union(*(s.names for s in strata))
     if not isinstance(levels, Mapping) or levels.keys() - factor_names:
         raise ValueError("levels must map group or strata column names to category orders")
-    names = [time, *groups, *offsets, *(name for s in strata for name in s.names)]
-    if event is not None:
-        names.append(event)
-    columns, absent, declared = {}, {}, dict(levels)
-    for name in dict.fromkeys(names):
+    raw_columns, columns, absent, declared = {}, {}, {}, dict(levels)
+    size = None
+
+    def read_column(name):
+        nonlocal size
+        if name in raw_columns:
+            return raw_columns[name]
         try:
             column = data[name]
         except (KeyError, IndexError, TypeError, ValueError) as error:
@@ -196,10 +244,39 @@ def survdiff_formula(
         if source_categories is not None and name in factor_names:
             declared.setdefault(name, source_categories)
         values = np.asanyarray(column)
-        if values.ndim != 1 or (columns and len(values) != len(columns[time])):
+        if values.ndim != 1 or (size is not None and len(values) != size):
             raise ValueError("data columns must be equally sized vectors")
-        absent[name] = np.fromiter((_missing(value) for value in values), dtype=bool, count=len(values))
-        columns[name] = np.asarray(values)
+        size = len(values)
+        missing_values = np.fromiter((_missing(value) for value in values), dtype=bool, count=size)
+        raw_columns[name] = np.asarray(values), missing_values
+        return raw_columns[name]
+
+    def expression_column(name):
+        values, missing_values = read_column(name)
+        if values.dtype.kind == "O":
+            observed = values[~missing_values]
+            if all(isinstance(value, (bool, np.bool_)) for value in observed):
+                values = np.where(missing_values, False, values).astype(bool)
+            elif all(isinstance(value, (Real, np.bool_)) for value in observed):
+                values = _numeric(values, missing_values, name)
+            elif all(isinstance(value, str) for value in observed):
+                values = np.where(missing_values, "", values).astype(str)
+        return np.ma.array(values, mask=missing_values)
+
+    def resolve(expression, name):
+        if expression not in compiled:
+            return read_column(name)
+        tree, variables = compiled[expression]
+        try:
+            values = _evaluate_expression(tree, variables, expression_column)
+        except (TypeError, OverflowError) as error:
+            raise ValueError(f"incompatible values in formula expression {expression!r}") from error
+        return np.atleast_1d(np.ma.getdata(values)), np.atleast_1d(np.ma.getmaskarray(values))
+
+    for expression, name in names.items():
+        columns[name], absent[name] = resolve(expression, name)
+    if size is None or any(values.shape != (size,) for values in columns.values()):
+        raise ValueError("formula expressions must produce one value per data row")
 
     time_values = _numeric(columns[time], absent[time], time)
     event_values = np.ones(len(time_values))
@@ -212,6 +289,12 @@ def survdiff_formula(
     required = set(groups + offsets).union(*(s.names for s in strata if not s.na_group))
     for name in required:
         unusable |= absent[name]
+    if isinstance(subset, str):
+        tree, variables, _ = _compile_expression(subset)
+        mask = _evaluate_expression(tree, variables, expression_column)
+        if mask.dtype.kind != "b" or mask.shape != (size,):
+            raise ValueError("a subset expression must produce one logical value per data row")
+        subset = mask.filled(False)
     selected = _row_indices(subset, len(time_values))
     valid = ~unusable[selected]
     rows, omitted = selected[valid], selected[~valid]

@@ -5,5 +5,13 @@
   {"id":"separate_strata", "formula":"Surv(t, event) ~ arm + strata(hospital, shortlabel=FALSE) + strata(block, na.group=TRUE)", "rho":1},
   {"id":"quoted_columns", "formula":"Surv(`time + weeks`, event) ~ arm + strata(`hospital region`)", "subset":true},
   {"id":"one_sample", "formula":"Surv(t, status12) ~ offset(probability)", "subset":true, "rho":0.7},
-  {"id":"all_events", "formula":"Surv(t) ~ arm + strata(block)", "subset":true}
+  {"id":"all_events", "formula":"Surv(t) ~ arm + strata(block)", "subset":true},
+  {"id":"transformed_response", "formula":"survival::Surv(event=status12 == 2, time=log1p(`time + weeks`), type='right') ~ arm", "subset":true, "rho":0.5},
+  {"id":"arithmetic_groups", "formula":"Surv(t, event) ~ I((block + 2)^2) + strata(floor(individual/5), na.group=TRUE)"},
+  {"id":"conditional_groups", "formula":"Surv(t, event) ~ I(ifelse(eligible, 'Yes + group', 'No')) + strata(hospital)"},
+  {"id":"logical_missing", "formula":"Surv(t, event) ~ I(is.na(block) | block > 5) + strata(hospital)", "subset":true},
+  {"id":"logical_stratum", "formula":"Surv(t, event) ~ arm + strata(I(!is.na(block) & block > 5), shortlabel=TRUE)"},
+  {"id":"transformed_offset", "formula":"Surv(log1p(t), event) ~ offset(exp(-t / 10))", "subset":true, "rho":0.25},
+  {"id":"named_math_arguments", "formula":"Surv(t, event) ~ I(round(log(block + 1, base=2), digits=0))"},
+  {"id":"logical_subset_expression", "formula":"Surv(t, event) ~ arm", "subset_expression":"eligible & (is.na(block) | block >= 5)"}
 ]
