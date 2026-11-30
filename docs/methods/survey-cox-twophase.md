@@ -22,13 +22,13 @@ print(fit.hazard_ratios, curve.standard_errors)
 ```
 
 - 抽样设计列和 `phase2` 掩码使用第一相抽样框的行序。生存、协变量及模型分层列可以使用全框行序，也可以只提供第二相入样记录。亚总体掩码 `subset` 可与任一行序对齐。返回的 `included` 始终对应第一相抽样框。
-- `start` 可给每个抽样对象一个起止时间窗口，风险集使用 `start < t <= time`。同一对象多条起止记录可用 [多阶段 Taylor Cox](survey-cox.md) 或 [复制权重 Cox](survey-cox-replicates.md)。
-- 抽样权重为两相概率乘积的倒数。拟合权重按第二相设计中含调查域外零权重的均值重缩放。域外记录的加权得分贡献为零。设计协方差采用复合 Horvitz–Thompson 公式，`phase1_covariance` 和 `phase2_covariance` 各自保留。
-- `predict_survival` 默认加总 Breslow 风险增量。标准误将基线风险及系数同时线性化，并用拟合时的两相设计计算协方差。兼容口径 `convention="survey_4.5"` 在无模型分层、使用全部第二相样本的三组方案与 R 公开曲线输出对照。 [调查 Cox 曲线口径](survey-cox-prediction.md)
+- `start` 指定起止时间窗口，风险集使用 `start < t <= time`。同一对象有多条时变协变量记录时，用 `unit_index` 将每条记录映射到第一相抽样框的零基行号。此时各模型列按记录对齐，抽样列和 `subset` 仍按抽样单位对齐。可只传第二相记录，也可传完整记录表。
+- 抽样权重为两相概率乘积的倒数。同一抽样单位的记录沿用其抽样权重，各条记录的线性化贡献在计算方差前按单位加总。拟合权重按第二相记录中含调查域外零权重的均值重缩放。设计协方差采用复合 Horvitz–Thompson 公式，`phase1_covariance` 和 `phase2_covariance` 各自保留。
+- `predict_survival` 默认加总 Breslow 风险增量。标准误将基线风险及系数同时线性化，并用拟合时的两相设计计算协方差。兼容口径 `convention="survey_4.5"` 在无模型分层、使用全部第二相样本的四组方案与 R 公开曲线输出对照。 [调查 Cox 曲线口径](survey-cox-prediction.md)
 
-本地 R 4.5.3、survey 4.5 和 survival 3.8-6 验证五组数据，包括独立第一相、有限总体交叉分层、整群第二相、起止时间调查域和第二相普查。三组直接核对 `svycoxph`，另两组以 `coxph` 的加权系数影响量配合 `twophase2var` 对照。后两组中，公开 R 入口在模型分层调查域返回长度错误，在起止时间调查域返回不同的系数影响量，所报协方差最大相差 `0.0151`。 [R 对照脚本](../../validation/survey_cox_twophase/oracle.R) · [参考输出](../../validation/survey_cox_twophase/expected.json)
+本地 R 4.5.3、survey 4.5 和 survival 3.8-6 验证七组数据，包括独立第一相、有限总体交叉分层、整群第二相、第二相普查、起止时间调查域和同一单位多记录。四组直接核对 `svycoxph`，另三组以 `coxph` 的加权系数影响量配合 `twophase2var` 对照。公开 R 入口在模型分层调查域返回长度错误，在两个起止时间调查域返回不同的系数影响量，所报协方差分别最大相差 `0.0151` 和 `0.0583`。 [R 对照脚本](../../validation/survey_cox_twophase/oracle.R) · [参考输出](../../validation/survey_cox_twophase/expected.json)
 
-五组均另用 R 逐行扰动权重并重拟合。系数设计协方差与这套独立结果的最大绝对差为 `5.75e-11`，生存标准误最大绝对差为 `1.91e-11`。三套 R 兼容曲线的对数生存方差最大绝对差为 `7.11e-15`。
+七组均另用 R 逐行扰动权重并重拟合。系数设计协方差与这套独立结果的最大绝对差为 `5.75e-11`，生存标准误最大绝对差为 `1.91e-11`。四套 R 兼容曲线的对数生存方差最大绝对差为 `7.11e-15`。
 
 ```sh
 R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 .venv/bin/python -m pytest -q -W error \

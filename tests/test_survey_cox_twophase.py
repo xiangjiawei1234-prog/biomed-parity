@@ -77,7 +77,7 @@ def test_two_phase_inputs_can_mix_full_and_second_phase_rows():
 
 
 def test_two_phase_census_eliminates_second_phase_variance():
-    case = EXPECTED["cases"][-1]
+    case = next(case for case in EXPECTED["cases"] if case["id"] == "second-phase-census")
     fit = svycoxph_twophase(**case["input"])
     np.testing.assert_array_equal(fit.phase2_covariance, np.zeros_like(fit.covariance))
     np.testing.assert_array_equal(fit.covariance, fit.phase1_covariance)
@@ -88,3 +88,35 @@ def test_empty_phase_two_domain_has_an_actionable_error():
     options = dict(case["input"], subset=~np.asarray(case["input"]["phase2"]))
     with pytest.raises(ValueError, match="at least one phase-two unit"):
         svycoxph_twophase(**options)
+
+
+def test_multiple_records_align_with_sampling_units_in_any_record_order():
+    case = next(case for case in EXPECTED["cases"] if case["id"] == "multiple-records-domain")
+    data = case["input"]
+    baseline = svycoxph_twophase(**data, keep_model=True)
+    unit_index = np.asarray(data["unit_index"])
+    selected_records = np.asarray(data["phase2"])[unit_index]
+    permuted = np.flatnonzero(selected_records)[::-1]
+    reordered = dict(data)
+    for name in ("time", "status", "covariates", "start", "unit_index"):
+        reordered[name] = np.asarray(data[name])[permuted]
+    observed = svycoxph_twophase(**reordered, keep_model=True)
+    expected_units = np.asarray(data["phase2"]) & np.asarray(data["subset"])
+    np.testing.assert_array_equal(observed.included, expected_units)
+    for field in case["fit"]:
+        np.testing.assert_allclose(getattr(observed, field), getattr(baseline, field), atol=3e-13, rtol=0)
+    options = dict(covariates=[[.4, 0.]], times=[2, 0, 7, 10])
+    first = baseline.predict_survival(**options)
+    second = observed.predict_survival(**options)
+    np.testing.assert_allclose(first.survival, second.survival, atol=6e-15, rtol=0)
+    np.testing.assert_allclose(first.variance_log_survival, second.variance_log_survival, atol=2e-14, rtol=0)
+
+
+def test_invalid_record_sampling_indices_and_mismatched_records_are_rejected():
+    data = EXPECTED["cases"][-1]["input"]
+    invalid = np.asarray(data["unit_index"])
+    invalid[0] = len(data["phase2"])
+    with pytest.raises(ValueError, match="zero-based phase-one row"):
+        svycoxph_twophase(**dict(data, unit_index=invalid))
+    with pytest.raises(ValueError, match="one row per record"):
+        svycoxph_twophase(**dict(data, covariates=data["covariates"][1:]))

@@ -64,7 +64,7 @@
 | [抽样加权 Cox](methods/survey-cox.md) | survey 4.5 | 16 个方案，核对加权似然、区间、调查域、多阶段 Taylor 方差、孤立 PSU 与起止时间风险集 |
 | [调查加权 Cox 预测](methods/survey-cox-prediction.md) | survey 4.5、survival 3.8-6 | 7 个设计，含起止时间、公开曲线兼容口径及 R 权重扰动重拟合的生存和设计标准误 |
 | [复制权重 Cox](methods/survey-cox-replicates.md) | survey 4.5、survival 3.8-6 | 3 个设计，各 9 次复制，含零权重、亚总体、起止记录和固定协变量曲线的联合协方差 |
-| [两相抽样 Cox](methods/survey-cox-twophase.md) | survey 4.5、独立 R 权重扰动 | 5 个设计，含第二相整群及普查、两种调查域、延迟入组和预测不确定性 |
+| [两相抽样 Cox](methods/survey-cox-twophase.md) | survey 4.5、独立 R 权重扰动 | 7 个设计，含第二相整群及普查、调查域、多条起止时间记录和预测不确定性 |
 | [两阶段调查](methods/survey-twophase.md) | survey 4.5 | 10 种设计的均值和总量，含交叉分层、两级整群与普查 |
 | [重复权重调查设计](methods/survey-replicates.md) | survey 4.5 | 14 组均值、总量、复制估计、协方差、标准误和自由度 |
 | [调查权重校准](methods/survey-calibration.md) | survey 4.5 | 15 组线性、raking 和 logit，有界、重复权重和一阶段校准总量 |

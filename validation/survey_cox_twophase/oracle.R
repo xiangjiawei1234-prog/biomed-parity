@@ -25,7 +25,7 @@ summary_curve <- function(time, hazard, variance = NULL) {
 }
 
 compare <- function(id, ties, finite = FALSE, clustered = FALSE, domain = FALSE, counting = FALSE,
-                    stratified = FALSE, census = FALSE) {
+                    stratified = FALSE, census = FALSE, repeated = FALSE) {
     d <- frame
     if (counting) {
         d$start <- d$start - 5
@@ -33,6 +33,14 @@ compare <- function(id, ties, finite = FALSE, clustered = FALSE, domain = FALSE,
         d$start[7L] <- d$start[7L] + 1e-9
     }
     d$selected <- if (census) rep(TRUE, nrow(d)) else if (clustered) d$clinic < 4L & d$person != 3L else i %% 4L != 2L
+    sampling_frame <- d
+    if (repeated) {
+        multiple <- d$id %% 3L != 0L
+        split <- ifelse(multiple, (d$start + d$stop) / 2, d$start)
+        before <- transform(d, stop = split, event = 0L)
+        after <- transform(d, start = split, x1 = x1 + (id %% 5L - 2) / 5)
+        d <- rbind(before[multiple, ], after)
+    }
     first_stratum <- if (finite) ~site else NULL
     second_stratum <- if (clustered) ~site else ~band
     stage2 <- if (clustered) ~facility + id else ~id
@@ -123,11 +131,14 @@ compare <- function(id, ties, finite = FALSE, clustered = FALSE, domain = FALSE,
          independent_covariance = unname(joint_cov[slope_columns, slope_columns]),
          public_domain_covariance = public_covariance,
          input = list(time = d$stop, start = if (counting) d$start else NULL, status = d$event,
-         covariates = as.matrix(d[c("x1", "x2")]), phase2 = d$selected,
+         covariates = as.matrix(d[c("x1", "x2")]), phase2 = sampling_frame$selected,
+         unit_index = if (repeated) d$id - 1L else NULL,
          phase1_population = if (finite) list(north = 55L, south = 60L) else NULL,
-         phase1_strata = if (finite) d$site else NULL, phase2_strata = if (clustered) d$site else d$band,
-         phase2_psu = if (clustered) d$facility else NULL, model_strata = if (stratified) d$base else NULL,
-         subset = if (domain) d$include else NULL, ties = ties),
+         phase1_strata = if (finite) sampling_frame$site else NULL,
+         phase2_strata = if (clustered) sampling_frame$site else sampling_frame$band,
+         phase2_psu = if (clustered) sampling_frame$facility else NULL,
+         model_strata = if (stratified) d$base else NULL,
+         subset = if (domain) sampling_frame$include else NULL, ties = ties),
          fit = list(coefficients = unname(beta), covariance = unname(vari),
              phase1_covariance = unname(phase_vars$phase1), phase2_covariance = unname(phase_vars$phase2),
              naive_covariance = unname(naive), standard_errors = unname(sd),
@@ -143,7 +154,10 @@ out <- list(compare("iid-stratified", "efron"),
             compare("finite-crossed-domain", "breslow", finite = TRUE, domain = TRUE, stratified = TRUE),
             compare("clustered-delayed-entry", "efron", finite = TRUE, clustered = TRUE, domain = TRUE, counting = TRUE),
             compare("clustered-full-sample", "efron", finite = TRUE, clustered = TRUE, counting = TRUE),
-            compare("second-phase-census", "breslow", finite = TRUE, counting = TRUE, census = TRUE))
+            compare("second-phase-census", "breslow", finite = TRUE, counting = TRUE, census = TRUE),
+            compare("multiple-records", "breslow", finite = TRUE, counting = TRUE, repeated = TRUE),
+            compare("multiple-records-domain", "efron", finite = TRUE, clustered = TRUE,
+                    domain = TRUE, counting = TRUE, repeated = TRUE))
 encode <- function(value) jsonlite::toJSON(value, auto_unbox = TRUE, digits = NA, null = "null", na = "null")
 cat('{"survey":', encode(as.character(packageVersion("survey"))), ', "survival":',
     encode(as.character(packageVersion("survival"))), ', "cases":[\n',

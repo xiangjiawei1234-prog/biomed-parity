@@ -72,7 +72,11 @@ class _TwoPhaseSample:
     def weights(self):
         return 1 / (self.phase1_probabilities * self.phase2_probabilities)
 
-    def covariances(self, linearized):
+    def covariances(self, linearized, *, units=None):
+        if units is not None:
+            aggregate = np.zeros((self.phase1_probabilities.size, linearized.shape[1]))
+            np.add.at(aggregate, units, linearized)
+            linearized = aggregate
         # Composite Horvitz–Thompson pair factor D1 + D2 - D1 * D2.
         first = self.first.crossproduct(linearized) - self.shared.crossproduct(linearized)
         return first, self.second.crossproduct(linearized)

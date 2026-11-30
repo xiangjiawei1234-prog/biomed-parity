@@ -26,9 +26,10 @@ class _TwoPhasePredictionState(_CoxPredictionData):
     coefficient_influence: np.ndarray
     included: np.ndarray
     sample: _TwoPhaseSample
+    units: np.ndarray | None
 
     def variance(self, influence):
-        first, second = self.sample.covariances(influence)
+        first, second = self.sample.covariances(influence, units=self.units)
         return first + second
 
 
@@ -64,6 +65,7 @@ def svycoxph_twophase(
     phase2_strata: ArrayLike | None = None,
     phase2_psu: ArrayLike | None = None,
     start: ArrayLike | None = None,
+    unit_index: ArrayLike | None = None,
     model_strata: ArrayLike | None = None,
     subset: ArrayLike | None = None,
     ties: str = "efron",
@@ -76,6 +78,8 @@ def svycoxph_twophase(
     describe either the full frame or just phase-two units in mask order.
     A Boolean subset selects a model domain within phase two. Off-domain
     influence is zero within the original two-phase sampling design.
+    Supply unit_index for record-level inputs when a phase-one unit has
+    several records. It maps each record to a zero-based phase-one row.
     """
     _check_cox_options(ties, confidence_level)
     if not isinstance(keep_model, (bool, np.bool_)):
@@ -90,24 +94,42 @@ def svycoxph_twophase(
     if not domain.any():
         raise ValueError("subset must select at least one phase-two unit")
 
+    units = None
+    observed = phase2
+    if unit_index is not None:
+        index = np.asarray(unit_index)
+        if (index.shape != np.shape(time) or index.ndim != 1 or index.dtype.kind not in "iu"
+                or np.any(index < 0) or np.any(index >= phase2.size)):
+            raise ValueError("unit_index must map every record to a zero-based phase-one row")
+        observed = phase2[index]
+        units = (np.cumsum(phase2) - 1)[index[observed]]
+    records = domain if units is None else domain[units]
+    if not records.any():
+        raise ValueError("the domain contains no phase-two records")
+
     def phase2_values(values):
         if values is None:
             return None
         values = np.asarray(values)
-        return values[phase2] if values.ndim and len(values) == phase2.size else values
+        if unit_index is not None and (not values.ndim or len(values) != observed.size):
+            raise ValueError("model inputs must have one row per record when supplying unit_index")
+        return values[observed] if values.ndim and len(values) == observed.size else values
 
     model_inputs = (phase2_values(values) for values in (time, status, covariates, start, model_strata))
-    rows = _cox_rows(*model_inputs, selected=domain)
-    weights = sample.weights[domain]
-    weights = weights / (weights.sum() / n_phase2)
+    rows = _cox_rows(*model_inputs, selected=records)
+    weights = sample.weights
+    if units is not None:
+        weights = weights[units]
+    weights = weights[records]
+    weights = weights / (weights.sum() / records.size)
     sets = rows.risk_sets(weights)
     dimension = rows.scales.size
     beta, likelihood, null, naive = _fit_likelihood(sets, dimension, ties)
-    influence = np.zeros((n_phase2, dimension))
-    influence[domain] = rows.coefficient_influence(sets, beta, naive, ties)
-    covariance1, covariance2 = sample.covariances(influence)
+    influence = np.zeros((records.size, dimension))
+    influence[records] = rows.coefficient_influence(sets, beta, naive, ties)
+    covariance1, covariance2 = sample.covariances(influence, units=units)
     included = phase2.copy()
-    included[phase2] = domain
+    included[phase2] = domain if units is None else np.bincount(units[records], minlength=n_phase2) > 0
     clusters, groups, _ = _design_codes(phase2_psu, phase2_strata, None, phase2.size)
     design_df = _design_df(clusters, groups, included)
     summary = _cox_result(beta / rows.scales, covariance1 + covariance2, naive / np.outer(rows.scales, rows.scales),
@@ -117,5 +139,5 @@ def svycoxph_twophase(
     if not keep_model:
         return result
     state = _TwoPhasePredictionState(rows.time, rows.event, rows.covariates, weights, rows.levels, rows.model_codes,
-                                     ties, rows.entry, influence, domain, sample)
+                                     ties, rows.entry, influence, records, sample, units)
     return SurveyTwoPhaseCoxModel(**vars(result), _prediction_state=state)
