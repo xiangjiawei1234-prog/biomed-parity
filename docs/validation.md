@@ -1,6 +1,6 @@
 # 本地验证记录
 
-0.4.0 之后的开发快照 `820fcd4` 在启用实时 R 对照后通过 2,383 项测试，20 项可选 Matplotlib 测试在基础运行中跳过。主环境与最低依赖环境的默认套件各通过 2,244 项，跳过 159 项可选或实时检查。wheel 和源码包均构建成功，并核对收录有序删失支持编码实现。另在安装 Matplotlib 的环境运行 24 项绘图专项测试，全部通过。
+0.4.0 之后的开发快照 `9a93e52` 在启用实时 R 对照后通过 2,409 项测试，20 项可选 Matplotlib 测试在基础运行中跳过。主环境与最低依赖环境的默认套件各通过 2,269 项，跳过 160 项可选或实时检查。wheel 和源码包均构建成功，并核对收录有序簇随机效应实现。另在安装 Matplotlib 的环境运行 24 项绘图专项测试，全部通过。
 
 在 macOS arm64 本机运行。主要环境为 Python 3.12.7、NumPy 2.1.3、SciPy 1.14.1 和 R 4.5.3。在 0.4.0 发布提交上启用实时 R 对照并将 Python 警告视为错误，**2,259 项测试通过**；28 项实时 R 测试因本机可选参考包缺失或版本不符按配置跳过。默认套件有 **2,138 项通过**，149 项实时 R 测试按配置跳过。该版本的 wheel 和源码包构建成功。下列专项证据包含此提交之前的迁移，参考输入使用人工构造数据。
 
@@ -33,6 +33,7 @@
 | [生存终点样本量与日历](methods/group-sequential-survival.md) | gsDesign 3.11.0 | 15 个固定和组序贯场景，含分层入组、不同脱落率、事件目标和日历反算 |
 | [非比例风险加权 log-rank](methods/group-sequential-weighted-logrank.md) | gsDesign2 1.2.0、npsurvSS 1.1.0、mvtnorm | 5 个分层、非恒定风险或分段脱落的设计，独立核对得分矩、边界与越界概率 |
 | [加权 log-rank 样本量反算](methods/group-sequential-weighted-logrank-design.md) | gsDesign2 1.2.0、独立 R 求根 | 5 组连续入组量设计，核对分析时间、事件数、越界概率及目标把握度 |
+| [加权 log-rank 无效界花费](methods/group-sequential-futility-spending.md) | gsDesign2 1.2.0 | 4 组自动边界及 1 组样本量反算，含两种花费假设、约束性、跳期和自定义累计花费 |
 | [MaxCombo 越界与样本量](methods/group-sequential-maxcombo.md) 与 [固定日历反算](methods/group-sequential-maxcombo-design.md) | gsDesign2 1.2.0、独立 R 计算 | 5 个协方差和越界案例及 4 个固定日历反算案例，均含公开入口对照 |
 | [观察数据的 MaxCombo](methods/maxcombo-test.md) 与 [序贯检验](methods/maxcombo-sequential.md) | maxcombo 1.0、simtrial 1.1.0、独立 R | 6 组单期与 5 组序贯案例，含协方差、条件花费及界值 |
 | [组序贯重复推断](methods/group-sequential-inference.md) | gsDesign 3.11.0 | 10 组重复及序贯 p 值与正态重复区间 |

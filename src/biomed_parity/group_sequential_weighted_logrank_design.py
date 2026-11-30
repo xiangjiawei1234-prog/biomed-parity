@@ -1,6 +1,6 @@
 """Continuous sample size and event requirements for weighted log-rank trials."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 import numpy as np
@@ -8,6 +8,7 @@ from numpy.typing import ArrayLike, NDArray
 from scipy.optimize import brentq
 
 from .group_sequential import _crossings, _information_vector
+from .group_sequential_spending import FutilitySpending, SpendingFunction
 from .group_sequential_survival import SurvivalTrial, _scalar, _with_accrual_scale
 from .group_sequential_weighted_logrank import (
     FlemingHarringtonWeight,
@@ -68,7 +69,7 @@ def _planned_timing(project, times, fractions, use_alternative):
     return reference if np.array_equal(adjusted, times) else project(adjusted)
 
 
-def _accrual_multiplier(information, operating, alternative_information, target_power):
+def _accrual_multiplier(information, operating, alternative_information, target_power, *, recalibrate=None):
     upper = operating.upper_boundaries
     lower = operating.lower_boundaries
     fractions = operating.alternative.information_fractions
@@ -79,24 +80,29 @@ def _accrual_multiplier(information, operating, alternative_information, target_
     maximum = np.max(drift[np.isfinite(upper)], initial=0.0)
     if maximum <= 0:
         raise ValueError("sample-size search requires positive drift at an active efficacy analysis")
-    limiting_lower = np.where((drift > 0) & np.isfinite(lower), -np.inf, lower)
-    limiting_upper = np.where((drift > 0) & np.isfinite(upper), -np.inf, upper)
-    limit = _crossings(fractions, limiting_lower, limiting_upper)[0].sum()
-    if target_power >= limit:
-        raise ValueError("the stopping boundaries cannot attain the target power at finite enrollment")
+    if recalibrate is None:
+        limiting_lower = np.where((drift > 0) & np.isfinite(lower), -np.inf, lower)
+        limiting_upper = np.where((drift > 0) & np.isfinite(upper), -np.inf, upper)
+        limit = _crossings(fractions, limiting_lower, limiting_upper)[0].sum()
+        if target_power >= limit:
+            raise ValueError("the stopping boundaries cannot attain the target power at finite enrollment")
     direction = drift / maximum
 
     def objective(strength):
         shift = direction * strength
+        if recalibrate is not None:
+            return recalibrate(shift).power - target_power
         return _crossings(fractions, lower - shift, upper - shift)[0].sum() - target_power
 
     if objective(0.0) >= 0:
         raise ValueError("target power must exceed the efficacy probability at zero drift")
     high = 1.0
-    while objective(high) < 0:
+    for _ in range(80):
+        if objective(high) >= 0:
+            break
         high *= 2
-        if not np.isfinite(high):
-            raise ValueError("the stopping boundaries do not give a finite sample size")
+    else:
+        raise ValueError("the stopping boundaries do not give a finite sample size within the numerical search range")
     strength = brentq(objective, 0.0, high, xtol=1e-12, rtol=1e-12)
     with np.errstate(over="ignore", under="ignore"):
         multiplier = np.square(strength / maximum)
@@ -117,17 +123,21 @@ def weighted_logrank_design(
     lower_boundaries: ArrayLike | None = None,
     alpha: float = 0.025,
     beta: float = 0.1,
-    spending: str = "ldof",
+    spending: str | SpendingFunction = "ldof",
     parameter: float | None = None,
     binding: bool = False,
+    futility_spending: FutilitySpending | None = None,
+    efficacy_timing: ArrayLike | None = None,
+    test_efficacy: bool | ArrayLike = True,
+    test_futility: bool | ArrayLike = True,
 ) -> WeightedLogrankDesign:
     """Solve one common accrual multiplier at fixed information/calendar timing.
 
     Provide calendar looks alone, a final calendar time with information
     fractions, or a calendar minimum for each fraction. The fractions are
     defined under the null for the null and separate scales and under the
-    alternative for the alternative scale. Fixed stopping boundaries and
-    alpha-spent efficacy with fixed futility are supported.
+    alternative for the alternative scale. Alternative-based futility
+    spending is recalibrated at each candidate enrollment.
 
     Drift must be nonnegative at each active analysis so that power is
     nondecreasing with enrollment, with positive drift at an efficacy look.
@@ -149,20 +159,26 @@ def weighted_logrank_design(
         return weighted_logrank_information(trial, analysis_times=schedule, hazard_ratios=hazard_ratios, weight=weight)
 
     baseline = _planned_timing(project, times, fractions, information_scale == "alternative")
-    operating = weighted_logrank_power(
-        baseline, upper_boundaries=upper_boundaries, lower_boundaries=lower_boundaries,
-        information_scale=information_scale, alpha=alpha, spending=spending, parameter=parameter, binding=binding,
-    )
+    options = dict(upper_boundaries=upper_boundaries, lower_boundaries=lower_boundaries,
+                   information_scale=information_scale, alpha=alpha, spending=spending, parameter=parameter,
+                   binding=binding, futility_spending=futility_spending, efficacy_timing=efficacy_timing,
+                   test_efficacy=test_efficacy, test_futility=test_futility)
+    dynamic = isinstance(futility_spending, FutilitySpending) and futility_spending.hypothesis == "alternative"
+    initial = replace(baseline, theta=np.zeros_like(baseline.theta)) if dynamic else baseline
+    operating = weighted_logrank_power(initial, **options)
     alternative = baseline.null_information if information_scale == "null" else baseline.information
     target_power = 1 - beta
-    multiplier = _accrual_multiplier(baseline, operating, alternative, target_power)
+    recalibrate = None
+    if dynamic:
+        def recalibrate(shift):
+            model = replace(baseline, theta=shift / np.sqrt(alternative))
+            return weighted_logrank_power(model, **options)
+
+    multiplier = _accrual_multiplier(baseline, operating, alternative, target_power, recalibrate=recalibrate)
     with np.errstate(over="ignore", under="ignore"):
         scaled_trial = _with_accrual_scale(trial, multiplier)
     information = weighted_logrank_information(
         scaled_trial, analysis_times=baseline.analysis_times, hazard_ratios=hazard_ratios, weight=weight,
     )
-    achieved = weighted_logrank_power(
-        information, upper_boundaries=operating.upper_boundaries, lower_boundaries=operating.lower_boundaries,
-        information_scale=information_scale,
-    )
+    achieved = weighted_logrank_power(information, **options)
     return WeightedLogrankDesign(scaled_trial, multiplier, information, achieved, target_power)

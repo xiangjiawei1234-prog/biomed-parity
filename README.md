@@ -68,6 +68,7 @@
 | 临床试验设计 | `group_sequential_survival.fixed_survival_design`、`group_sequential_survival_design` | gsDesign 3.11.0 | 15 组固定和组序贯设计，含分层入组、脱落、事件数量和分析日历 |
 | 临床试验设计 | `group_sequential_weighted_logrank.weighted_logrank_information`、`weighted_logrank_power` | gsDesign2 1.2.0、npsurvSS 1.1.0 | 5 组非比例风险设计，含分层、分段脱落、得分矩、信息及越界概率 |
 | 临床试验设计 | `group_sequential_weighted_logrank_design.weighted_logrank_design` | gsDesign2 1.2.0、独立 R 反算 | 5 个固定日历或按信息量分析的样本量与事件数反算 |
+| 临床试验设计 | `group_sequential_spending.FutilitySpending` | gsDesign2 1.2.0 | 4 组自动下界及 1 组样本量反算，含两种假设、约束性和跳期花费 |
 | 临床试验设计 | `group_sequential_maxcombo.maxcombo_information`、`maxcombo_power`、`group_sequential_maxcombo_design.maxcombo_design` | gsDesign2 1.2.0、独立 R | 相关权重及跨期协方差、越界、固定日历反算 |
 | 临床试验分析 | `maxcombo_test.maxcombo_test`、`maxcombo_sequential.sequential_maxcombo_test` | maxcombo 1.0、simtrial 1.1.0、独立 R | 观察数据的单次和序贯得分、风险集协方差、界值与名义检验 |
 | 临床试验设计 | `group_sequential_inference.repeated_pvalues`、`repeated_confidence_intervals` | gsDesign 3.11.0 | 10 组正态重复推断，含信息时间调整、单侧和对称区间 |

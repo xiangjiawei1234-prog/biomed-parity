@@ -18,6 +18,7 @@ from .group_sequential import (
     _next_stage,
     efficacy_boundaries,
 )
+from .group_sequential_spending import FutilitySpending, SpendingFunction, _spending_boundaries
 from .group_sequential_survival import (
     SurvivalTrial,
     SurvivalTrialCounts,
@@ -299,9 +300,13 @@ def weighted_logrank_power(
     lower_boundaries: ArrayLike | None = None,
     information_scale: Literal["null", "alternative", "separate"] = "null",
     alpha: float = 0.025,
-    spending: str = "hsd",
+    spending: str | SpendingFunction = "hsd",
     parameter: float | None = None,
     binding: bool = False,
+    futility_spending: FutilitySpending | None = None,
+    efficacy_timing: ArrayLike | None = None,
+    test_efficacy: bool | ArrayLike = True,
+    test_futility: bool | ArrayLike = True,
 ) -> WeightedLogrankPower:
     """Project crossings with analysis-specific drift on canonical scales.
 
@@ -310,6 +315,7 @@ def weighted_logrank_power(
     standardized Z statistic. Efficacy spending uses the selected null
     scale and includes the lower stops only when binding is true. Both
     actual bounds are applied when reporting crossings under each hypothesis.
+    Futility spending uses its selected hypothesis and information timing.
     """
     if not isinstance(information, WeightedLogrankInformation):
         raise ValueError("information must be a WeightedLogrankInformation")
@@ -331,16 +337,23 @@ def weighted_logrank_power(
         raise ValueError("the schedule must give a finite drift at every analysis")
     fractions = null / null[-1]
     alternative_fractions = alternative / alternative[-1]
-    lower = (
-        np.full_like(null, -np.inf) if lower_boundaries is None
-        else _bound_vector(lower_boundaries, len(null), "lower_boundaries")
-    )
-    if upper_boundaries is not None:
-        upper = _bound_vector(upper_boundaries, len(null), "upper_boundaries")
-    elif binding and np.any(~np.isneginf(lower)):
-        upper = _binding_upper(fractions, lower, alpha, spending, parameter)
+    upper = None if upper_boundaries is None else _bound_vector(upper_boundaries, len(null), "upper_boundaries")
+    lower = None if lower_boundaries is None else _bound_vector(lower_boundaries, len(null), "lower_boundaries")
+    if (futility_spending is not None or efficacy_timing is not None or callable(spending)
+            or test_efficacy is not True or test_futility is not True):
+        upper, lower = _spending_boundaries(
+            fractions, alternative_fractions, means, upper, lower, alpha=alpha, spending=spending, parameter=parameter,
+            binding=binding, efficacy_timing=efficacy_timing, futility=futility_spending, test_efficacy=test_efficacy,
+            test_futility=test_futility,
+        )
     else:
-        upper = efficacy_boundaries(fractions, alpha=alpha, spending=spending, parameter=parameter).z_boundaries
+        if lower is None:
+            lower = np.full_like(null, -np.inf)
+        if upper is None:
+            if binding and np.any(~np.isneginf(lower)):
+                upper = _binding_upper(fractions, lower, alpha, spending, parameter)
+            else:
+                upper = efficacy_boundaries(fractions, alpha=alpha, spending=spending, parameter=parameter).z_boundaries
     if np.any(lower > upper):
         raise ValueError("lower boundaries must not exceed upper boundaries")
     return WeightedLogrankPower(

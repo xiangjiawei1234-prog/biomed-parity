@@ -51,7 +51,7 @@ print(operating.upper_boundaries, operating.power, operating.type1_error)
 
 可以直接传入 `upper_boundaries` 和 `lower_boundaries`。省略上界时，根据零假设信息分数校准单侧 α，提供 `hsd` 与 `ldof`。省略下界时，各期下界为负无穷。默认 `binding=False`，校准上界时忽略下界。`binding=True` 将前期在下界停止的概率纳入校准。返回的 `null`、`alternative` 始终应用传入的两个边界，分别报告每期上界、下界首次越界与继续概率。`power` 与 `type1_error` 分别表示备择与零假设下，按实际停止规则发生上界越界的概率。
 
-可以从目标把握度反算入组规模与预计事件数。自动校准无效性边界、MaxCombo 联合检验及 R 的 `event_driven` 和 `generalized_schoenfeld` 近似属于后续迁移项。 [加权 log-rank 样本量反算](group-sequential-weighted-logrank-design.md)
+可以从目标把握度反算入组规模与预计事件数，也可用累计花费自动校准无效性边界。多组权重的联合检验见 MaxCombo。R 的 `event_driven` 和 `generalized_schoenfeld` 近似仍待核对。 [样本量反算](group-sequential-weighted-logrank-design.md) · [无效界花费](group-sequential-futility-spending.md) · [MaxCombo](group-sequential-maxcombo.md)
 
 ## 本地验证
 

@@ -132,6 +132,7 @@
         "单样本精确二项越界及条件推断、整数疗效花费、无效与伤害界、截断 SPRT",
         "精确二项重复与序贯 p 值、固定期次及反演疗效区间",
         "非比例风险下分层加权 log-rank 得分矩、信息量和首次越界，含分段脱落与固定无效界",
+        "加权 log-rank 的自动无效界花费，含零假设与备择假设、约束性、独立花费时间及样本量重校准",
         "从目标把握度反算共同入组率倍数、入组人数和逐期事件数，含固定日历或信息时间",
         "MaxCombo 零假设及备择协方差、任意期次活跃权重、越界概率和固定日历样本量反算",
         "观察数据的单期及嵌套多期 MaxCombo，含风险集并列处理、联合协方差与条件/累计花费",
@@ -145,6 +146,7 @@
         "docs/methods/group-sequential-binomial-inference.md",
         "docs/methods/group-sequential-weighted-logrank.md",
         "docs/methods/group-sequential-weighted-logrank-design.md",
+        "docs/methods/group-sequential-futility-spending.md",
         "docs/methods/group-sequential-maxcombo.md",
         "docs/methods/group-sequential-maxcombo-design.md",
         "docs/methods/maxcombo-test.md",
@@ -153,7 +155,7 @@
       ],
       "remaining": [
         "正态伤害界和二项无效/伤害界校准、其他阶段排序规则",
-        "整数样本规划、无效边界自动花费、允许任意替代漂移或自适应时点的设计"
+        "整数样本规划、允许双向备择漂移或自适应时点的设计"
       ]
     },
     "rms-clinical-modeling": {
