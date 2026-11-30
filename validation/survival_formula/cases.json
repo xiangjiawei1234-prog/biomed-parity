@@ -18,5 +18,12 @@
   {"id":"factor_label_prefix", "formula":"Surv(t, event) ~ factor(block, labels='Block', exclude=NULL)"},
   {"id":"ordered_strata", "formula":"Surv(t, event) ~ arm + strata(ordered(block, levels=c(10, 2)))", "subset":true},
   {"id":"factor_source_order", "formula":"Surv(t, event) ~ as.factor(arm)"},
-  {"id":"factor_merged_labels", "formula":"Surv(t, event) ~ factor(floor(individual/4), labels=c('Low', 'Low', 'High', 'High'))"}
+  {"id":"factor_merged_labels", "formula":"Surv(t, event) ~ factor(floor(individual/4), labels=c('Low', 'Low', 'High', 'High'))"},
+  {"id":"dot_subtraction", "formula":"Surv(log1p(t), event == 1) ~ . - hospital - individual - status12 - probability - eligible - `time + weeks` - `hospital region` + strata(hospital)", "ordered_arm":true},
+  {"id":"crossed_terms", "formula":"Surv(t, event) ~ arm * block - block:arm + strata(hospital)"},
+  {"id":"nested_terms", "formula":"Surv(t, event) ~ arm / block - arm:block", "rho":0.2},
+  {"id":"powered_terms", "formula":"Surv(t, event) ~ (arm + block)^2 - arm:block + strata(hospital)"},
+  {"id":"subtracted_term_order", "formula":"Surv(t, event) ~ (arm + block - arm + arm) - 1", "subset":true},
+  {"id":"offset_no_intercept", "formula":"Surv(t, event) ~ 0 + offset(exp(-t / 10))", "subset":true},
+  {"id":"subtracted_stratum", "formula":"Surv(t, event) ~ arm + strata(block) + strata(hospital) - strata(block)"}
 ]

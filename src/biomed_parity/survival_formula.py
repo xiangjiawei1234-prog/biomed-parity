@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from itertools import combinations, product
 from numbers import Real
 import re
 
@@ -10,6 +11,7 @@ from numpy.typing import ArrayLike, NDArray
 
 from ._survival_formula_expression import (
     _COLUMN_TERM, _CONSTANTS, _categorical_expression, _column_name, _compile_expression, _evaluate_expression,
+    _referenced_columns,
 )
 from .survival import SurvDiffOneSampleResult, SurvDiffResult, survdiff, survdiff_one_sample
 
@@ -34,7 +36,7 @@ class _Stratum:
     na_group: bool = False
 
 
-def _split(text, separator):
+def _split(text, separators, *, keep_operators=False):
     parts, start, depth, quote, escaped = [], 0, 0, None, False
     for index, char in enumerate(text):
         if quote is not None:
@@ -49,15 +51,116 @@ def _split(text, separator):
             depth -= 1
             if depth < 0:
                 raise ValueError("unbalanced parentheses in survival formula")
-        elif not depth and char == separator:
+        elif not depth and char in separators:
             parts.append(text[start:index].strip())
+            if keep_operators:
+                parts.append(char)
             start = index + 1
     if depth or quote is not None:
         raise ValueError("unbalanced parentheses or quotes in survival formula")
     return [*parts, text[start:].strip()]
 
 
-def _parse(formula):
+def _model_terms(text, all_columns):
+    identifiers, variables = {}, {}
+
+    def identity(name):
+        if name not in identifiers:
+            identifiers[name] = (_column_name(name) if _COLUMN_TERM.fullmatch(name)
+                                 else _compile_expression(name)[2])
+        return identifiers[name]
+
+    def key(term):
+        return frozenset(map(identity, term))
+
+    def unique(terms):
+        ordered = {}
+        for term in terms:
+            ordered.setdefault(key(term), term)
+        return list(ordered.values())
+
+    def interact(first, second):
+        return unique(tuple(dict.fromkeys(left + right)) for left, right in product(first, second))
+
+    def record(name):
+        variables.setdefault(identity(name), name)
+        return (name,)
+
+    def parse(expression):
+        expression = expression.strip()
+        for precedence in ("+-", "*/", ":", "^"):
+            tokens = _split(expression, precedence, keep_operators=True)
+            if len(tokens) == 1:
+                continue
+            left = parse(tokens[0]) if tokens[0] else []
+            for operation, right in zip(tokens[1::2], tokens[2::2], strict=True):
+                if not right or (not tokens[0] and operation not in ("+", "-")):
+                    raise ValueError("invalid grouping terms in survival formula")
+                if operation == "^":
+                    if not re.fullmatch(r"[1-9][0-9]*", right):
+                        raise ValueError("a formula power must be a positive integer")
+                    factors = min(len(left), int(right))
+                    left = unique(tuple(dict.fromkeys(part for term in block for part in term))
+                                  for degree in range(1, factors + 1) for block in combinations(left, degree))
+                    continue
+                other = parse(right)
+                if operation == "+":
+                    left = unique(left + other)
+                elif operation == "-":
+                    removed = {key(term) for term in other}
+                    left = [term for term in left if key(term) not in removed]
+                elif operation == "*":
+                    left = unique(left + other + interact(left, other))
+                elif operation == "/":
+                    parent = tuple(dict.fromkeys(part for term in left for part in term))
+                    left = unique(left + interact([parent], other)) if parent else left
+                else:
+                    left = interact(left, other)
+            return left
+        if expression.startswith("(") and expression.endswith(")"):
+            return parse(expression[1:-1])
+        if expression in ("0", "1"):
+            return []
+        if expression == ".":
+            return [record(column) for column in all_columns()]
+        if not expression:
+            raise ValueError("invalid grouping terms in survival formula")
+        return [record(expression)]
+
+    result = parse(text)
+    if any(len(key(term)) > 1 for term in result):
+        raise ValueError("survdiff requires individual group terms; compute interaction groups in a column")
+    return [term[0] for term in unique(result)], list(variables.values())
+
+
+def _classify_terms(terms):
+    groups, stratification, offsets = [], [], []
+    for term in terms:
+        special = _SPECIAL.fullmatch(term)
+        if special is None:
+            groups.append(term)
+            continue
+        command, arguments = special.groups()
+        if command == "offset":
+            offsets.append(arguments.strip())
+            continue
+        columns, flags = [], {}
+        for argument in _split(arguments, ","):
+            flag = _FLAG.fullmatch(argument)
+            if flag is None:
+                columns.append(argument)
+            else:
+                key, value = flag.groups()
+                if key in flags:
+                    raise ValueError(f"duplicate strata option {key}")
+                flags[key] = value == "TRUE"
+        if not columns:
+            raise ValueError("strata needs at least one column")
+        stratification.append(_Stratum(tuple(columns), flags.get("shortlabel"), flags.get("na.group", False)))
+    return groups, stratification, offsets
+
+
+def _parse(formula, data):
     pieces = _split(formula, "~") if isinstance(formula, str) else []
     match = _RESPONSE.fullmatch(pieces[0]) if len(pieces) == 2 else None
     if match is None or not pieces[1]:
@@ -81,37 +184,28 @@ def _parse(formula):
             named[parameter] = positional.pop(0)
     if positional or "time" not in named or "time2" in named or not all(named.values()):
         raise ValueError("Surv requires a time expression and an optional event expression")
-    groups, stratification, offsets = [], [], []
-    for term in _split(pieces[1], "+"):
-        special = _SPECIAL.fullmatch(term)
-        if special is None:
-            if term not in groups:
-                groups.append(term)
-            continue
-        command, arguments = special.groups()
-        if command == "offset":
-            offsets.append(arguments.strip())
-            continue
-        columns, flags = [], {}
-        for argument in _split(arguments, ","):
-            flag = _FLAG.fullmatch(argument)
-            if flag is None:
-                columns.append(argument)
-            else:
-                key, value = flag.groups()
-                if key in flags:
-                    raise ValueError(f"duplicate strata option {key}")
-                flags[key] = value == "TRUE"
-        if not columns:
-            raise ValueError("strata needs at least one column")
-        stratum = _Stratum(tuple(columns), flags.get("shortlabel"), flags.get("na.group", False))
-        if stratum not in stratification:
-            stratification.append(stratum)
-    if offsets and (len(offsets) != 1 or groups or stratification):
+
+    def remaining_columns():
+        if isinstance(data, Mapping):
+            names = data.keys()
+        else:
+            names = getattr(data, "columns", getattr(getattr(data, "dtype", None), "names", None))
+        if names is None:
+            raise ValueError("a dot term requires data with named columns")
+        response_columns = set().union(*(_referenced_columns(term) for term in named.values()))
+        return [name if _COLUMN_TERM.fullmatch(name) and name not in _CONSTANTS and name != "." else f"`{name}`"
+                for name in names if isinstance(name, str) and name not in response_columns]
+
+    included, mentioned = _model_terms(pieces[1], remaining_columns)
+    groups, active_strata, _ = _classify_terms(included)
+    group_columns, strata, offsets = _classify_terms(mentioned)
+    if offsets and (len(offsets) != 1 or groups or active_strata):
         raise ValueError("use one offset on its own for a one-sample test")
     if not offsets and not groups:
         raise ValueError("a comparison needs at least one group column")
-    return named["time"], named.get("event"), groups, stratification, offsets
+    if not offsets and strata and not active_strata:
+        raise ValueError("survdiff has no groups to test after removing all strata terms")
+    return named["time"], named.get("event"), groups, strata, offsets, group_columns
 
 
 def _missing(value):
@@ -210,13 +304,13 @@ def survdiff_formula(
     ``subset`` is a Boolean expression, row mask, or zero-based indices. ``levels`` overrides
     category order; pandas categorical columns also supply their own order.
     """
-    time, event, groups, strata, offsets = _parse(formula)
+    time, event, groups, strata, offsets, group_columns = _parse(formula, data)
     if missing not in ("omit", "raise"):
         raise ValueError("missing must be 'omit' or 'raise'")
     if not isinstance(timefix, (bool, np.bool_)):
         raise ValueError("timefix must be a boolean")
     levels = {} if levels is None else levels
-    expressions = [time, *groups, *offsets, *(name for s in strata for name in s.names)]
+    expressions = [time, *groups, *group_columns, *offsets, *(name for s in strata for name in s.names)]
     if event is not None:
         expressions.append(event)
     names, compiled = {}, {}
@@ -229,8 +323,9 @@ def survdiff_formula(
     time, event = names[time], None if event is None else names[event]
     groups = list(dict.fromkeys(names[expression] for expression in groups))
     offsets = [names[expression] for expression in offsets]
+    group_columns = [names[expression] for expression in group_columns]
     strata = [_Stratum(tuple(names[expression] for expression in s.names), s.shortlabel, s.na_group) for s in strata]
-    factor_names = set(groups).union(*(s.names for s in strata))
+    factor_names = set(group_columns).union(*(s.names for s in strata))
     if not isinstance(levels, Mapping):
         raise ValueError("levels must map group or strata column names to category orders")
     raw_columns, columns, absent, declared = {}, {}, {}, dict(levels)
@@ -305,7 +400,7 @@ def survdiff_formula(
         if np.nanmax(event_values, initial=-np.inf) == 2:
             event_values -= 1
         unusable |= (event_values != 0) & (event_values != 1)
-    required = set(groups + offsets).union(*(s.names for s in strata if not s.na_group))
+    required = set(group_columns + offsets).union(*(s.names for s in strata if not s.na_group))
     for name in required:
         unusable |= absent[name]
     if isinstance(subset, str):

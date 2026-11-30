@@ -77,6 +77,16 @@ def _compile_expression(text):
     return tree, names, label.replace("! ", "!")
 
 
+def _referenced_columns(text):
+    if _COLUMN_TERM.fullmatch(text):
+        return set() if text in _CONSTANTS else {_column_name(text)}
+    tree, names, _ = _compile_expression(text)
+    nodes = tuple(ast.walk(tree))
+    functions = {node.func for node in nodes if isinstance(node, ast.Call)}
+    return {_column_name(names[node.id]) for node in nodes if isinstance(node, ast.Name)
+            and node not in functions and names[node.id] not in _CONSTANTS}
+
+
 def _masked_result(value, mask=False):
     data = np.asarray(value)
     if data.dtype.kind in "f":

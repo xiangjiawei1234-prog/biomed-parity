@@ -19,7 +19,8 @@ def _verify(case, reference):
     expected = next(x["expected"] for x in reference["cases"] if x["id"] == case["id"])
     data = reference["data"]
     subset = case.get("subset_expression", data["eligible"] if case.get("subset") else None)
-    fit = survdiff_formula(case["formula"], data, levels=reference["levels"] if "arm" in case["formula"] else None,
+    use_arm_levels = "arm" in case["formula"] or case.get("ordered_arm")
+    fit = survdiff_formula(case["formula"], data, levels=reference["levels"] if use_arm_levels else None,
                           subset=subset, rho=case.get("rho", 0))
     np.testing.assert_array_equal(fit.used_rows, expected["used_rows"])
     np.testing.assert_array_equal(fit.omitted_rows, expected["omitted_rows"])
@@ -83,3 +84,11 @@ def test_subset_expression_with_nullable_booleans():
         survdiff_formula(formula, data, subset="t")
     with pytest.raises(ValueError, match="right-censored"):
         survdiff_formula("Surv(t, e, type='left') ~ g", data)
+
+
+def test_unresolved_formula_interactions_require_a_group_column():
+    data = {"t": [1, 2, 3, 4], "e": [1, 0, 1, 1], "arm": [0, 1, 0, 1], "site": ["A", "B", "B", "A"]}
+    with pytest.raises(ValueError, match="interaction groups in a column"):
+        survdiff_formula("Surv(t, e) ~ arm * site", data)
+    with pytest.raises(ValueError, match="removing all strata"):
+        survdiff_formula("Surv(t, e) ~ arm + strata(site) - strata(site)", data)
