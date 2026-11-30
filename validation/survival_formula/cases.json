@@ -13,5 +13,10 @@
   {"id":"logical_stratum", "formula":"Surv(t, event) ~ arm + strata(I(!is.na(block) & block > 5), shortlabel=TRUE)"},
   {"id":"transformed_offset", "formula":"Surv(log1p(t), event) ~ offset(exp(-t / 10))", "subset":true, "rho":0.25},
   {"id":"named_math_arguments", "formula":"Surv(t, event) ~ I(round(log(block + 1, base=2), digits=0))"},
-  {"id":"logical_subset_expression", "formula":"Surv(t, event) ~ arm", "subset_expression":"eligible & (is.na(block) | block >= 5)"}
+  {"id":"logical_subset_expression", "formula":"Surv(t, event) ~ arm", "subset_expression":"eligible & (is.na(block) | block >= 5)"},
+  {"id":"factor_missing_level", "formula":"Surv(t, event) ~ factor(block, levels=c(10, 2, NA), labels=c('B', 'A', 'Unknown'), exclude=NULL)"},
+  {"id":"factor_label_prefix", "formula":"Surv(t, event) ~ factor(block, labels='Block', exclude=NULL)"},
+  {"id":"ordered_strata", "formula":"Surv(t, event) ~ arm + strata(ordered(block, levels=c(10, 2)))", "subset":true},
+  {"id":"factor_source_order", "formula":"Surv(t, event) ~ as.factor(arm)"},
+  {"id":"factor_merged_labels", "formula":"Surv(t, event) ~ factor(floor(individual/4), labels=c('Low', 'Low', 'High', 'High'))"}
 ]

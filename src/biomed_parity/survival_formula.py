@@ -9,7 +9,7 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from ._survival_formula_expression import (
-    _COLUMN_TERM, _CONSTANTS, _column_name, _compile_expression, _evaluate_expression,
+    _COLUMN_TERM, _CONSTANTS, _categorical_expression, _column_name, _compile_expression, _evaluate_expression,
 )
 from .survival import SurvDiffOneSampleResult, SurvDiffResult, survdiff, survdiff_one_sample
 
@@ -148,6 +148,10 @@ def _label(value):
     if isinstance(value, (bool, np.bool_)):
         return "TRUE" if value else "FALSE"
     if isinstance(value, (float, np.floating)):
+        if np.isinf(value):
+            return "-Inf" if value < 0 else "Inf"
+        if value == 0:
+            return "0"
         return format(value, ".15g")
     return str(value)
 
@@ -227,9 +231,10 @@ def survdiff_formula(
     offsets = [names[expression] for expression in offsets]
     strata = [_Stratum(tuple(names[expression] for expression in s.names), s.shortlabel, s.na_group) for s in strata]
     factor_names = set(groups).union(*(s.names for s in strata))
-    if not isinstance(levels, Mapping) or levels.keys() - factor_names:
+    if not isinstance(levels, Mapping):
         raise ValueError("levels must map group or strata column names to category orders")
     raw_columns, columns, absent, declared = {}, {}, {}, dict(levels)
+    source_categories, factor_sources = {}, set()
     size = None
 
     def read_column(name):
@@ -240,9 +245,11 @@ def survdiff_formula(
             column = data[name]
         except (KeyError, IndexError, TypeError, ValueError) as error:
             raise ValueError(f"data has no column {name!r}") from error
-        source_categories = getattr(getattr(column, "cat", None), "categories", None)
-        if source_categories is not None and name in factor_names:
-            declared.setdefault(name, source_categories)
+        categories = getattr(getattr(column, "cat", None), "categories", None)
+        if categories is not None:
+            source_categories[name] = categories
+            if name in factor_names:
+                declared.setdefault(name, categories)
         values = np.asanyarray(column)
         if values.ndim != 1 or (size is not None and len(values) != size):
             raise ValueError("data columns must be equally sized vectors")
@@ -263,18 +270,30 @@ def survdiff_formula(
                 values = np.where(missing_values, "", values).astype(str)
         return np.ma.array(values, mask=missing_values)
 
+    def source_order(name):
+        factor_sources.add(name)
+        return levels.get(name, source_categories.get(name))
+
     def resolve(expression, name):
         if expression not in compiled:
             return read_column(name)
         tree, variables = compiled[expression]
         try:
-            values = _evaluate_expression(tree, variables, expression_column)
+            categorical = (_categorical_expression(tree, variables, expression_column, source_order, _label)
+                           if name in factor_names else None)
+            if categorical is None:
+                values = _evaluate_expression(tree, variables, expression_column)
+            else:
+                values, labels = categorical
+                declared.setdefault(name, labels)
         except (TypeError, OverflowError) as error:
             raise ValueError(f"incompatible values in formula expression {expression!r}") from error
         return np.atleast_1d(np.ma.getdata(values)), np.atleast_1d(np.ma.getmaskarray(values))
 
     for expression, name in names.items():
         columns[name], absent[name] = resolve(expression, name)
+    if levels.keys() - (factor_names | factor_sources):
+        raise ValueError("levels must map group or strata column names to category orders")
     if size is None or any(values.shape != (size,) for values in columns.values()):
         raise ValueError("formula expressions must produce one value per data row")
 

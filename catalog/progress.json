@@ -9,6 +9,7 @@
         "survdiff_one_sample",
         "右删失命名列公式、联合分组、分层、子集与缺失记录",
         "命名 Surv 参数、逐行响应及分组转换、逻辑子集和偏移表达式",
+        "factor 和 ordered 的水平顺序、重命名、合并与缺失水平",
         "print.survdiff 分组及单样本报告、总体检验和缺失摘要"
       ],
       "evidence": [
@@ -17,7 +18,7 @@
         "docs/methods/survdiff-reporting.md"
       ],
       "remaining": [
-        "R 公式中的项展开、列通配及分组因子重编码"
+        "R 公式中的项展开与列通配"
       ]
     },
     "proc-delong": {
