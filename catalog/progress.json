@@ -394,7 +394,8 @@
         "ic_sp 固定设计比例风险及比例优势系数、分数权重、区间分布和预测",
         "病例及整群 Bootstrap 的系数协方差、保留组内权重与 Wald 推断",
         "固定时间与协变量的生存概率界、Bootstrap 逐点区间与有限网格同时带",
-        "六种分布的参数化 PH、PO 和 AFT，含带符号的广义 Gamma、混合删失、权重、预测与协方差"
+        "六种分布的参数化 PH、PO 和 AFT，含带符号的广义 Gamma、混合删失、权重、预测与协方差",
+        "参数模型的延迟入组、右截断、混合删失条件似然及窗口条件预测"
       ],
       "evidence": [
         "docs/methods/interval-censoring.md",
@@ -404,10 +405,11 @@
         "docs/methods/interval-bootstrap.md",
         "docs/methods/interval-cluster-bootstrap.md",
         "docs/methods/interval-survival-bootstrap.md",
-        "docs/methods/interval-parametric.md"
+        "docs/methods/interval-parametric.md",
+        "validation/interval_parametric_truncation/expected.json"
       ],
       "remaining": [
-        "分层与截断、超出固定网格的生存曲线推断"
+        "半参数分层及延迟入组、超出固定网格的生存曲线推断"
       ]
     },
     "flexsurv-parametric-spline": {

@@ -50,32 +50,61 @@ class IntervalParametricFit:
             raise ValueError("moderators must contain one value per fitted coefficient")
         return np.einsum("...j,j->...", design - self.center, self.coefficients)
 
-    def _prediction(self, time, moderators):
-        time = np.asarray(time)
-        if time.dtype.kind not in "biuf" or np.isnan(time).any() or np.any(time < 0):
-            raise ValueError("time must contain nonnegative numbers")
+    def _time_values(self, time, effect):
         with np.errstate(divide="ignore"):
-            log_time = np.log(time.astype(float))
-        return _log_values(log_time, self._effect(moderators), self.baseline_parameters,
-                           self.distribution, self.model)
+            return _log_values(np.log(time), effect, self.baseline_parameters, self.distribution, self.model)
 
-    def survival(self, time: ArrayLike, moderators: ArrayLike | None = None) -> NDArray[np.float64]:
-        """Return survival at time, broadcasting over supplied moderator rows."""
-        return np.exp(self._prediction(time, moderators)[1])
+    def _prediction(self, time, moderators, entry, right_truncation):
+        time = _times(time, "time")
+        effect = self._effect(moderators)
+        if entry is None and right_truncation is None:
+            return self._time_values(time, effect)[:2]
+        entry, right_truncation = _truncation_window(entry, right_truncation)
+        before = self._time_values(entry, effect)
+        after = self._time_values(right_truncation, effect)
+        observed = self._time_values(np.clip(time, entry, right_truncation), effect)
+        log_mass = _window_probability(before, after)
+        if not np.isfinite(log_mass).all():
+            raise ValueError("the truncation window has numerically zero event probability")
+        return _window_probability(before, observed) - log_mass, _window_probability(observed, after) - log_mass
 
-    def event_probability(self, time: ArrayLike, moderators: ArrayLike | None = None) -> NDArray[np.float64]:
-        """Return the probability that the event time is no greater than time."""
-        return np.exp(self._prediction(time, moderators)[0])
+    def survival(
+        self, time: ArrayLike, moderators: ArrayLike | None = None, *,
+        entry: ArrayLike | None = None, right_truncation: ArrayLike | None = None,
+    ) -> NDArray[np.float64]:
+        """Return survival, optionally conditional on a given inclusion window."""
+        return np.exp(self._prediction(time, moderators, entry, right_truncation)[1])
 
-    def quantile(self, probability: ArrayLike, moderators: ArrayLike | None = None) -> NDArray[np.float64]:
-        """Return event-time quantiles, with probabilities zero and one allowed."""
+    def event_probability(
+        self, time: ArrayLike, moderators: ArrayLike | None = None, *,
+        entry: ArrayLike | None = None, right_truncation: ArrayLike | None = None,
+    ) -> NDArray[np.float64]:
+        """Return the event-time CDF, optionally conditional on inclusion."""
+        return np.exp(self._prediction(time, moderators, entry, right_truncation)[0])
+
+    def quantile(
+        self, probability: ArrayLike, moderators: ArrayLike | None = None, *,
+        entry: ArrayLike | None = None, right_truncation: ArrayLike | None = None,
+    ) -> NDArray[np.float64]:
+        """Return event-time quantiles with optional inclusion conditioning."""
         probability = _real_design(probability)
         if np.any((probability < 0) | (probability > 1)):
             raise ValueError("probability must be in [0, 1]")
         effect = self._effect(moderators)
+        conditional = entry is not None or right_truncation is not None
         with np.errstate(divide="ignore", over="ignore", invalid="ignore"):
             log_cdf, log_survival = np.log(probability), np.log1p(-probability)
             log_hazard = np.log(-log_survival)
+            if conditional:
+                entry, right_truncation = _truncation_window(entry, right_truncation)
+                before = self._time_values(entry, effect)
+                after = self._time_values(right_truncation, effect)
+                if not np.isfinite(_window_probability(before, after)).all():
+                    raise ValueError("the truncation window has numerically zero event probability")
+                log_p, log_q = log_cdf, log_survival
+                log_cdf = np.logaddexp(log_q + before[0], log_p + after[0])
+                log_survival = np.logaddexp(log_q + before[1], log_p + after[1])
+                log_hazard = _log_cumulative(log_cdf, log_survival)
             if self.model == "ph":
                 log_hazard = log_hazard - effect
                 log_cdf, log_survival = _hazard_probabilities(log_hazard)
@@ -87,7 +116,29 @@ class IntervalParametricFit:
                                           self.distribution)
             if self.model == "aft":
                 log_time = log_time + effect
-            return np.exp(log_time)
+            time = np.exp(log_time)
+            if conditional:
+                time = np.clip(time, entry, right_truncation)
+                time = np.where(probability == 0, entry, np.where(probability == 1, right_truncation, time))
+            return time
+
+
+def _times(values, name, *, finite=False):
+    values = np.asarray(values)
+    if (values.dtype.kind not in "biuf" or np.isnan(values).any() or np.any(values < 0)
+            or (finite and not np.isfinite(values).all())):
+        raise ValueError(f"{name} must contain {'finite ' if finite else ''}nonnegative numbers")
+    return values.astype(float, copy=False)
+
+
+def _truncation_window(entry, right_truncation, *, rows=None):
+    entry = _times(0. if entry is None else entry, "entry", finite=True)
+    right_truncation = _times(np.inf if right_truncation is None else right_truncation, "right_truncation")
+    if rows is not None and any(value.shape not in ((), (1,), rows) for value in (entry, right_truncation)):
+        raise ValueError("truncation bounds must be scalars or contain one value per observation")
+    if np.any(entry >= right_truncation):
+        raise ValueError("right_truncation must be strictly greater than entry")
+    return entry, right_truncation
 
 
 def _hazard_probabilities(log_cumulative):
@@ -289,12 +340,17 @@ def _log_difference(large, small):
         return np.where(np.isneginf(large), -np.inf, large + np.log(-np.expm1(small - large)))
 
 
+def _window_probability(before, after):
+    lower_cdf, lower_survival = before[:2]
+    upper_cdf, upper_survival = after[:2]
+    return np.where(upper_cdf < lower_survival, _log_difference(upper_cdf, lower_cdf),
+                    _log_difference(lower_survival, upper_survival))
+
+
 def _log_observations(log_left, log_right, exact, effect, parameters, distribution, model):
-    lower_cdf, lower_survival, log_density = _log_values(log_left, effect, parameters, distribution, model)
-    upper_cdf, upper_survival, _ = _log_values(log_right, effect, parameters, distribution, model)
-    log_probability = np.where(upper_cdf < lower_survival, _log_difference(upper_cdf, lower_cdf),
-                               _log_difference(lower_survival, upper_survival))
-    return np.where(exact, log_density, log_probability)
+    before = _log_values(log_left, effect, parameters, distribution, model)
+    after = _log_values(log_right, effect, parameters, distribution, model)
+    return np.where(exact, before[2], _window_probability(before, after))
 
 
 def _information(objective, coefficients):
@@ -332,6 +388,8 @@ def fit_interval_parametric(
     distribution: str = "weibull",
     weights: ArrayLike | None = None,
     positive_shape: bool = False,
+    entry: ArrayLike | None = None,
+    right_truncation: ArrayLike | None = None,
 ) -> IntervalParametricFit:
     """Fit an unpenalized PH, PO, or AFT model by interval likelihood.
 
@@ -341,6 +399,8 @@ def fit_interval_parametric(
     ``moderators`` is a finite numeric design without an intercept.
     For ``generalgamma``, allow signed Q by default or constrain Q to be
     positive as in icenReg. Both modes report parameters on the raw Q scale.
+    Optional truncation bounds condition each observation on an event
+    after its entry time and at or before its upper inclusion time.
     """
     if distribution not in _BASELINE_NAMES or model not in ("ph", "po", "aft"):
         raise ValueError("distribution must be exponential, weibull, loglogistic, lnorm, gamma, or generalgamma "
@@ -354,34 +414,51 @@ def fit_interval_parametric(
     design = np.zeros((len(active), 0)) if moderators is None else _real_design(moderators)
     if design.ndim != 2 or design.shape[0] != len(active):
         raise ValueError("moderators must be a matrix with one row per observation")
+    exact = right - left < 1e-6
+    if np.any(exact & (right == 0)):
+        raise ValueError("exact event times must be positive")
+    # Time and column rescaling keep numeric derivatives on comparable scales.
+    left = np.where(exact, left + (right - left) * 0.5, left)
+    right = np.where(exact, left, right)
+    entry, truncation = _truncation_window(entry, right_truncation, rows=active.shape)
+    entry = np.broadcast_to(entry, active.shape)[active]
+    truncation = np.broadcast_to(truncation, active.shape)[active]
+    if np.any(exact & ((left <= entry) | (right > truncation))):
+        raise ValueError("exact events must fall inside their truncation windows")
+    left, right = np.maximum(left, entry), np.minimum(right, truncation)
+    if np.any(~exact & (left >= right)):
+        raise ValueError("every observation interval must overlap its truncation window")
+    if not (np.any(exact | (left > entry)) and np.any(exact | (right < truncation))):
+        raise ValueError("constant censoring direction does not identify a finite location")
+    informative = (left > entry) | (right < truncation)
+    # An interval spanning the full inclusion window contributes probability one.
+    left, right, exact = left[informative], right[informative], exact[informative]
+    entry, truncation, weighting = entry[informative], truncation[informative], weighting[informative]
+    truncated = (entry > 0) | np.isfinite(truncation)
+    has_truncation = truncated.any()
     magnitude = np.max(np.abs(design), axis=0)
     magnitude[magnitude == 0] = 1
     design = design / magnitude
     relative_center = design.mean(axis=0)
-    design = design[active] - relative_center
+    design = design[active][informative] - relative_center
     relative_scale = design.std(axis=0)
     if np.any(relative_scale == 0):
-        raise ValueError("moderators must have full rank without an intercept on positive-weight observations")
+        raise ValueError("moderators must have full rank without an intercept on informative observations")
     design = design / relative_scale
     if np.linalg.matrix_rank(np.column_stack((np.ones(len(left)), design))) < design.shape[1] + 1:
-        raise ValueError("moderators must have full rank without an intercept on positive-weight observations")
+        raise ValueError("moderators must have full rank without an intercept on informative observations")
     center, scale = relative_center * magnitude, relative_scale * magnitude
     if np.any(scale == 0):
         raise ValueError("moderators are below the supported numerical scale")
-    exact = right - left < 1e-6
-    if np.any(exact & (right == 0)):
-        raise ValueError("exact event times must be positive")
-    if not np.isfinite(right).any() or not np.any((left > 0) | exact):
-        raise ValueError("constant censoring direction does not identify a finite location")
-    # Time and column rescaling keep numeric derivatives on comparable scales.
-    left = np.where(exact, left + (right - left) * 0.5, left)
-    right = np.where(exact, left, right)
     with np.errstate(divide="ignore"):
         log_left, log_right = np.log(left), np.log(right)
     proxy = np.where(np.isfinite(log_left), log_left, log_right)
     anchor = float(np.median(proxy[np.isfinite(proxy)]))
     log_left -= anchor
     log_right -= anchor
+    with np.errstate(divide="ignore"):
+        log_entry = np.log(entry[truncated]) - anchor
+        log_truncation = np.log(truncation[truncated]) - anchor
     with np.errstate(over="ignore"):
         total_weight = weighting.sum()
     if not np.isfinite(total_weight):
@@ -398,8 +475,15 @@ def fit_interval_parametric(
 
     def objective(parameters):
         effect = np.einsum("ij,j->i", design, parameters[n_base:])
-        log_obs = _log_observations(log_left, log_right, exact, effect, baseline_parameters(parameters),
-                                    distribution, model)
+        baseline = baseline_parameters(parameters)
+        log_obs = _log_observations(log_left, log_right, exact, effect, baseline, distribution, model)
+        if has_truncation:
+            before = _log_values(log_entry, effect[truncated], baseline, distribution, model)
+            after = _log_values(log_truncation, effect[truncated], baseline, distribution, model)
+            log_window = _window_probability(before, after)
+            if not np.isfinite(log_window).all():
+                return np.inf
+            log_obs[truncated] -= log_window
         if not np.isfinite(log_obs).all():
             return np.inf
         return -float(np.sum(normalized * log_obs))

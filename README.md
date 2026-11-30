@@ -26,7 +26,7 @@
 | 生存分析 | `rmst_plot.plot_rmst2` | survRM2 1.0-4 | 14 组双臂曲线和面积顶点，Matplotlib 可选 |
 | 生存分析 | `interval_censoring.turnbull` | icenReg 2.0.16 | 8 组区间删失概率质量，含四种端点组合、准确时间、全右删失及权重 |
 | 生存分析 | `interval_regression.fit_interval_regression` | icenReg 2.0.16 | 6 组区间删失 PH 和 PO，含分数权重及基线和协变量生存 |
-| 生存分析 | `interval_parametric.fit_interval_parametric` | icenReg 2.0.16、独立 R Hessian | 22 组参数化 PH、PO、AFT，含六种分布（含 Gamma、广义 Gamma）、混合删失和病例权重 |
+| 生存分析 | `interval_parametric.fit_interval_parametric` | icenReg 2.0.16、flexsurv 2.3.2/2.4.0、独立 R | 22 组参数化 PH、PO、AFT 及 8 组截断拟合，覆盖六种分布、混合删失、病例权重及条件预测 |
 | 生存分析 | `interval_bootstrap.bootstrap_interval_regression` | icenReg 2.0.16 | 2 组病例 Bootstrap、26 次重拟合；系数协方差与 Wald 推断 |
 | 生存分析 | `bootstrap_interval_regression(prediction_times=...)` | icenReg 2.0.16、独立 R | 21 次成功重拟合，核对病例及整群抽样的生存概率界、逐点和有限网格同时带 |
 | 生存分析 | `royston_parmar.royston_parmar`、`royston_parmar_quantile` | flexsurv 2.3.2 | 10 组分布与 9 组分位数，含三种链接、两种时间尺度与逐行参数 |

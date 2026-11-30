@@ -1,6 +1,6 @@
 # 本地验证记录
 
-0.4.0 之后的开发快照 `9c64153` 在启用实时 R 对照后通过 2,430 项测试，20 项可选 Matplotlib 测试在基础运行中跳过。主环境与最低依赖环境的默认套件各通过 2,288 项，跳过 162 项可选或实时检查。wheel 和源码包均构建成功，并核对收录正态伤害界实现。另在安装 Matplotlib 的环境运行 24 项绘图专项测试，全部通过。
+0.4.0 之后的开发快照 `2476407` 在启用实时 R 对照后通过 2,447 项测试，20 项可选 Matplotlib 测试在基础运行中跳过。主环境与最低依赖环境的默认套件各通过 2,304 项，跳过 163 项可选或实时检查。wheel 和源码包均构建成功。另在安装 Matplotlib 的环境运行 24 项绘图专项测试，全部通过。
 
 在 macOS arm64 本机运行。主要环境为 Python 3.12.7、NumPy 2.1.3、SciPy 1.14.1 和 R 4.5.3。在 0.4.0 发布提交上启用实时 R 对照并将 Python 警告视为错误，**2,259 项测试通过**；28 项实时 R 测试因本机可选参考包缺失或版本不符按配置跳过。默认套件有 **2,138 项通过**，149 项实时 R 测试按配置跳过。该版本的 wheel 和源码包构建成功。下列专项证据包含此提交之前的迁移，参考输入使用人工构造数据。
 
@@ -113,7 +113,7 @@
 | [区间删失病例 Bootstrap](methods/interval-bootstrap.md) | icenReg 2.0.16 | 2 组 26 次成功重拟合及 1 次失败，核对系数、协方差与 Wald 推断 |
 | [区间删失整群 Bootstrap](methods/interval-cluster-bootstrap.md) | icenReg 2.0.16 | 两组 18 次重拟合及一次计划失败，核对不同群规模和保留组内权重 |
 | [区间删失生存预测的 Bootstrap](methods/interval-survival-bootstrap.md) | icenReg 2.0.16、独立 R | 21 次成功重拟合，含逐点百分位区间和两种尺度的有限网格同时带 |
-| [参数化区间删失回归](methods/interval-parametric.md) | icenReg 2.0.16、独立 R Hessian | 22 组，含六种分布、PH/PO/AFT、负形状广义 Gamma、混合删失与权重 |
+| [参数化区间删失回归](methods/interval-parametric.md) | icenReg 2.0.16、flexsurv 2.3.2/2.4.0、独立 R | 22 组原始拟合及 8 组截断拟合，含六种分布、PH/PO/AFT、负形状广义 Gamma、混合删失、权重和条件预测 |
 | [竞争风险评分](methods/competing-risk-scores.md) | riskRegression 2026.03.11 | 4 个边际 KM 和 5 个反向 Cox 方案。九组对照兼容模式的 AUC 区间与影响函数，包括两个非默认目标原因案例 |
 | [竞争风险 ROC 与切点](methods/risk-roc.md) | riskRegression 2026.03.11、独立 R 扰动 | 15 条 ROC，含竞争原因、并列删失、逆 Cox 及切点预测值、标准误和逐人影响 |
 | [逆 Cox Efron 删失权重导数](methods/censoring-cox-efron.md) | survival 3.8-6 | 4 个逐记录权重扰动方案，核对并列删失、分层与空删失风险 |
