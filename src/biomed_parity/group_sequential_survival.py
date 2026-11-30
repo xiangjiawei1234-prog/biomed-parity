@@ -1,6 +1,6 @@
 """Event counts and calendar design for proportional-hazards survival trials."""
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from numbers import Integral, Real
 
 import numpy as np
@@ -135,6 +135,17 @@ class FixedSurvivalDesign:
 
 
 @dataclass(frozen=True)
+class _SurvivalMonitoring:
+    test_type: int
+    alpha: float
+    beta: float | None
+    spending: str
+    parameter: float | None
+    futility_spending: str
+    futility_parameter: float | None
+
+
+@dataclass(frozen=True)
 class GroupSequentialSurvivalDesign:
     """Calendar forecasts and efficacy/futility boundaries at every analysis."""
 
@@ -150,6 +161,7 @@ class GroupSequentialSurvivalDesign:
     minimum_followup: float
     power: float
     solve: str
+    _monitoring: _SurvivalMonitoring | None = field(default=None, repr=False, compare=False)
 
 
 def _expected_counts(trial, time, control_hazards, experimental_hazards):
@@ -485,4 +497,6 @@ def group_sequential_survival_design(
     return GroupSequentialSurvivalDesign(
         trial, fixed, counts, fractions, times, targets, upper, lower, float(effect), followup,
         fixed.power, fixed.solve if len(fractions) == 1 else solve,
+        _SurvivalMonitoring(1 if len(fractions) == 1 else int(test_type), alpha, beta,
+                            spending, parameter, futility_spending, futility_parameter),
     )

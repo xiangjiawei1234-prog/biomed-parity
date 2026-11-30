@@ -32,6 +32,21 @@ print(sized.sample_sizes, sized.power)
 
 `planned_events` 可设为方案中原定的末期事件数，默认是传入的末期值。也可分别指定 `efficacy_timing`、`lower_timing` 和 `harm_timing`。`max_spend=True` 将末期花费时点设为 1。标准花费函数包括 Lan–DeMets O’Brien–Fleming 和 Hwang–Shih–DeCani，也支持同签名的自定义累计函数。
 
+## 从生存设计转换
+
+沿用 `toBinomialExact` 的换算。给定风险比 $h$ 和实验组与对照组入组比例 $r$，实验组的条件事件概率取 $rh/(1+rh)$。`binomial_spending_from_survival` 从 `group_sequential_survival_design` 的输出读取两种假设的风险比、入组比例及花费设置，可直接用 `observed_events` 在实际分析期重校准。未给出实际事件数时，将计划事件数四舍五入。计划末期事件数始终作为默认花费时点的分母。可以显式覆盖花费设置及采用的非绑定类型。与 R 对照的六组观察事件数也验证了该转换入口。
+
+~~~python
+from biomed_parity.group_sequential_binomial_spending import binomial_spending_from_survival
+from biomed_parity.group_sequential_survival import group_sequential_survival_design
+
+survival_plan = group_sequential_survival_design(test_type=4, futility_parameter=-2)
+exact_plan = binomial_spending_from_survival(survival_plan)
+print(exact_plan.sample_sizes, exact_plan.efficacy_boundaries)
+~~~
+
+## 最小事件数
+
 整数反算接受一个明确的最大事件数。候选末期计数先按信息比例计算各期整数计数，中点向上舍入。Neyman–Pearson 随机化检验的把握度提供理论上限，用于排除必然达不到目标的较小事件数。余下候选按升序逐一重校准。每增加一个事件后，整数阈值及把握度可能下降，因此不对实际序贯把握度作单调假设。
 
 在 R 4.5.3 和 gsDesign 4.0.0 中通过 `gsSurv` 与 `toBinomialExact` 核对六个场景，所有整数界一致。逐期概率最大绝对差为 `4.45e-15`，期望停止事件数差小于 `6.26e-13`。另逐个对照 40 至 65 的 26 个候选末期事件数。85% 把握度首次出现在 59 个事件，此时把握度约为 85.45%，60 个事件时约为 83.53%。

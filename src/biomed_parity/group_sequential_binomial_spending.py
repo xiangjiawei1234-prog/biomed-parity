@@ -6,6 +6,7 @@ from typing import Literal
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
+from scipy.special import expit
 from scipy.stats import binom
 
 from .group_sequential import _information_vector
@@ -14,6 +15,7 @@ from .group_sequential_binomial import (
     _propagate, _sample_sizes,
 )
 from .group_sequential_spending import SpendingFunction, _cumulative_spending, _testing_mask
+from .group_sequential_survival import GroupSequentialSurvivalDesign
 
 
 @dataclass(frozen=True)
@@ -206,6 +208,43 @@ def _most_powerful_binomial_test(size, null, alternative, alpha):
     at_cutoff = binom.pmf(cutoff, size, null)
     fraction = np.clip((alpha - below) / at_cutoff, 0., 1.) if at_cutoff > 0 else 0.
     return float(binom.cdf(cutoff - 1, size, alternative) + fraction * binom.pmf(cutoff, size, alternative))
+
+
+def binomial_spending_from_survival(
+    design: GroupSequentialSurvivalDesign,
+    *,
+    observed_events: ArrayLike | None = None,
+    **spending_overrides,
+) -> BinomialSpendingDesign:
+    """Convert a proportional-hazards survival plan to exact event-count boundaries.
+
+    Use observed cumulative event counts when supplied. Otherwise, round
+    planned counts to the nearest integer with ties upward. Inherit the
+    survival plan's alpha, beta, and spending families unless overridden.
+    """
+    if not isinstance(design, GroupSequentialSurvivalDesign):
+        raise ValueError("design must be a GroupSequentialSurvivalDesign")
+    targets = np.asarray(design.event_targets)
+    planned = np.floor(targets + .5).astype(np.intp)
+    counts = _sample_sizes(planned if observed_events is None else observed_events)
+    if (len(planned) == 1) != (len(counts) == 1):
+        raise ValueError("a fixed plan requires one analysis; a sequential plan requires at least two")
+    monitoring = design._monitoring
+    if monitoring is None:
+        if "test_type" not in spending_overrides:
+            raise ValueError("specify test_type for a survival plan without stored monitoring settings")
+        defaults = {}
+    else:
+        defaults = dict(test_type=monitoring.test_type, alpha=monitoring.alpha, beta=monitoring.beta,
+                        efficacy_spending=monitoring.spending, efficacy_parameter=monitoring.parameter,
+                        lower_spending=monitoring.futility_spending, lower_parameter=monitoring.futility_parameter)
+    options = defaults | {"planned_events": int(planned[-1])} | spending_overrides
+    if options["test_type"] not in (1, 4, 6, 8):
+        raise ValueError("exact conversion requires nonbinding test type 1, 4, 6, or 8")
+    log_ratio = np.log(design.trial.allocation_ratio)
+    null = float(expit(log_ratio + np.log(design.trial.null_hazard_ratio)))
+    alternative = float(expit(log_ratio + np.log(design.trial.hazard_ratio)))
+    return binomial_spending_design(counts, null, alternative, **options)
 
 
 def binomial_spending_sample_size(

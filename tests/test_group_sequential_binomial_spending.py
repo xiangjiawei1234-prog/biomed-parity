@@ -7,7 +7,10 @@ import numpy as np
 import pytest
 
 from biomed_parity.group_sequential_binomial import binomial_efficacy_boundaries
-from biomed_parity.group_sequential_binomial_spending import binomial_spending_design, binomial_spending_sample_size
+from biomed_parity.group_sequential_binomial_spending import (
+    binomial_spending_design, binomial_spending_from_survival, binomial_spending_sample_size,
+)
+from biomed_parity.group_sequential_survival import SurvivalTrial, group_sequential_survival_design
 
 
 REFERENCE = Path(__file__).resolve().parents[1] / "validation" / "group_sequential_binomial_spending"
@@ -15,8 +18,9 @@ SNAPSHOT = json.loads((REFERENCE / "expected.json").read_text())
 EXPECTED = SNAPSHOT["results"]
 
 
-def _assert_reference(reference):
-    result = binomial_spending_design(**reference["input"])
+def _assert_reference(reference, result=None):
+    if result is None:
+        result = binomial_spending_design(**reference["input"])
     for name in ("efficacy_boundaries", "futility_boundaries", "harm_boundaries"):
         np.testing.assert_array_equal(getattr(result, name), reference[name], err_msg=name)
     for name in ("achieved_alpha", "achieved_lower_spending", "achieved_harm_spending"):
@@ -55,6 +59,53 @@ def _assert_size_search(expected):
 @pytest.mark.parametrize("case", EXPECTED)
 def test_binomial_spending_matches_gsdesign(case):
     _assert_reference(EXPECTED[case])
+
+
+@pytest.mark.parametrize("case", EXPECTED)
+def test_conversion_of_survival_plans_matches_r_with_observed_events(case):
+    ref = EXPECTED[case]
+    options = dict(ref["input"])
+    events = options.pop("sample_sizes")
+    null, alternative = options.pop("null_probability"), options.pop("alternative_probability")
+    ratio = null / (1 - null)
+    hr = alternative / (1 - alternative) / ratio
+    trial = SurvivalTrial(
+        control_hazards=.09, allocation_ratio=ratio, hazard_ratio=hr, control_dropout=.015,
+        accrual_rates=16, accrual_durations=12,
+    )
+    times = [1.] if len(events) == 1 else [.35, .68, 1.]
+    source = group_sequential_survival_design(
+        times, trial=trial, final_time=27, alpha=options["alpha"], beta=options["beta"],
+        test_type=1 if options["test_type"] == 1 else 4, futility_parameter=-2,
+    )
+    _assert_reference(ref, binomial_spending_from_survival(source, observed_events=events, **options))
+
+
+def test_conversion_inherits_survival_monitoring_and_planned_event_total():
+    trial = SurvivalTrial(null_hazard_ratio=.87, hazard_ratio=.55, allocation_ratio=1.32)
+    source = group_sequential_survival_design(
+        [.3, .65, 1], trial=trial, alpha=.034, beta=.17, test_type=4,
+        spending="hsd", parameter=-3, futility_spending="ldof", futility_parameter=.9,
+    )
+    converted = binomial_spending_from_survival(source)
+    planned = np.floor(source.event_targets + .5).astype(int)
+    odds = trial.allocation_ratio * np.array([trial.null_hazard_ratio, trial.hazard_ratio])
+    options = dict(test_type=4, alpha=.034, beta=.17, efficacy_spending="hsd", efficacy_parameter=-3,
+                   lower_spending="ldof", lower_parameter=.9)
+    expected = binomial_spending_design(planned, *(odds / (1 + odds)), **options)
+    np.testing.assert_array_equal(converted.sample_sizes, planned)
+    np.testing.assert_array_equal(converted.efficacy_boundaries, expected.efficacy_boundaries)
+    np.testing.assert_array_equal(converted.futility_boundaries, expected.futility_boundaries)
+    observed = planned[:2] - 2
+    updated = binomial_spending_from_survival(source, observed_events=observed)
+    actual = binomial_spending_design(observed, *(odds / (1 + odds)), planned_events=planned[-1], **options)
+    np.testing.assert_allclose(updated.cumulative_alpha, actual.cumulative_alpha, atol=1e-15, rtol=0)
+    assert updated.cumulative_alpha[-1] < .034
+    with pytest.raises(ValueError, match="sequential plan requires at least two"):
+        binomial_spending_from_survival(source, observed_events=[int(observed[0])])
+    binding = group_sequential_survival_design(test_type=3)
+    with pytest.raises(ValueError, match="requires nonbinding"):
+        binomial_spending_from_survival(binding)
 
 
 @pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="live R parity is opt-in")

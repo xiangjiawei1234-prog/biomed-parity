@@ -41,7 +41,7 @@
 | [组序贯预测把握度](methods/group-sequential-predictive.md) | gsDesign 3.11.0、独立 R | 6 组期中更新后的逐期概率，含极端 Z 值对数计算 |
 | [精确二项组序贯](methods/group-sequential-binomial.md) | gsDesign 3.11.0 | 10 组越界、条件概率、伤害、整数疗效界和 SPRT |
 | [精确二项疗效推断](methods/group-sequential-binomial-inference.md) | gsDesign 3.11.0、4.0.0 | 6 组重复和序贯 p 值及区间，5 组固定期次 Clopper–Pearson 区间 |
-| [精确二项花费与整数反算](methods/group-sequential-binomial-spending.md) | gsDesign 4.0.0 | 6 组第 1、4、6、8 类停止界及 26 个候选事件数，含非单调把握度 |
+| [精确二项花费与整数反算](methods/group-sequential-binomial-spending.md) | gsDesign 4.0.0 | 6 组第 1、4、6、8 类停止界及生存计划转换，26 个候选事件数含非单调把握度 |
 | [逻辑回归验证](methods/logistic-validation.md) | rms 8.2-1 | 3 份数据及 R 选出的 53 次固定抽样。核对 11 个性能指标 |
 | [病例加权逻辑回归验证](methods/logistic-validation.md#病例加权) | 独立 R `glm.fit`、rms 8.2-1 行为检查 | 2 组 18 次成功重拟合，11 个性能指标与区间 |
 | [二分类校准曲线](methods/logistic-calibration-curve.md) | rms 8.2-1，Hmisc 5.3-1 | 5 组输入和 62 次重采样，含普通 Bootstrap、.632、交叉验证与随机化 |
