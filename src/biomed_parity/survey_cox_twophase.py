@@ -1,0 +1,121 @@
+"""Cox regression for nested two-phase simple random sampling designs."""
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import Hashable
+
+import numpy as np
+from numpy.typing import ArrayLike, NDArray
+
+from ._cox import _fit_likelihood
+from ._survey_cox_predict import SurveyCoxPrediction, _CoxPredictionData, _predict_survival
+from ._survey_taylor import _design_codes, _design_df
+from .survey_cox import SurveyCoxResult, _check_cox_options, _cox_result, _cox_rows, _domain
+from .survey_twophase import _TwoPhaseSample, _two_phase_mask, _two_phase_sample
+
+
+@dataclass(frozen=True)
+class SurveyTwoPhaseCoxResult(SurveyCoxResult):
+    phase1_covariance: NDArray[np.float64]
+    phase2_covariance: NDArray[np.float64]
+    included: NDArray[np.bool_]
+
+
+@dataclass(frozen=True)
+class _TwoPhasePredictionState(_CoxPredictionData):
+    coefficient_influence: np.ndarray
+    included: np.ndarray
+    sample: _TwoPhaseSample
+
+    def variance(self, influence):
+        first, second = self.sample.covariances(influence)
+        return first + second
+
+
+@dataclass(frozen=True)
+class SurveyTwoPhaseCoxModel(SurveyTwoPhaseCoxResult):
+    """A two-phase Cox fit retaining the data for fixed-profile curves."""
+
+    _prediction_state: _TwoPhasePredictionState = field(repr=False, compare=False)
+
+    def predict_survival(
+        self,
+        covariates: ArrayLike,
+        *,
+        times: ArrayLike | None = None,
+        model_strata: ArrayLike | None = None,
+        se: bool = True,
+        convention: str = "linearization",
+    ) -> SurveyCoxPrediction:
+        """Return fixed-profile survival with two-phase design uncertainty."""
+        return _predict_survival(
+            self._prediction_state, self.coefficients, self.covariance, covariates, times, model_strata, se, convention,
+        )
+
+
+def svycoxph_twophase(
+    time: ArrayLike,
+    status: ArrayLike,
+    covariates: ArrayLike,
+    phase2: ArrayLike,
+    *,
+    phase1_population: int | Mapping[Hashable, int] | None = None,
+    phase1_strata: ArrayLike | None = None,
+    phase2_strata: ArrayLike | None = None,
+    phase2_psu: ArrayLike | None = None,
+    start: ArrayLike | None = None,
+    model_strata: ArrayLike | None = None,
+    subset: ArrayLike | None = None,
+    ties: str = "efron",
+    confidence_level: float = 0.95,
+    keep_model: bool = False,
+) -> SurveyTwoPhaseCoxResult:
+    """Fit a Cox model with full two-phase sampling covariance.
+
+    Design columns describe the full phase-one frame. Each model input may
+    describe either the full frame or just phase-two units in mask order.
+    A Boolean subset selects a model domain within phase two. Off-domain
+    influence is zero within the original two-phase sampling design.
+    """
+    _check_cox_options(ties, confidence_level)
+    if not isinstance(keep_model, (bool, np.bool_)):
+        raise ValueError("keep_model must be Boolean")
+    phase2 = _two_phase_mask(phase2)
+    sample = _two_phase_sample(phase2, phase1_population, phase1_strata, phase2_strata, phase2_psu)
+    n_phase2 = int(phase2.sum())
+    if subset is not None and np.shape(subset) == (n_phase2,):
+        domain = _domain(subset, n_phase2)
+    else:
+        domain = _domain(subset, phase2.size)[phase2]
+    if not domain.any():
+        raise ValueError("subset must select at least one phase-two unit")
+
+    def phase2_values(values):
+        if values is None:
+            return None
+        values = np.asarray(values)
+        return values[phase2] if values.ndim and len(values) == phase2.size else values
+
+    model_inputs = (phase2_values(values) for values in (time, status, covariates, start, model_strata))
+    rows = _cox_rows(*model_inputs, selected=domain)
+    weights = sample.weights[domain]
+    weights = weights / (weights.sum() / n_phase2)
+    sets = rows.risk_sets(weights)
+    dimension = rows.scales.size
+    beta, likelihood, null, naive = _fit_likelihood(sets, dimension, ties)
+    influence = np.zeros((n_phase2, dimension))
+    influence[domain] = rows.coefficient_influence(sets, beta, naive, ties)
+    covariance1, covariance2 = sample.covariances(influence)
+    included = phase2.copy()
+    included[phase2] = domain
+    clusters, groups, _ = _design_codes(phase2_psu, phase2_strata, None, phase2.size)
+    design_df = _design_df(clusters, groups, included)
+    summary = _cox_result(beta / rows.scales, covariance1 + covariance2, naive / np.outer(rows.scales, rows.scales),
+                          likelihood, null, design_df, confidence_level)
+    result = SurveyTwoPhaseCoxResult(**vars(summary), phase1_covariance=covariance1, phase2_covariance=covariance2,
+                                     included=included)
+    if not keep_model:
+        return result
+    state = _TwoPhasePredictionState(rows.time, rows.event, rows.covariates, weights, rows.levels, rows.model_codes,
+                                     ties, rows.entry, influence, domain, sample)
+    return SurveyTwoPhaseCoxModel(**vars(result), _prediction_state=state)

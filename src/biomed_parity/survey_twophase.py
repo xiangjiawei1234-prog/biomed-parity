@@ -60,6 +60,24 @@ class _CovarianceTerms:
         return _CovarianceTerms(self.diagonal * other.diagonal, tuple(blocks))
 
 
+@dataclass(frozen=True)
+class _TwoPhaseSample:
+    phase1_probabilities: NDArray[np.float64]
+    phase2_probabilities: NDArray[np.float64]
+    first: _CovarianceTerms
+    second: _CovarianceTerms
+    shared: _CovarianceTerms
+
+    @property
+    def weights(self):
+        return 1 / (self.phase1_probabilities * self.phase2_probabilities)
+
+    def covariances(self, linearized):
+        # Composite Horvitz–Thompson pair factor D1 + D2 - D1 * D2.
+        first = self.first.crossproduct(linearized) - self.shared.crossproduct(linearized)
+        return first, self.second.crossproduct(linearized)
+
+
 def _pairs(left, right):
     pairs, inverse = np.unique(np.column_stack((left, right)), axis=0, return_inverse=True)
     return pairs, inverse.ravel()
@@ -146,6 +164,22 @@ def _phase2_sampling(strata, cluster, selected):
     return probabilities, _CovarianceTerms(1 - probabilities, blocks)
 
 
+def _two_phase_mask(phase2):
+    selected = np.asarray(phase2)
+    if (
+        selected.ndim != 1 or selected.dtype.kind not in "biuf"
+        or not np.isin(selected, [0, 1]).all() or not selected.any()
+    ):
+        raise ValueError("phase2 must be a one-dimensional selection mask with at least one selected unit")
+    return selected.astype(bool)
+
+
+def _two_phase_sample(phase2, phase1_population, phase1_strata, phase2_strata, phase2_psu):
+    p1, terms1 = _phase1_sampling(phase1_strata, phase1_population, phase2)
+    p2, terms2 = _phase2_sampling(phase2_strata, phase2_psu, phase2)
+    return _TwoPhaseSample(p1, p2, terms1, terms2, terms1.elementwise_product(terms2))
+
+
 def _outcome(values, selected, categories):
     values = np.asarray(values)
     if values.ndim not in (1, 2) or values.shape[0] not in (selected.size, selected.sum()):
@@ -210,19 +244,12 @@ def survey_twophase(
     also allow numeric labels and determine column order. Mean estimates
     normalize inverse-probability weights. Totals use their original scale.
     """
-    selected = np.asarray(phase2)
-    if (
-        selected.ndim != 1 or selected.dtype.kind not in "biuf"
-        or not np.isin(selected, [0, 1]).all() or not selected.any()
-    ):
-        raise ValueError("phase2 must be a one-dimensional selection mask with at least one selected unit")
+    selected = _two_phase_mask(phase2)
     if statistic not in ("mean", "total"):
         raise ValueError("statistic must be 'mean' or 'total'")
-    selected = selected.astype(bool)
     data, levels = _outcome(values, selected, categories)
-    p1, terms1 = _phase1_sampling(phase1_strata, phase1_population, selected)
-    p2, terms2 = _phase2_sampling(phase2_strata, phase2_psu, selected)
-    weights = 1 / (p1 * p2)
+    sample = _two_phase_sample(selected, phase1_population, phase1_strata, phase2_strata, phase2_psu)
+    weights = sample.weights
 
     if statistic == "mean":
         normalized_weights = weights / weights.sum()
@@ -232,11 +259,9 @@ def survey_twophase(
         estimate = weights @ data
         rows = weights[:, None] * data
 
-    # The composite Horvitz–Thompson pair factor is D1 + D2 - D1 * D2.
-    shared = terms1.elementwise_product(terms2)
-    covariance1 = terms1.crossproduct(rows) - shared.crossproduct(rows)
-    covariance2 = terms2.crossproduct(rows)
+    covariance1, covariance2 = sample.covariances(rows)
     covariance = covariance1 + covariance2
     with np.errstate(invalid="ignore"):
         standard_errors = np.sqrt(np.diag(covariance))
-    return SurveyTwoPhaseResult(estimate, covariance, covariance1, covariance2, standard_errors, weights, p1, p2, levels)
+    return SurveyTwoPhaseResult(estimate, covariance, covariance1, covariance2, standard_errors, weights,
+                                sample.phase1_probabilities, sample.phase2_probabilities, levels)

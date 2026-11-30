@@ -575,7 +575,7 @@
       "validation_targets": [
         "同设计的 Taylor 与 BRR/Fay、Jackknife、Bootstrap 估计和方差",
         "域估计及孤立 PSU 约定",
-        "两相抽样总量与调查加权 Cox，含多阶段、时变协变量和起止时间",
+        "两相抽样总量及两相、复制权重和多阶段调查加权 Cox",
         "绝对权重约束、整群常数乘数、局部基准及递归多阶段方差",
         "任意阶段 SRS、PPS 和 Poisson 抽样 Bootstrap，含放回抽样口径与调查域"
       ],

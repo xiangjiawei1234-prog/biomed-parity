@@ -112,6 +112,7 @@
 | 多重插补 | `imputation.pool_scalar`、`pool_parameters`、`pool_d1`–`pool_d4` | mice 3.19.0、mitml 0.4-5 | 标量、协方差、Wald、统计量及嵌套模型似然的合并 |
 | 抽样调查 | `survey_cox.svycoxph` | survey 4.5 | 16 个方案，含多阶段 Taylor 方差、亚总体、孤立 PSU、时变协变量的起止时间记录与设计自由度 |
 | 抽样调查 | `survey_cox_replicates.svycoxph_replicates` | survey 4.5、survival 3.8-6 | 3 组复制 Cox，核对零权重、两种并列规则、曲线和联合设计协方差 |
+| 抽样调查 | `survey_cox_twophase.svycoxph_twophase` | survey 4.5、survival 3.8-6 | 5 组两相 Cox，含第二相整群、调查域、延迟入组、分相方差和生存标准误 |
 | 抽样调查 | `SurveyCoxModel.predict_survival` | survey 4.5、survival 3.8-6 | 生存曲线及设计标准误，含模型分层、并列事件和 R 兼容口径 |
 | 抽样调查 | `survey_twophase.survey_twophase` | survey 4.5 | 10 种设计；两阶段均值与总量、分层、整群与有限总体校正 |
 | 抽样调查 | `survey_replicates.svrepdesign` | survey 4.5 | 14 组给定重复权重设计，含均值、总量、协方差和调查域 |

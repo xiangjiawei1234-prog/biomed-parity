@@ -1,0 +1,36 @@
+# 两相抽样的调查加权 Cox 回归
+
+`svycoxph_twophase` 将两相简单随机抽样的概率和方差与 Cox 部分似然结合。第一相可以是独立抽样或分层有限总体抽样。第二相可以在第一相样本上分层抽对象，也可以先分层抽整群再在群内抽对象。两相可以用不同层。 [R 两相抽样](https://search.r-project.org/CRAN/refmans/survey/html/twophase.html) · [两相总量与概率](survey-twophase.md)
+
+```python
+import numpy as np
+
+from biomed_parity.survey_cox_twophase import svycoxph_twophase
+
+i = np.arange(1, 25)
+phase2 = i % 3 != 0
+fit = svycoxph_twophase(
+    time=(7 * i) % 13 + 1,
+    status=(i % 5 != 0),
+    covariates=((11 * i[phase2]) % 19 - 9) / 7,
+    phase2=phase2,
+    phase2_strata=i % 2,
+    keep_model=True,
+)
+curve = fit.predict_survival([-0.5, 0.5], times=[2, 4, 6])
+print(fit.hazard_ratios, curve.standard_errors)
+```
+
+- 抽样设计列和 `phase2` 掩码使用第一相抽样框的行序。生存、协变量及模型分层列可以使用全框行序，也可以只提供第二相入样记录。亚总体掩码 `subset` 可与任一行序对齐。返回的 `included` 始终对应第一相抽样框。
+- `start` 可给每个抽样对象一个起止时间窗口，风险集使用 `start < t <= time`。同一对象多条起止记录可用 [多阶段 Taylor Cox](survey-cox.md) 或 [复制权重 Cox](survey-cox-replicates.md)。
+- 抽样权重为两相概率乘积的倒数。拟合权重按第二相设计中含调查域外零权重的均值重缩放。域外记录的加权得分贡献为零。设计协方差采用复合 Horvitz–Thompson 公式，`phase1_covariance` 和 `phase2_covariance` 各自保留。
+- `predict_survival` 默认加总 Breslow 风险增量。标准误将基线风险及系数同时线性化，并用拟合时的两相设计计算协方差。兼容口径 `convention="survey_4.5"` 在无模型分层、使用全部第二相样本的三组方案与 R 公开曲线输出对照。 [调查 Cox 曲线口径](survey-cox-prediction.md)
+
+本地 R 4.5.3、survey 4.5 和 survival 3.8-6 验证五组数据，包括独立第一相、有限总体交叉分层、整群第二相、起止时间调查域和第二相普查。三组直接核对 `svycoxph`，另两组以 `coxph` 的加权系数影响量配合 `twophase2var` 对照。后两组中，公开 R 入口在模型分层调查域返回长度错误，在起止时间调查域返回不同的系数影响量，所报协方差最大相差 `0.0151`。 [R 对照脚本](../../validation/survey_cox_twophase/oracle.R) · [参考输出](../../validation/survey_cox_twophase/expected.json)
+
+五组均另用 R 逐行扰动权重并重拟合。系数设计协方差与这套独立结果的最大绝对差为 `5.75e-11`，生存标准误最大绝对差为 `1.91e-11`。三套 R 兼容曲线的对数生存方差最大绝对差为 `7.11e-15`。
+
+```sh
+R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 .venv/bin/python -m pytest -q -W error \
+    tests/test_survey_cox_twophase.py tests/test_survey_twophase.py
+```

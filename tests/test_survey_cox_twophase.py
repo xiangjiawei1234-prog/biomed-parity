@@ -1,0 +1,90 @@
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+
+import numpy as np
+import pytest
+
+from biomed_parity.survey_cox_twophase import svycoxph_twophase
+
+
+FIXTURES = Path(__file__).resolve().parents[1] / "validation" / "survey_cox_twophase"
+EXPECTED = json.loads((FIXTURES / "expected.json").read_text())
+
+
+def _assert_curve(curve, expected, atol):
+    np.testing.assert_array_equal(curve.time, expected["time"])
+    for field in ("survival", "cumulative_hazard", "variance_log_survival", "standard_errors"):
+        if expected[field] is None:
+            assert getattr(curve, field) is None
+        else:
+            np.testing.assert_allclose(getattr(curve, field), expected[field], atol=atol, rtol=0)
+
+
+def _check(case):
+    fit = svycoxph_twophase(**case["input"], keep_model=True)
+    for field, expected in case["fit"].items():
+        np.testing.assert_allclose(getattr(fit, field), expected, atol=3e-10, rtol=0)
+    np.testing.assert_allclose(fit.covariance, case["independent_covariance"], atol=1.2e-10, rtol=0)
+    np.testing.assert_allclose(fit.covariance, fit.phase1_covariance + fit.phase2_covariance, atol=1e-15, rtol=0)
+    if case["public_domain_covariance"] is not None:
+        assert np.max(np.abs(fit.covariance - np.asarray(case["public_domain_covariance"]))) > .01
+    expected = case["prediction"]
+    kwargs = dict(covariates=expected["covariates"], model_strata=expected["model_strata"])
+    curve = fit.predict_survival(times=expected["native"]["time"], **kwargs)
+    _assert_curve(curve, expected["native"], 2e-9)
+    if expected["survey"] is not None:
+        for label, values in expected["survey"].items():
+            curve = fit.predict_survival(**kwargs, se=label == "variance", convention="survey_4.5")
+            _assert_curve(curve, values, 3e-12)
+
+
+@pytest.mark.parametrize("case", EXPECTED["cases"], ids=lambda case: case["id"])
+def test_two_phase_cox_and_curves_match_r(case):
+    _check(case)
+
+
+@pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="set BIOMED_R_PARITY=1 for a live R oracle")
+def test_two_phase_cox_matches_live_r():
+    if not shutil.which("Rscript"):
+        pytest.fail("Rscript is required when BIOMED_R_PARITY=1")
+    run = subprocess.run(["Rscript", str(FIXTURES / "oracle.R")], capture_output=True, text=True, check=True)
+    for case in json.loads(run.stdout)["cases"]:
+        _check(case)
+
+
+def test_two_phase_inputs_can_mix_full_and_second_phase_rows():
+    case = EXPECTED["cases"][2]
+    data = {**case["input"]}
+    phase2 = np.asarray(data["phase2"], dtype=bool)
+    complete = svycoxph_twophase(**data, keep_model=True)
+    for name in ("covariates", "start", "subset"):
+        data[name] = np.asarray(data[name])[phase2]
+    stop = np.asarray(data["time"], dtype=float)
+    stop[~phase2] = np.nan
+    data["time"] = stop
+    mixed = svycoxph_twophase(**data, keep_model=True)
+    np.testing.assert_array_equal(mixed.included, phase2 & np.asarray(case["input"]["subset"]))
+    for name in case["fit"]:
+        np.testing.assert_array_equal(getattr(mixed, name), getattr(complete, name))
+    grid = [2, -5, 2, 3.5]
+    prediction = mixed.predict_survival([[.2, 1.]], times=grid)
+    np.testing.assert_array_equal(prediction.time, grid)
+    np.testing.assert_array_equal(prediction.survival[:, 0], prediction.survival[:, 2])
+    assert prediction.survival[0, 1] == 1.0
+
+
+def test_two_phase_census_eliminates_second_phase_variance():
+    case = EXPECTED["cases"][-1]
+    fit = svycoxph_twophase(**case["input"])
+    np.testing.assert_array_equal(fit.phase2_covariance, np.zeros_like(fit.covariance))
+    np.testing.assert_array_equal(fit.covariance, fit.phase1_covariance)
+
+
+def test_empty_phase_two_domain_has_an_actionable_error():
+    case = EXPECTED["cases"][0]
+    options = dict(case["input"], subset=~np.asarray(case["input"]["phase2"]))
+    with pytest.raises(ValueError, match="at least one phase-two unit"):
+        svycoxph_twophase(**options)

@@ -238,6 +238,7 @@
         "复制权重 Cox 的系数与设计方差，含起止时间、调查域、零权重和 survey 4.5 兼容",
         "复制权重 Cox 固定协变量曲线、对数生存联合协方差及跨曲线使用的有效复制",
         "twophase 两阶段均值与总量估计",
+        "两相 Cox 的系数、分相方差和生存预测，含第二相整群、调查域和延迟入组",
         "svrepdesign 九种已有重复权重设计的均值、总量、协方差及调查域",
         "线性、raking、logit 有界校准、重复权重再校准和一阶段 Taylor 总量",
         "as.svrepdesign 一阶段 JK1/JKn 重复权重、FPC 和孤立 PSU 策略",
@@ -258,6 +259,8 @@
         "docs/methods/survey-cox-prediction.md",
         "validation/survey_cox_counting/expected.json",
         "docs/methods/survey-cox-replicates.md",
+        "docs/methods/survey-cox-twophase.md",
+        "validation/survey_cox_twophase/expected.json",
         "validation/survey_cox_replicates/expected.json",
         "docs/methods/survey-twophase.md",
         "docs/methods/survey-replicates.md",
@@ -276,7 +279,7 @@
         "docs/methods/survey-rwyb.md"
       ],
       "remaining": [
-        "同一阶段不同层使用不同抽样方法、Antal–Tillé Bootstrap、Cox 两相设计及新对象的时变预测路径、GLM 其他族"
+        "同一阶段不同层使用不同抽样方法、Antal–Tillé Bootstrap、两相 Cox 的重复起止记录及新对象的时变预测路径、GLM 其他族"
       ]
     },
     "mice-multiple-imputation": {

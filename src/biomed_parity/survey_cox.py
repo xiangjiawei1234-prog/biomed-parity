@@ -81,6 +81,12 @@ class _CoxRows:
             for group in np.unique(self.model_codes[active])
         ]
 
+    def coefficient_influence(self, sets, beta, information_inverse, ties):
+        scores = np.zeros_like(self.scaled)
+        for risk_set in sets:
+            scores[risk_set.order] = risk_set.evaluate(beta, ties, linearize=True)
+        return (scores @ information_inverse) / self.scales
+
 
 def _domain(subset, count):
     selected = np.ones(count, dtype=bool) if subset is None else np.asarray(subset)
@@ -216,11 +222,8 @@ def svycoxph(
     sets = rows.risk_sets(weight)
     dimension = rows.scales.size
     beta, likelihood, null, naive = _fit_likelihood(sets, dimension, ties)
-    scores = np.zeros_like(rows.scaled)
-    for risk_set in sets:
-        scores[risk_set.order] = risk_set.evaluate(beta, ties, linearize=True)
     linearized = np.zeros((count, dimension))
-    linearized[selected] = (scores @ naive) / rows.scales
+    linearized[selected] = rows.coefficient_influence(sets, beta, naive, ties)
     covariance = _recursive_variance(linearized, selected, clusters, groups, fractions, ultimate_cluster, lonely_psu)
     design_df = _design_df(clusters, groups, selected)
     result = _cox_result(beta / rows.scales, covariance, naive / np.outer(rows.scales, rows.scales),
