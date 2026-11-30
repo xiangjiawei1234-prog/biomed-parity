@@ -39,13 +39,42 @@ compare <- function(name, ties, counting = FALSE, domain = FALSE, combined = FAL
     # Lock the response's time-fix geometry to the full fitting sample.
     used$stop <- full$y[, if (counting) "stop" else "time"]
     if (counting) used$start <- full$y[, "start"]
+    profiles <- matrix(c(-.5, 0., .3, 1., 1.2, 0.), ncol = 2L, byrow = TRUE)
+    labels <- if (counting) c("A", "B", "A") else NULL
+    grid <- c(0, 4, 7, 9, 14, 18)
+    x <- as.matrix(used[c("x1", "x2")])
+    hazard <- function(w, beta) {
+        risk <- w * exp(drop(x %*% beta))
+        profile_risk <- exp(drop(profiles %*% beta))
+        t(vapply(seq_len(nrow(profiles)), function(i) {
+            group <- if (counting) used$group == labels[i] else rep(TRUE, nrow(used))
+            event <- group & used$event == 1L & w > 0
+            event_grid <- sort(unique(used$stop[event]))
+            increments <- vapply(event_grid, function(t) {
+                at_risk <- group & used$stop >= t
+                if (counting) at_risk <- at_risk & used$start < t
+                sum(w[event & used$stop == t]) / sum(risk[at_risk])
+            }, numeric(1))
+            profile_risk[i] * vapply(grid, function(t) sum(increments[event_grid <= t]), numeric(1))
+        }, numeric(length(grid))))
+    }
     native <- withReplicates(design, function(w, ignored) {
         subset <- w > 0
         part <- used[subset, ]
         part$fitweight <- w[subset] / max(w)
-        survival::coxph(form, part, weights = fitweight, ties = ties, robust = FALSE,
-                       timefix = FALSE, control = control)$coefficients
+        beta <- survival::coxph(form, part, weights = fitweight, ties = ties, robust = FALSE,
+                                 timefix = FALSE, control = control)$coefficients
+        c(beta, as.numeric(t(hazard(w, beta))))
     }, return.replicates = TRUE)
+    coefficient_columns <- seq_len(ncol(x))
+    curve_columns <- ncol(x) + seq_len(length(grid) * nrow(profiles))
+    analysis <- weights(design, type = "analysis")
+    normalizer <- if (combined) mean(analysis[, 1L]) else mean(used$w)
+    compat_curves <- t(vapply(seq_len(ncol(analysis)), function(i) {
+        as.numeric(t(hazard(analysis[, i] / normalizer + 1e-10, fit$replicates[i, ])))
+    }, numeric(length(curve_columns))))
+    compat_point <- as.numeric(t(hazard(used$w, coef(fit))))
+    compat_cov <- vcov(design, replicates = compat_curves, centre = compat_point)
     fit_summary <- function(coefficient, covariance, estimates) {
         sd <- sqrt(diag(covariance))
         list(coefficients = unname(coefficient), covariance = unname(covariance), replicate_estimates = unname(estimates),
@@ -57,13 +86,29 @@ compare <- function(name, ties, counting = FALSE, domain = FALSE, combined = FAL
              upper_hazard_ratios = unname(exp(coefficient + qnorm(.975) * sd)),
              hazard_ratios = unname(exp(coefficient)), design_df = degf(design), residual_df = degf(design) + 1L - length(coefficient))
     }
+    curve_summary <- function(estimate, covariance, replicates) {
+        as_curve <- function(v) matrix(v, nrow = nrow(profiles), byrow = TRUE)
+        survivor <- exp(-as_curve(estimate))
+        variance <- as_curve(diag(covariance))
+        center <- if (mse) estimate else colMeans(replicates[rscales > 0, , drop = FALSE])
+        list(cumulative_hazard = as_curve(estimate), survival = survivor, variance_log_survival = variance,
+             standard_errors = survivor * sqrt(variance), covariance_log_survival = unname(covariance),
+             variance_center = as_curve(center),
+             replicate_cumulative_hazard = lapply(seq_len(nrow(replicates)), function(i) as_curve(replicates[i, ])))
+    }
+    native_cov <- attr(native$theta, "var")
     list(id = name, time = d$stop, status = d$event, moderators = unname(as.matrix(d[c("x1", "x2")])),
          start = if (counting) d$start else NULL, subset = if (domain) d$include else NULL,
          model_strata = if (counting) d$group else NULL, ties = ties,
          design = list(weights = d$w, repweights = raw, type = "other", combined_weights = combined,
                        scale = .18, rscales = rscales, mse = mse),
-         positive_weights = fit_summary(as.numeric(native$theta), attr(native$theta, "var"), native$replicates),
-         survey_4.5 = fit_summary(coef(fit), vcov(fit), fit$replicates))
+         positive_weights = fit_summary(native$theta[coefficient_columns], native_cov[coefficient_columns, coefficient_columns],
+                                        native$replicates[, coefficient_columns]),
+         survey_4.5 = fit_summary(coef(fit), vcov(fit), fit$replicates),
+         prediction = list(time = grid, profiles = profiles, model_strata = labels,
+             positive_weights = curve_summary(native$theta[curve_columns], native_cov[curve_columns, curve_columns],
+                                               native$replicates[, curve_columns]),
+             survey_4.5 = curve_summary(compat_point, compat_cov, compat_curves)))
 }
 
 out <- list(compare("right-efron-factors", "efron"), compare("right-breslow-weights", "breslow", combined = TRUE, mse = FALSE),

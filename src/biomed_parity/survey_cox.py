@@ -228,7 +228,7 @@ def svycoxph(
     if not keep_model:
         return result
     state = _SurveyCoxPredictionState(
-        rows.time, rows.event, rows.covariates, weight, rows.levels, rows.model_codes,
-        linearized, selected, clusters, groups, fractions, ultimate_cluster, lonely_psu, ties, rows.entry,
+        rows.time, rows.event, rows.covariates, weight, rows.levels, rows.model_codes, ties, rows.entry,
+        linearized, selected, clusters, groups, fractions, ultimate_cluster, lonely_psu,
     )
     return SurveyCoxModel(**vars(result), _prediction_state=state)

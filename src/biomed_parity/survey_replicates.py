@@ -119,12 +119,16 @@ class SurveyReplicateDesign:
         )
 
 
-def _replicate_covariance(replicates, estimate, scale, rscales, mse):
+def _replicate_deviations(replicates, estimate, rscales, mse):
     center = estimate
     if not mse:
         active = replicates[rscales > 0]
         center = active.mean(axis=0) if active.size else np.full(estimate.shape, np.nan)
-    deviations = (replicates - center) * np.sqrt(rscales[:, None])
+    return (replicates - center) * np.sqrt(rscales[:, None]), center
+
+
+def _replicate_covariance(replicates, estimate, scale, rscales, mse):
+    deviations, center = _replicate_deviations(replicates, estimate, rscales, mse)
     return scale * deviations.T.dot(deviations), center
 
 

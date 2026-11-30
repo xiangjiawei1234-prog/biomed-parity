@@ -19,13 +19,19 @@ class SurveyCoxPrediction:
 
 
 @dataclass(frozen=True)
-class _SurveyCoxPredictionState:
+class _CoxPredictionData:
     time: np.ndarray
     event: np.ndarray
     covariates: np.ndarray
     weights: np.ndarray
     model_levels: tuple | None
     model_codes: np.ndarray
+    ties: str
+    entry: np.ndarray | None
+
+
+@dataclass(frozen=True)
+class _SurveyCoxPredictionState(_CoxPredictionData):
     coefficient_influence: np.ndarray
     included: np.ndarray
     clusters: np.ndarray
@@ -33,8 +39,6 @@ class _SurveyCoxPredictionState:
     fractions: np.ndarray
     ultimate_cluster: bool
     lonely_psu: str
-    ties: str
-    entry: np.ndarray | None = None
 
     def variance(self, influence):
         return _recursive_variance(

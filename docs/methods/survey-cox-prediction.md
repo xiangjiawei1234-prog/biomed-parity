@@ -2,6 +2,8 @@
 
 拟合 [调查加权 Cox 模型](survey-cox.md) 时设定 `keep_model=True`，随后调用 `predict_survival` 取得各协变量组合的生存曲线。标准误沿用拟合时的多阶段抽样、亚总体和孤立 PSU 设置。模型基线风险分层和抽样层可以分别指定。
 
+使用 BRR、Jackknife、Bootstrap 等复制权重时，见[复制权重 Cox 的生存曲线与设计协方差](survey-cox-replicates.md#生存曲线与设计协方差)。
+
 ~~~python
 from biomed_parity.survey_cox import svycoxph
 

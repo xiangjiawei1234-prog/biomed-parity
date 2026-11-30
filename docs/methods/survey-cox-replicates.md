@@ -32,6 +32,20 @@ print(fit.hazard_ratios, fit.standard_errors, fit.replicate_estimates)
 
 R 4.5.3 和 survey 4.5 的三组方案各包含九次复制，覆盖因子权重与完整分析权重、Efron 和 Breslow、两种方差中心、零复制权重以及起止时间亚总体。默认口径对照 R `withReplicates` 正权重重新拟合，兼容口径对照公开 `svycoxph(..., return.replicates=TRUE)`。两种口径的复制系数及协方差最大绝对差分别为 `1.83e-9` 和 `5.66e-11`。Efron 起止记录中，两类 R 复制系数最大相差 `0.0332`。 [R 对照脚本](../../validation/survey_cox_replicates/oracle.R) · [参考输出](../../validation/survey_cox_replicates/expected.json)
 
+## 生存曲线与设计协方差
+
+拟合时设定 `keep_model=True`。预测在全样本和每次有效复制上重新计算 Breslow 基线风险，再用该次拟合的系数计算固定协变量组合的曲线。由各次累计风险按设计规则计算对数生存方差，生存概率标准误使用 delta 法。
+
+```python
+model = svycoxph_replicates(time, status, treatment, design, keep_model=True)
+curve = model.predict_survival([0, 1], times=[2, 4, 6], full_covariance=True)
+print(curve.survival, curve.standard_errors)
+```
+
+`full_covariance=True` 返回对数生存的联合协方差矩阵，按协变量组合依次展开，每组内遵循请求的时点顺序。`return_replicates=True` 返回轴依次为复制、协变量组合、时点的累计风险数组。要求多个基线层联合预测时，`valid_replicates` 标记在每个所需层均有正权重记录且预测有限的复制。`variance_center` 返回累计风险尺度上的方差中心。`se=False` 可仅请求点估计。
+
+用同一批 R 方案核对了三个协变量组合和六个时点。默认口径由 `withReplicates` 同时估计系数和 Breslow 曲线的方差。兼容口径用 R 公开拟合得到的复制系数和对应分析权重计算每条曲线，再调用设计的 `vcov`。复制累计风险、联合协方差和生存标准误的最大绝对差分别为 `5.25e-9`、`1.63e-9` 和 `1.47e-10`。 [R 复制方差](https://search.r-project.org/CRAN/refmans/survey/html/withReplicates.html)
+
 ```sh
 R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 .venv/bin/python -m pytest -q -W error tests/test_survey_cox_replicates.py
 ```
