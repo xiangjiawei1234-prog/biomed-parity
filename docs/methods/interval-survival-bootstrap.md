@@ -2,6 +2,8 @@
 
 `bootstrap_interval_regression` 可在同一组病例或群组重拟合中估计指定协变量组合的生存概率区间。每次重拟合均使用其自身的 Turnbull 支持和回归系数。对于跨过查询时点的支持区间，计算 `P(T > t)` 的下界与上界，并分别量化两条曲线的重抽样波动。 [半参数回归](interval-regression.md) · [病例重抽样](interval-bootstrap.md) · [群组重抽样](interval-cluster-bootstrap.md)
 
+对分层模型，`prediction_strata` 可为每个预测剖面指定其所在层，也可用单个值为所有剖面指定同一层。各层剖面的同时带使用同批完整预测。若某轮遗漏了查询的层，该轮标为预测失败，仍保留可估计的共同系数。独立 R 对照覆盖两层病例 Bootstrap、三层整群 Bootstrap 共十次重拟合，逐轮系数及生存界最大绝对差分别为 `1.80e-7` 和 `5.48e-8`。 [分层 R 重拟合](../../validation/interval_regression_stratified/oracle.R) · [参考输出](../../validation/interval_regression_stratified/expected.json)
+
 ```python
 import numpy as np
 

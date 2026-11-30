@@ -413,6 +413,7 @@
       "covered": [
         "加权 Turnbull 最大交集、端点精确识别、区间质量和生存概率界",
         "ic_sp 固定设计比例风险及比例优势系数、分数权重、区间分布和预测",
+        "半参数 PH/PO 的共同斜率、分层 Turnbull 基线和分层病例及整群 Bootstrap 推断",
         "病例及整群 Bootstrap 的系数协方差、保留组内权重与 Wald 推断",
         "固定时间与协变量的生存概率界、Bootstrap 逐点区间与有限网格同时带",
         "六种分布的参数化 PH、PO 和 AFT，含带符号的广义 Gamma、混合删失、权重、预测与协方差",
@@ -423,6 +424,7 @@
         "validation/interval_censoring/expected.json",
         "docs/methods/interval-regression.md",
         "validation/interval_regression/expected.json",
+        "validation/interval_regression_stratified/expected.json",
         "docs/methods/interval-bootstrap.md",
         "docs/methods/interval-cluster-bootstrap.md",
         "docs/methods/interval-survival-bootstrap.md",
@@ -430,7 +432,7 @@
         "validation/interval_parametric_truncation/expected.json"
       ],
       "remaining": [
-        "半参数分层及延迟入组、超出固定网格的生存曲线推断"
+        "半参数延迟入组、超出固定网格的生存曲线推断"
       ]
     },
     "flexsurv-parametric-spline": {

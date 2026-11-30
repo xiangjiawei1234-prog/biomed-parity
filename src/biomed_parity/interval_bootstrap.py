@@ -10,7 +10,9 @@ from numpy.typing import ArrayLike, NDArray
 from scipy.special import ndtr, ndtri
 
 from ._survival_inputs import _encode_labels
-from .interval_regression import IntervalRegressionFit, _real_design, fit_interval_regression
+from .interval_regression import (
+    IntervalRegressionFit, StratifiedIntervalRegressionFit, _real_design, fit_interval_regression,
+)
 
 
 @dataclass(frozen=True)
@@ -35,13 +37,14 @@ class IntervalSurvivalBootstrap:
     simultaneous_critical_value: float
     transform: Literal["identity", "arcsin_sqrt"]
     confidence_level: float
+    strata: tuple[str | Real, ...] | None = None
 
 
 @dataclass(frozen=True)
 class IntervalRegressionBootstrap:
     """Original fit, successful bootstrap slopes, and Wald inference."""
 
-    fit: IntervalRegressionFit
+    fit: IntervalRegressionFit | StratifiedIntervalRegressionFit
     replicates: NDArray[np.float64]
     failed_replicates: tuple[int, ...]
     covariance: NDArray[np.float64]
@@ -105,15 +108,19 @@ def _prediction_grid(times, moderators, coefficients):
     return times.astype(float), profiles
 
 
-def _predict_survival(fit, times, profiles):
+def _predict_survival(fit, times, profiles, strata):
     with np.errstate(over="ignore", invalid="ignore"):
-        predictions = np.stack([fit.distribution(profile).survival_bounds(times) for profile in profiles])
+        if strata is None:
+            distributions = [fit.distribution(profile) for profile in profiles]
+        else:
+            distributions = [fit.distribution(profile, stratum=level) for profile, level in zip(profiles, strata)]
+        predictions = np.stack([distribution.survival_bounds(times) for distribution in distributions])
     if not np.isfinite(predictions).all():
         raise ValueError("survival prediction must be finite at every profile and time")
     return np.clip(predictions, 0, 1)
 
 
-def _survival_summary(times, profiles, estimate, draws, failures, transform, level):
+def _survival_summary(times, profiles, estimate, draws, failures, transform, level, strata):
     replicates = np.asarray(draws).reshape((-1, *estimate.shape))
     critical_value = np.nan
     if len(replicates) < 2:
@@ -146,7 +153,7 @@ def _survival_summary(times, profiles, estimate, draws, failures, transform, lev
     return IntervalSurvivalBootstrap(
         times, profiles, estimate, replicates, tuple(failures), error,
         pointwise_lower, pointwise_upper, simultaneous_lower, simultaneous_upper,
-        critical_value, transform, level,
+        critical_value, transform, level, strata,
     )
 
 
@@ -158,6 +165,7 @@ def bootstrap_interval_regression(
     model: Literal["ph", "po"] = "ph",
     bounds: tuple[bool, bool] = (False, True),
     weights: ArrayLike | None = None,
+    strata: ArrayLike | None = None,
     clusters: ArrayLike | None = None,
     bootstrap_indices: ArrayLike | None = None,
     n_resamples: int | None = None,
@@ -165,6 +173,7 @@ def bootstrap_interval_regression(
     confidence_level: float = 0.95,
     prediction_times: ArrayLike | None = None,
     prediction_moderators: ArrayLike | None = None,
+    prediction_strata: ArrayLike | None = None,
     prediction_transform: Literal["identity", "arcsin_sqrt"] = "identity",
 ) -> IntervalRegressionBootstrap:
     """Refit case or cluster bootstrap samples for slope covariance and Wald intervals.
@@ -184,7 +193,10 @@ def bootstrap_interval_regression(
 
     Supply prediction_times for optional survival bounds from the same fits.
     prediction_moderators gives one profile or a matrix with profiles as rows,
-    defaulting to the zero profile. Pointwise intervals are empirical percentiles.
+    defaulting to the zero profile. For a stratified fit, prediction_strata gives
+    a stratum per profile or a single stratum for all profiles. A replicate
+    omitting a requested stratum is excluded from the joint prediction summary.
+    Pointwise intervals are empirical percentiles.
     The simultaneous band uses the quantile of maximum absolute deviations from
     the original estimate across profiles, times, and both bounds. The selected
     prediction_transform applies to that deviation calculation and its band.
@@ -193,14 +205,29 @@ def bootstrap_interval_regression(
         raise ValueError("confidence_level must be strictly between zero and one")
     if not isinstance(prediction_transform, str) or prediction_transform not in ("identity", "arcsin_sqrt"):
         raise ValueError("prediction_transform must be 'identity' or 'arcsin_sqrt'")
-    if prediction_times is None and (prediction_moderators is not None or prediction_transform != "identity"):
-        raise ValueError("prediction_times is required for prediction_moderators or a prediction_transform")
+    if prediction_times is None and (
+        prediction_moderators is not None or prediction_strata is not None or prediction_transform != "identity"
+    ):
+        raise ValueError("prediction_times is required for prediction profile options")
+    if strata is None and prediction_strata is not None:
+        raise ValueError("prediction_strata requires a stratified fit")
     left, right, moderators = np.asarray(left), np.asarray(right), np.asarray(moderators)
-    fit = fit_interval_regression(left, right, moderators, model=model, bounds=bounds, weights=weights)
+    strata = None if strata is None else np.asarray(strata, dtype=object)
+    fit = fit_interval_regression(left, right, moderators, model=model, bounds=bounds, weights=weights, strata=strata)
     survival = None
     if prediction_times is not None:
         times, profiles = _prediction_grid(prediction_times, prediction_moderators, fit.coefficients)
-        survival_estimate = _predict_survival(fit, times, profiles)
+        profile_strata = None
+        if strata is not None:
+            if prediction_strata is None:
+                raise ValueError("prediction_strata is required for profiles in a stratified fit")
+            profile_strata = np.asarray(prediction_strata, dtype=object)
+            if profile_strata.ndim == 0:
+                profile_strata = np.repeat(profile_strata, len(profiles))
+            if profile_strata.shape != (len(profiles),):
+                raise ValueError("prediction_strata must supply one stratum per profile")
+            profile_strata = tuple(profile_strata.tolist())
+        survival_estimate = _predict_survival(fit, times, profiles, profile_strata)
         survival_draws = []
         survival_failures = []
     case_weights = np.ones(len(left)) if weights is None else np.asarray(weights, dtype=float)
@@ -227,6 +254,7 @@ def bootstrap_interval_regression(
                 refit = fit_interval_regression(
                     left[::step], right[::step], moderators[::step],
                     model=model, bounds=bounds, weights=sample_weights[::step],
+                    strata=None if strata is None else strata[::step],
                 )
             except (ValueError, np.linalg.LinAlgError):
                 continue
@@ -235,7 +263,7 @@ def bootstrap_interval_regression(
                 successful += 1
                 if prediction_times is not None:
                     try:
-                        survival_draws.append(_predict_survival(refit, times, profiles))
+                        survival_draws.append(_predict_survival(refit, times, profiles, profile_strata))
                     except ValueError:
                         survival_failures.append(i)
                 break
@@ -258,7 +286,7 @@ def bootstrap_interval_regression(
     if prediction_times is not None:
         survival = _survival_summary(
             times, profiles, survival_estimate, survival_draws, survival_failures,
-            prediction_transform, confidence_level,
+            prediction_transform, confidence_level, profile_strata,
         )
     return IntervalRegressionBootstrap(
         fit, estimates, tuple(failures), covariance, standard_error, z, pvalue,

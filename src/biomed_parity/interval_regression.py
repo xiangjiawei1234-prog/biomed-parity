@@ -1,6 +1,7 @@
 """Semiparametric proportional hazards and survival odds with interval censoring."""
 
 from dataclasses import dataclass
+from numbers import Real
 from typing import Literal
 
 import numpy as np
@@ -8,6 +9,7 @@ from numpy.typing import ArrayLike, NDArray
 from scipy.optimize import minimize
 from scipy.special import expit, logit
 
+from ._survival_inputs import _encode_labels
 from .interval_censoring import (
     IntervalDistribution, _interval_probabilities, _maximal_intersections, _observation_intervals,
 )
@@ -32,6 +34,29 @@ class IntervalRegressionFit:
         linear = (row - self._reference) @ self.coefficients
         survival = _survival(self._centered_survival, linear, self.model)
         return IntervalDistribution(self.baseline.intervals, self.baseline.closed, -np.diff(survival))
+
+
+@dataclass(frozen=True)
+class StratifiedIntervalRegressionFit:
+    """Shared slopes with an independently fitted baseline for each stratum."""
+
+    coefficients: NDArray[np.float64]
+    model: str
+    log_likelihood: float
+    _fits: dict[str | Real, IntervalRegressionFit]
+
+    @property
+    def baselines(self) -> dict[str | Real, IntervalDistribution]:
+        """Each stratum's fitted distribution at the zero covariate vector."""
+        return {level: fit.baseline for level, fit in self._fits.items()}
+
+    def distribution(self, moderators: ArrayLike, *, stratum: str | Real) -> IntervalDistribution:
+        """Return a fitted distribution for a profile in one observed stratum."""
+        try:
+            fit = self._fits[stratum]
+        except (KeyError, TypeError):
+            raise ValueError(f"unknown fitted stratum {stratum!r}") from None
+        return fit.distribution(moderators)
 
 
 def _real_design(value):
@@ -109,48 +134,22 @@ def _loss(parameters, design, weights, first, stop, log_probability):
     return -float(weights @ values), -score
 
 
-def fit_interval_regression(
-    left: ArrayLike,
-    right: ArrayLike,
-    moderators: ArrayLike,
-    *,
-    model: Literal["ph", "po"] = "ph",
-    bounds: tuple[bool, bool] = (False, True),
-    weights: ArrayLike | None = None,
-) -> IntervalRegressionFit:
-    """Estimate coefficients and a nonparametric baseline on Turnbull support."""
-    if model not in ("ph", "po"):
-        raise ValueError("model must be 'ph' or 'po'")
-    left, right, closed, weights, positive = _observation_intervals(left, right, bounds, weights)
-    design = _real_design(moderators)
-    if design.ndim == 1:
-        design = design[:, None]
-    if design.ndim != 2 or len(design) != len(positive) or design.shape[1] == 0:
-        raise ValueError("moderators require one design row per observation and at least one column")
-    design = design[positive]
-    center = design.mean(axis=0)
-    design -= center
-    scale = np.max(np.abs(design), axis=0)
-    if np.any(scale == 0) or np.linalg.matrix_rank(design / scale) != design.shape[1]:
-        raise ValueError("moderators must form a full-rank design without an intercept")
-    design /= scale
+def _stratified_loss(parameters, blocks, n_predictors, probability):
+    value = 0.0
+    score = np.zeros_like(parameters)
+    for tail, inputs in blocks:
+        local = np.r_[parameters[:n_predictors], parameters[tail]]
+        loss, gradient = _loss(local, *inputs, probability)
+        if not np.isfinite(loss):
+            return np.inf, np.zeros_like(parameters)
+        value += loss
+        score[:n_predictors] += gradient[:n_predictors]
+        score[tail] = gradient[n_predictors:]
+    return value, score
 
-    intervals, closed, first, stop = _maximal_intersections(left, right, closed)
-    if len(intervals) < 2:
-        raise ValueError("at least two maximal intersections are needed for regression")
-    with np.errstate(over="ignore"):
-        total = float(weights.sum())
-    if not np.isfinite(total):
-        raise ValueError("total weight exceeds the supported numerical range")
-    weights /= total
-    if np.any(weights == 0):
-        raise ValueError("relative weights exceed the supported numerical range")
-    probability = _ph_log_probability if model == "ph" else _odds_log_probability
 
-    n_predictors = design.shape[1]
-    k = len(intervals)
-    hazard = -np.diff(np.log(np.arange(k, 0, -1, dtype=float) / k))
-    parameter_bounds = [(None, None)] * n_predictors + [(0.0, None)] * (k - 1)
+def _optimize(loss, args, n_predictors, hazard):
+    parameter_bounds = [(None, None)] * n_predictors + [(0.0, None)] * len(hazard)
     starts = [np.r_[np.zeros(n_predictors), multiplier * hazard] for multiplier in (1, 0.5, 2)]
     optimizers = (
         ("L-BFGS-B", {"maxiter": 3000, "ftol": 1e-15, "gtol": 1e-9, "maxls": 50}),
@@ -160,8 +159,7 @@ def fit_interval_regression(
     for optimizer, options in optimizers:
         for start in starts:
             result = minimize(
-                _loss, start, args=(design, weights, first, stop, probability), jac=True,
-                method=optimizer, bounds=parameter_bounds, options=options,
+                loss, start, args=args, jac=True, method=optimizer, bounds=parameter_bounds, options=options,
             )
             gradient = result.jac.copy()
             inactive = result.x[n_predictors:] == 0
@@ -170,13 +168,106 @@ def fit_interval_regression(
                 if best is None or result.fun < best.fun:
                     best = result
         if best is not None:
-            break
-    if best is None:
-        raise ValueError("interval regression likelihood optimization did not converge")
-    coefficients = best.x[:n_predictors] / scale
-    centered_survival = np.r_[1, np.exp(-np.cumsum(best.x[n_predictors:])), 0]
+            return best
+    raise ValueError("interval regression likelihood optimization did not converge")
+
+
+def _initial_hazard(size):
+    return -np.diff(np.log(np.arange(size, 0, -1, dtype=float) / size))
+
+
+def _fitted_baseline(coefficients, center, hazard, intervals, closed, model, likelihood):
+    centered_survival = np.r_[1, np.exp(-np.cumsum(hazard)), 0]
     survival = _survival(centered_survival, -center @ coefficients, model)
     baseline = IntervalDistribution(intervals, closed, -np.diff(survival))
-    return IntervalRegressionFit(
-        coefficients, baseline, model, -total * float(best.fun), center, centered_survival,
+    return IntervalRegressionFit(coefficients, baseline, model, likelihood, center, centered_survival)
+
+
+def _scale_design(design, informative):
+    active = design[informative]
+    scale = np.max(np.abs(active), axis=0, initial=0)
+    if np.any(scale == 0) or np.linalg.matrix_rank(active / scale) != design.shape[1]:
+        raise ValueError("moderators must form a full-rank design without an intercept within the fitted strata")
+    return scale
+
+
+def fit_interval_regression(
+    left: ArrayLike,
+    right: ArrayLike,
+    moderators: ArrayLike,
+    *,
+    model: Literal["ph", "po"] = "ph",
+    bounds: tuple[bool, bool] = (False, True),
+    weights: ArrayLike | None = None,
+    strata: ArrayLike | None = None,
+) -> IntervalRegressionFit | StratifiedIntervalRegressionFit:
+    """Estimate shared coefficients and a Turnbull baseline in each stratum.
+
+    When omitted, strata gives a single baseline. Otherwise, positive-weight
+    rows in each observed group have their own baseline and support. The
+    covariate contrasts within the informative strata must identify the slopes.
+    """
+    if model not in ("ph", "po"):
+        raise ValueError("model must be 'ph' or 'po'")
+    left, right, closed, weights, positive = _observation_intervals(left, right, bounds, weights)
+    design = _real_design(moderators)
+    if design.ndim == 1:
+        design = design[:, None]
+    if design.ndim != 2 or len(design) != len(positive) or design.shape[1] == 0:
+        raise ValueError("moderators require one design row per observation and at least one column")
+    design = design[positive]
+    with np.errstate(over="ignore"):
+        total = float(weights.sum())
+    if not np.isfinite(total):
+        raise ValueError("total weight exceeds the supported numerical range")
+    weights /= total
+    if np.any(weights == 0):
+        raise ValueError("relative weights exceed the supported numerical range")
+    probability = _ph_log_probability if model == "ph" else _odds_log_probability
+
+    if strata is not None:
+        levels, codes = _encode_labels(strata, None, len(positive), "strata")
+        return _fit_stratified(left, right, closed, design, weights, levels, codes[positive], model, probability, total)
+
+    center = design.mean(axis=0)
+    design -= center
+    scale = _scale_design(design, slice(None))
+    design /= scale
+    intervals, closed, first, stop = _maximal_intersections(left, right, closed)
+    if len(intervals) < 2:
+        raise ValueError("at least two maximal intersections are needed for regression")
+    n_predictors = design.shape[1]
+    best = _optimize(_loss, (design, weights, first, stop, probability), n_predictors, _initial_hazard(len(intervals)))
+    return _fitted_baseline(
+        best.x[:n_predictors] / scale, center, best.x[n_predictors:], intervals, closed, model, -total * float(best.fun),
     )
+
+
+def _fit_stratified(left, right, closed, design, weights, levels, codes, model, probability, total):
+    n_predictors = design.shape[1]
+    offset = n_predictors
+    groups, starts = [], []
+    informative = np.zeros(len(design), dtype=bool)
+    for code in np.unique(codes):
+        rows = np.flatnonzero(codes == code)
+        intervals, endpoint_closed, first, stop = _maximal_intersections(left[rows], right[rows], closed)
+        center = design[rows].mean(axis=0)
+        design[rows] -= center
+        start = _initial_hazard(len(intervals))
+        informative[rows] = bool(start.size)
+        tail = slice(offset, offset + start.size)
+        groups.append((levels[code], rows, center, tail, intervals, endpoint_closed, first, stop))
+        starts.append(start)
+        offset += start.size
+
+    scale = _scale_design(design, informative)
+    design /= scale
+    blocks = [(tail, (design[rows], weights[rows], first, stop))
+              for _, rows, _, tail, _, _, first, stop in groups]
+    best = _optimize(_stratified_loss, (blocks, n_predictors, probability), n_predictors, np.concatenate(starts))
+    coefficients = best.x[:n_predictors] / scale
+    fits = {}
+    for (level, _, center, tail, intervals, closed, _, _), (_, inputs) in zip(groups, blocks):
+        loss, _ = _loss(np.r_[best.x[:n_predictors], best.x[tail]], *inputs, probability)
+        fits[level] = _fitted_baseline(coefficients, center, best.x[tail], intervals, closed, model, -total * loss)
+    return StratifiedIntervalRegressionFit(coefficients, model, -total * float(best.fun), fits)
