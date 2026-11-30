@@ -1,0 +1,12 @@
+[
+  {"id":"fixed","null":[27,61,109],"alternative":[31,70,129],"theta":[0.035,0.085,0.125],"scale":"null",
+   "upper":[2.9,2.65,2.1],"lower":[-1.45,-0.95,-0.4],"harm":[-1.1,-1.72,-1.44],"test_harm":[true,true,true]},
+  {"id":"alpha_and_harm","null":[24,61,99,157],"alternative":[31,67,111,178],"theta":[0.025,0.069,0.08,0.11],"scale":"separate",
+   "lower":["-Inf",-0.93,-0.55,-0.25],"binding":true,"harm_total":0.055,"harm_parameter":-2,
+   "harm_timing":[0.13,0.29,0.63,1],"test_harm":[true,false,true,true]},
+  {"id":"capped","null":[33,71,126],"alternative":[39,74,137],"theta":[0.07,0.085,0.1],"scale":"alternative",
+   "upper":[3.1,2.42,2.04],"lower":[-1.95,-1.85,-1.62],"harm_total":0.2,"harm_parameter":0,
+   "test_harm":[true,true,true]},
+  {"id":"beta_and_harm","null":[21,64,114],"alternative":[26,68,130],"theta":[0.03,0.085,0.11],"scale":"separate",
+   "beta_spend":0.12,"harm_total":0.08,"harm_parameter":-3,"test_harm":[false,true,true]}
+]

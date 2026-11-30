@@ -8,7 +8,7 @@ from numpy.typing import ArrayLike, NDArray
 from scipy.optimize import brentq
 
 from .group_sequential import _crossings, _information_vector
-from .group_sequential_spending import FutilitySpending, SpendingFunction
+from .group_sequential_spending import FutilitySpending, HarmSpending, SpendingFunction
 from .group_sequential_survival import SurvivalTrial, _scalar, _with_accrual_scale
 from .group_sequential_weighted_logrank import (
     FlemingHarringtonWeight,
@@ -130,6 +130,9 @@ def weighted_logrank_design(
     efficacy_timing: ArrayLike | None = None,
     test_efficacy: bool | ArrayLike = True,
     test_futility: bool | ArrayLike = True,
+    harm_boundaries: ArrayLike | None = None,
+    harm_spending: HarmSpending | None = None,
+    test_harm: bool | ArrayLike = True,
 ) -> WeightedLogrankDesign:
     """Solve one common accrual multiplier at fixed information/calendar timing.
 
@@ -138,6 +141,7 @@ def weighted_logrank_design(
     defined under the null for the null and separate scales and under the
     alternative for the alternative scale. Alternative-based futility
     spending is recalibrated at each candidate enrollment.
+    Optional harm monitoring is evaluated for the selected enrollment.
 
     Drift must be nonnegative at each active analysis so that power is
     nondecreasing with enrollment, with positive drift at an efficacy look.
@@ -180,5 +184,6 @@ def weighted_logrank_design(
     information = weighted_logrank_information(
         scaled_trial, analysis_times=baseline.analysis_times, hazard_ratios=hazard_ratios, weight=weight,
     )
-    achieved = weighted_logrank_power(information, **options)
+    achieved = weighted_logrank_power(information, **options, harm_boundaries=harm_boundaries,
+                                     harm_spending=harm_spending, test_harm=test_harm)
     return WeightedLogrankDesign(scaled_trial, multiplier, information, achieved, target_power)

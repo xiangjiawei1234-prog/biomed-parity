@@ -239,11 +239,12 @@ def _bound_vector(values, n, name):
     return bounds
 
 
-def _crossings(information, lower, upper):
+def _crossings(information, lower, upper, *, harm=None):
     previous = 0.0
     nodes = np.zeros(1)
     mass = np.ones(1)
     up, down, continuing = np.zeros((3, len(information)))
+    harm_probability = np.zeros(len(information)) if harm is not None else None
     continuing.fill(1)
     active = np.flatnonzero(~np.isneginf(lower) | ~np.isposinf(upper))
     for position, i in enumerate(active):
@@ -251,6 +252,8 @@ def _crossings(information, lower, upper):
         stage = _next_stage(t, previous, nodes, mass)
         up[i] = stage.tail(upper[i], upper=True)
         down[i] = stage.tail(lower[i], upper=False)
+        if harm_probability is not None:
+            harm_probability[i] = stage.tail(harm[i], upper=False)
         remaining = max(0.0, mass.sum() - up[i] - down[i])
         next_look = active[position + 1] if position + 1 < len(active) else len(information)
         continuing[i:next_look] = remaining
@@ -258,7 +261,9 @@ def _crossings(information, lower, upper):
             outgoing_sd = _increment_sd(t, information[next_look])
             nodes, mass = stage.restrict(lower[i], upper[i], outgoing_sd, remaining)
             previous = t
-    return up, down, continuing
+    if harm_probability is None:
+        return up, down, continuing
+    return up, down, continuing, harm_probability
 
 
 def _crossing_inputs(information_fractions, lower_boundaries, upper_boundaries, effect, respect_lower):

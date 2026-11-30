@@ -18,7 +18,9 @@ from .group_sequential import (
     _next_stage,
     efficacy_boundaries,
 )
-from .group_sequential_spending import FutilitySpending, SpendingFunction, _spending_boundaries
+from .group_sequential_spending import (
+    FutilitySpending, HarmProbabilities, HarmSpending, SpendingFunction, _harm_boundaries, _spending_boundaries,
+)
 from .group_sequential_survival import (
     SurvivalTrial,
     SurvivalTrialCounts,
@@ -92,6 +94,17 @@ class WeightedLogrankPower:
     @property
     def type1_error(self) -> float:
         return self.null.upper_total
+
+
+@dataclass(frozen=True)
+class WeightedLogrankHarmPower(WeightedLogrankPower):
+    """Add harm probabilities for the main trial and a harm-only monitoring path."""
+
+    null: HarmProbabilities
+    alternative: HarmProbabilities
+    harm_boundaries: NDArray[np.float64]
+    harm_monitoring_null: CrossingProbabilities
+    harm_monitoring_alternative: CrossingProbabilities
 
 
 def _timeline(values, name):
@@ -307,6 +320,9 @@ def weighted_logrank_power(
     efficacy_timing: ArrayLike | None = None,
     test_efficacy: bool | ArrayLike = True,
     test_futility: bool | ArrayLike = True,
+    harm_boundaries: ArrayLike | None = None,
+    harm_spending: HarmSpending | None = None,
+    test_harm: bool | ArrayLike = True,
 ) -> WeightedLogrankPower:
     """Project crossings with analysis-specific drift on canonical scales.
 
@@ -316,6 +332,9 @@ def weighted_logrank_power(
     scale and includes the lower stops only when binding is true. Both
     actual bounds are applied when reporting crossings under each hypothesis.
     Futility spending uses its selected hypothesis and information timing.
+    Optional harm monitoring follows gsDesign2 and keeps the primary
+    efficacy/futility design intact. Harm is also reported as an exclusive
+    subset of the primary lower crossing probability.
     """
     if not isinstance(information, WeightedLogrankInformation):
         raise ValueError("information must be a WeightedLogrankInformation")
@@ -356,6 +375,16 @@ def weighted_logrank_power(
                 upper = efficacy_boundaries(fractions, alpha=alpha, spending=spending, parameter=parameter).z_boundaries
     if np.any(lower > upper):
         raise ValueError("lower boundaries must not exceed upper boundaries")
+    if harm_boundaries is not None or harm_spending is not None:
+        harm = _harm_boundaries(fractions, upper, lower, harm_boundaries, harm_spending, test_harm)
+        return WeightedLogrankHarmPower(
+            upper, lower, HarmProbabilities(fractions, *_crossings(fractions, lower, upper, harm=harm)),
+            HarmProbabilities(alternative_fractions, *_crossings(
+                alternative_fractions, lower - means, upper - means, harm=harm - means,
+            )), harm,
+            CrossingProbabilities(fractions, *_crossings(fractions, harm, upper)),
+            CrossingProbabilities(alternative_fractions, *_crossings(alternative_fractions, harm - means, upper - means)),
+        )
     return WeightedLogrankPower(
         upper, lower,
         CrossingProbabilities(fractions, *_crossings(fractions, lower, upper)),

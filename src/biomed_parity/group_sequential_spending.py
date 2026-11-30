@@ -8,7 +8,10 @@ from typing import Literal
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
-from .group_sequential import _design_spending, _increment_sd, _next_stage
+from .group_sequential import (
+    CrossingProbabilities, _bound_vector, _crossings, _design_spending,
+    _increment_sd, _information_vector, _next_stage,
+)
 
 
 SpendingFunction = Callable[[float, NDArray[np.float64], float | None], ArrayLike]
@@ -23,6 +26,27 @@ class FutilitySpending:
     parameter: float | None = None
     hypothesis: Literal["alternative", "null"] = "alternative"
     timing: ArrayLike | None = None
+
+
+@dataclass(frozen=True)
+class HarmSpending:
+    """Lower-tail spending for harm monitoring calibrated under the null."""
+
+    total: float
+    spending: Literal["hsd", "ldof"] | SpendingFunction = "hsd"
+    parameter: float | None = None
+    timing: ArrayLike | None = None
+
+
+@dataclass(frozen=True)
+class HarmProbabilities(CrossingProbabilities):
+    """First crossings with the combined lower tail apportioned to harm and futility."""
+
+    harm: NDArray[np.float64]
+
+    @property
+    def futility(self) -> NDArray[np.float64]:
+        return np.maximum(self.lower - self.harm, 0.)
 
 
 def _testing_mask(flags, size, name):
@@ -116,3 +140,58 @@ def _spending_boundaries(
                 ln, lm = _continue(l, lower[i] - lower_mean[i], upper[i] - lower_mean[i], lower_time[i], lower_time[j])
         last = i
     return upper, lower
+
+
+def _harm_boundaries(null, upper, lower, fixed_harm, plan, test_harm):
+    testing = _testing_mask(test_harm, len(null), "test_harm")
+    if plan is not None and fixed_harm is not None:
+        raise ValueError("harm_spending and harm_boundaries are mutually exclusive")
+    if plan is None:
+        harm = _bound_vector(fixed_harm, len(null), "harm_boundaries")
+        return np.minimum(np.where(testing, harm, -np.inf), lower)
+    if not isinstance(plan, HarmSpending):
+        raise ValueError("harm_spending must be a HarmSpending")
+    step = _spending_increments(null, plan.timing, testing, plan.total, "harm total", plan.spending, plan.parameter)
+    harm = np.full(len(null), -np.inf)
+    active = np.flatnonzero((step > 0) | ~np.isposinf(upper))
+    nodes, mass = np.zeros(1), np.ones(1)
+    previous = 0.
+    for position, i in enumerate(active):
+        stage = _next_stage(null[i], previous, nodes, mass)
+        harm[i] = min(stage.quantile(step[i], upper=False), lower[i])
+        if position + 1 < len(active):
+            nodes, mass = _continue(stage, harm[i], upper[i], null[i], null[active[position + 1]])
+            previous = null[i]
+    return harm
+
+
+def normal_harm_probabilities(
+    information_fractions: ArrayLike,
+    efficacy_boundaries: ArrayLike,
+    futility_boundaries: ArrayLike,
+    harm_boundaries: ArrayLike,
+    *,
+    effect: float = 0.,
+    test_futility: bool | ArrayLike = True,
+    test_harm: bool | ArrayLike = True,
+) -> HarmProbabilities:
+    """Split first stops for normal Z statistics into efficacy, futility, and harm.
+
+    Efficacy is the upper tail. If a Z statistic crosses both lower
+    thresholds, count it in harm. A missing lower stop at a look can be
+    represented by a negative infinite boundary or a False testing flag.
+    """
+    info = _information_vector(information_fractions)
+    size = len(info)
+    upper = _bound_vector(efficacy_boundaries, size, "efficacy_boundaries")
+    futility = _bound_vector(futility_boundaries, size, "futility_boundaries")
+    harm = _bound_vector(harm_boundaries, size, "harm_boundaries")
+    futility = np.where(_testing_mask(test_futility, size, "test_futility"), futility, -np.inf)
+    harm = np.where(_testing_mask(test_harm, size, "test_harm"), harm, -np.inf)
+    lower = np.maximum(futility, harm)
+    if np.any(lower > upper):
+        raise ValueError("lower boundaries must not exceed efficacy boundaries")
+    if not isinstance(effect, Real) or not np.isfinite(effect):
+        raise ValueError("effect must be a finite real number")
+    drift = effect * np.sqrt(info)
+    return HarmProbabilities(info, *_crossings(info, lower - drift, upper - drift, harm=harm - drift))

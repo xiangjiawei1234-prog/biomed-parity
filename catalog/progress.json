@@ -133,6 +133,7 @@
         "精确二项重复与序贯 p 值、固定期次及反演疗效区间",
         "非比例风险下分层加权 log-rank 得分矩、信息量和首次越界，含分段脱落与固定无效界",
         "加权 log-rank 的自动无效界花费，含零假设与备择假设、约束性、独立花费时间及样本量重校准",
+        "正态组序贯的主试验分项伤害概率，以及加权 log-rank 的单独伤害监测和零假设下尾花费",
         "从目标把握度反算共同入组率倍数、入组人数和逐期事件数，含固定日历或信息时间",
         "MaxCombo 零假设及备择协方差、任意期次活跃权重、越界概率和固定日历样本量反算",
         "观察数据的单期及嵌套多期 MaxCombo，含风险集并列处理、联合协方差与条件/累计花费",
@@ -147,6 +148,7 @@
         "docs/methods/group-sequential-weighted-logrank.md",
         "docs/methods/group-sequential-weighted-logrank-design.md",
         "docs/methods/group-sequential-futility-spending.md",
+        "docs/methods/group-sequential-harm.md",
         "docs/methods/group-sequential-maxcombo.md",
         "docs/methods/group-sequential-maxcombo-design.md",
         "docs/methods/maxcombo-test.md",
@@ -154,7 +156,7 @@
         "docs/methods/group-sequential-predictive.md"
       ],
       "remaining": [
-        "正态伤害界和二项无效/伤害界校准、其他阶段排序规则",
+        "二项无效或伤害界的自动花费校准、样本量反算与其他阶段排序规则",
         "整数样本规划、允许双向备择漂移或自适应时点的设计"
       ]
     },
