@@ -91,6 +91,9 @@
         "smooth",
         "multiclass.roc",
         "plot.roc",
+        "ggroc",
+        "geom_polygon_auc",
+        "plot.ci",
         "var",
         "cov"
       ],
@@ -107,7 +110,8 @@
         "配对和不配对样本的估计、检验统计量、自由度与 p 值",
         "不同方向、分数并列、完全分离、零方差与非默认备择",
         "二正态、核密度、自定义参数模型与多分类的 AUC 定义",
-        "Venkatraman 全曲线置换和并列秩处理"
+        "Venkatraman 全曲线置换和并列秩处理",
+        "多曲线坐标、完整及部分面积和逐点区间图层"
       ],
       "sources": [
         {
@@ -125,6 +129,10 @@
         {
           "label": "ROC 平滑",
           "url": "https://search.r-project.org/CRAN/refmans/pROC/html/smooth.html"
+        },
+        {
+          "label": "ROC 多曲线绘图",
+          "url": "https://search.r-project.org/CRAN/refmans/pROC/help/ggroc.html"
         },
         {
           "label": "Hand–Till 多分类 AUC",

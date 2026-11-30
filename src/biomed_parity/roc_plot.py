@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from numbers import Real
 from typing import TYPE_CHECKING, Literal
 
 import numpy as np
@@ -16,6 +18,8 @@ from .roc_thresholds import BestMethod, _curve_coords, _empirical_points, _weigh
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
+    from matplotlib.collections import LineCollection
+    from matplotlib.legend import Legend
     from matplotlib.lines import Line2D
     from matplotlib.patches import Polygon
     from matplotlib.text import Annotation
@@ -55,6 +59,69 @@ class ROCPlotArtists:
     max_auc_polygon: Polygon | None
     markers: Line2D | None
     annotations: tuple[Annotation, ...]
+    confidence: Polygon | LineCollection | None = None
+
+
+@dataclass(frozen=True)
+class ROCConfidencePlotData:
+    """Pointwise bounds at fixed sensitivities or specificities."""
+
+    coordinates: NDArray[np.float64]
+    input: Focus
+    scale: float
+
+    def polygon(self, *, extend_to_corners: bool = False) -> NDArray[np.float64]:
+        """Outline the interval envelope, optionally with pROC's corner anchors."""
+        lower = self.coordinates[:, :2]
+        upper = self.coordinates[::-1, [0, 2]]
+        if extend_to_corners:
+            first, last = [0., self.scale], [self.scale, 0.]
+            vertices = np.vstack((first, lower, last, upper, first))
+        else:
+            vertices = np.vstack((lower, upper))
+        return vertices if self.input == "specificity" else vertices[:, ::-1]
+
+    def segments(self, cap_length: float) -> NDArray[np.float64]:
+        """Return stems and caps with cap half-length given in ROC axis units."""
+        if not isinstance(cap_length, Real) or not np.isfinite(cap_length) or cap_length < 0:
+            raise ValueError("confidence_cap must be a finite nonnegative number")
+        positions, low, high = self.coordinates.T
+        stem = np.stack((np.column_stack((positions, low)), np.column_stack((positions, high))), axis=1)
+        caps = np.column_stack((positions - cap_length, positions + cap_length))
+        bottom = np.stack((caps, np.repeat(low[:, None], 2, axis=1)), axis=-1)
+        top = np.stack((caps, np.repeat(high[:, None], 2, axis=1)), axis=-1)
+        segments = np.stack((stem, bottom, top), axis=1).reshape(-1, 2, 2)
+        return segments if self.input == "specificity" else segments[..., ::-1]
+
+
+@dataclass(frozen=True)
+class ROCComparisonArtists:
+    """Artists for named curves sharing one ROC panel."""
+
+    axis: Axes
+    curves: dict[str, ROCPlotArtists]
+    legend: Legend
+
+
+ConfidenceStyle = Literal["band", "shape", "bars"]
+
+
+def roc_confidence_plot_data(
+    positions: ArrayLike, intervals: ArrayLike, *, input: Focus = "specificity", percent: bool = False,
+) -> ROCConfidencePlotData:
+    """Prepare lower/upper or lower/median/upper intervals for a plotted ROC curve."""
+    if input not in ("specificity", "sensitivity"):
+        raise ValueError("input must be 'specificity' or 'sensitivity'")
+    scale = 100. if percent else 1.
+    positions, intervals = np.asarray(positions, dtype=float), np.asarray(intervals, dtype=float)
+    if positions.ndim != 1 or not positions.size or intervals.shape not in ((positions.size, 2), (positions.size, 3)):
+        raise ValueError("provide two or three interval columns and one row per fixed ROC coordinate")
+    if (not np.isfinite(positions).all() or not np.isfinite(intervals).all()
+            or np.any((positions < 0) | (positions > scale)) or np.any((intervals < 0) | (intervals > scale))
+            or np.any(np.diff(intervals, axis=1) < 0)):
+        raise ValueError("ROC coordinates and ordered confidence bounds must be on the selected scale")
+    order = np.argsort(positions, kind="stable")
+    return ROCConfidencePlotData(np.column_stack((positions, intervals[:, [0, -1]]))[order], input, scale)
 
 
 def _auc_polygons(line, area):
@@ -205,6 +272,10 @@ def plot_roc(
     xticks: ArrayLike | None = None,
     curve_color: ColorType = "C0",
     label: str | None = None,
+    confidence: ROCConfidencePlotData | None = None,
+    confidence_style: ConfidenceStyle = "band",
+    confidence_cap: float | None = None,
+    line_style: Mapping[str, object] | None = None,
 ) -> ROCPlotArtists:
     """Draw a ROC plot on new or supplied axes and return the created artists.
 
@@ -214,6 +285,8 @@ def plot_roc(
     """
     if not isinstance(geometry, ROCPlotData):
         raise TypeError("geometry must be a ROCPlotData result")
+    if confidence is not None:
+        _check_confidence(geometry, confidence, confidence_style)
     try:
         from matplotlib.axes import Axes
         from matplotlib.colors import to_rgba
@@ -231,14 +304,29 @@ def plot_roc(
         if (xticks.ndim != 1 or not np.isfinite(xticks).all()
             or np.any((xticks < low) | (xticks > high))):
             raise ValueError("xticks must be a vector of positions in the specificity range")
-    color = to_rgba(curve_color)
+    style = {"color": curve_color, "linewidth": 2, "zorder": 3}
+    if line_style is not None:
+        style.update(line_style)
+    color = to_rgba(style["color"])
+    style.update(color=color, label=label)
     if ax is None:
         from matplotlib import pyplot as plt
 
         _, ax = plt.subplots()
 
-    maximum = auc = identity = markers = None
+    maximum = auc = identity = markers = confidence_artist = None
     annotations = ()
+    if confidence is not None:
+        if confidence_style == "bars":
+            from matplotlib.collections import LineCollection
+
+            half_length = .01 * confidence.scale if confidence_cap is None else confidence_cap
+            confidence_artist = LineCollection(confidence.segments(half_length), colors=[color], linewidths=1, zorder=2)
+            ax.add_collection(confidence_artist)
+        else:
+            vertices = confidence.polygon(extend_to_corners=confidence_style == "shape")
+            confidence_artist = Polygon(vertices, facecolor=color, edgecolor="none", alpha=.18, zorder=2)
+            ax.add_patch(confidence_artist)
     if show_max_auc:
         maximum = Polygon(geometry.max_auc_polygon, facecolor="#eeeeee", edgecolor="none", zorder=1)
         ax.add_patch(maximum)
@@ -247,7 +335,7 @@ def plot_roc(
         ax.add_patch(auc)
     if show_identity:
         identity, = ax.plot(*geometry.identity.T, color="darkgrey", linewidth=1, zorder=2)
-    curve, = ax.plot(*geometry.curve.T, color=color, linewidth=2, label=label, zorder=3)
+    curve, = ax.plot(*geometry.curve.T, **style)
     if show_cutoffs and len(geometry.markers):
         markers, = ax.plot(*geometry.markers.T, color=color, linestyle="none", marker="o", zorder=4)
         percent = geometry.ylim[1] == 100.0
@@ -262,4 +350,50 @@ def plot_roc(
     ax.xaxis.set_major_formatter(FuncFormatter(lambda value, _: f"{float(geometry.x_tick_values(value)):g}"))
     ax.set(xlim=geometry.xlim, ylim=geometry.ylim, xlabel=geometry.xlabel, ylabel=geometry.ylabel,
            aspect="equal", adjustable="box")
-    return ROCPlotArtists(ax, curve, identity, auc, maximum, markers, annotations)
+    return ROCPlotArtists(ax, curve, identity, auc, maximum, markers, annotations, confidence_artist)
+
+
+def _check_confidence(geometry, confidence, style):
+    if not isinstance(confidence, ROCConfidencePlotData):
+        raise TypeError("confidence must be a ROCConfidencePlotData result")
+    if confidence.scale != geometry.ylim[1]:
+        raise ValueError("confidence bounds and ROC curve must use the same scale")
+    if style not in ("band", "shape", "bars"):
+        raise ValueError("confidence_style must be 'band', 'shape', or 'bars'")
+
+
+def plot_roc_comparison(
+    curves: Mapping[str, ROCPlotData],
+    *,
+    ax: Axes | None = None,
+    confidence: Mapping[str, ROCConfidencePlotData] | None = None,
+    confidence_style: ConfidenceStyle = "band",
+    shaded_auc: str | Sequence[str] = (),
+    line_styles: Mapping[str, Mapping[str, object]] | None = None,
+    show_identity: bool = False,
+    xticks: ArrayLike | None = None,
+) -> ROCComparisonArtists:
+    """Draw named ROC curves with a shared axis, optional layers, and a legend."""
+    if not isinstance(curves, Mapping) or not curves or any(not isinstance(name, str) or not name for name in curves):
+        raise ValueError("curves must be a nonempty mapping of names to ROC plot data")
+    if any(not isinstance(curve, ROCPlotData) for curve in curves.values()):
+        raise TypeError("curves must contain ROCPlotData results")
+    first = next(iter(curves.values()))
+    if any(curve.xlim != first.xlim or curve.legacy_axes != first.legacy_axes for curve in curves.values()):
+        raise ValueError("curves must use the same percentage scale and horizontal axis")
+    confidence = {} if confidence is None else confidence
+    line_styles = {} if line_styles is None else line_styles
+    shaded_auc = {shaded_auc} if isinstance(shaded_auc, str) else set(shaded_auc)
+    if (confidence.keys() | shaded_auc | line_styles.keys()) - curves.keys():
+        raise ValueError("confidence, shaded_auc, and line_styles must refer to curve names")
+    for name, layer in confidence.items():
+        _check_confidence(curves[name], layer, confidence_style)
+    artists = {}
+    for index, (name, curve) in enumerate(curves.items()):
+        artists[name] = plot_roc(
+            curve, ax=ax, show_identity=show_identity and index == 0, show_auc=name in shaded_auc,
+            curve_color=f"C{index}", label=name, confidence=confidence.get(name),
+            confidence_style=confidence_style, xticks=xticks, line_style=line_styles.get(name),
+        )
+        ax = artists[name].axis
+    return ROCComparisonArtists(ax, artists, ax.legend(handles=[plot.curve for plot in artists.values()]))

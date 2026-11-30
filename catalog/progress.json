@@ -38,7 +38,8 @@
         "函数型核密度、用户参数似然和观察信息协方差，含五种 Bootstrap 工作流",
         "Sheather–Jones 两种带宽与 UCV/BCV，含公开 pROC 平滑和固定 Bootstrap",
         "R 4.4 以前的密度卷积坐标与重采样",
-        "plot.roc 的曲线、AUC 多边形、切点和两种横轴标签，含可选 Matplotlib 渲染"
+        "plot.roc 的曲线、AUC 多边形、切点和两种横轴标签，含可选 Matplotlib 渲染",
+        "ggroc 多曲线图例、面积层、固定灵敏度或特异度的逐点置信区间填色和误差条"
       ],
       "evidence": [
         "docs/methods/roc-delong.md",
@@ -52,11 +53,10 @@
         "docs/methods/roc-venkatraman.md",
         "docs/methods/roc-custom-density.md",
         "docs/methods/roc-bandwidth.md",
-        "docs/methods/roc-plot.md"
+        "docs/methods/roc-plot.md",
+        "validation/roc_plot_layers/expected.json"
       ],
-      "remaining": [
-        "ggroc 的图层与配套置信区间展示"
-      ]
+      "remaining": []
     },
     "survrm2-rmst2": {
       "status": "native_validated",

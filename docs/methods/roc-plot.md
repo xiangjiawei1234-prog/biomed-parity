@@ -36,3 +36,31 @@ plot.axis.get_figure().savefig("roc.svg")
 ```
 
 返回值包含坐标轴及本次创建的曲线、面积、对角线和切点对象，便于进一步编辑或导出。显示与保存由调用者控制。Matplotlib 3.8.4 和 3.11.2 环境各通过 19 项测试，使用 Agg 检查实际图形对象和 SVG 中的可见刻度与标注。 [Matplotlib 刻度接口](https://matplotlib.org/stable/api/_as_gen/matplotlib.axes.Axes.set_xticks.html)
+
+## 多曲线与逐点置信区间
+
+`plot_roc_comparison` 适用于在同一坐标轴比较多条命名的 ROC 曲线，并按输入顺序生成图例。曲线共用比例或百分比尺度以及横轴口径。可用 `shaded_auc` 选中要填色的曲线，用 `line_styles` 设置所选曲线的颜色、线型或线宽。支持经验曲线和平滑曲线同图。 [pROC 多曲线绘图](https://search.r-project.org/CRAN/refmans/pROC/help/ggroc.html)
+
+```python
+import numpy as np
+
+from biomed_parity.roc_plot import plot_roc_comparison, roc_confidence_plot_data, roc_plot_data
+from biomed_parity.roc_thresholds import bootstrap_roc_coords
+
+# 两个评分模型使用同一组已知结局。这里固定特异度，估计灵敏度区间。
+labels = [0, 0, 0, 1, 1, 1]
+first = [0.1, 0.4, 0.6, 0.4, 0.8, 0.9]
+second = [0.2, 0.4, 0.5, 0.3, 0.7, 0.8]
+specificity = np.linspace(0.1, 0.9, 17)
+ci = bootstrap_roc_coords(labels, first, specificity, input="specificity",
+                          ret="sensitivity", random_state=2026)
+band = roc_confidence_plot_data(specificity, ci.intervals[:, 0, :])
+figure = plot_roc_comparison(
+    {"模型 A": roc_plot_data(labels, first), "模型 B": roc_plot_data(labels, second)},
+    confidence={"模型 A": band}, line_styles={"模型 B": {"linestyle": "--"}},
+).axis.get_figure()
+```
+
+绘图输入为每个固定坐标的上下界，也可接收包含中位数的三列输出。用 `input="sensitivity"` 可在固定灵敏度绘制特异度区间。单曲线也可通过 `plot_roc(..., confidence=band)` 增加图层。默认 `confidence_style="band"` 在给定网格范围内连接逐点上下界。`"shape"` 复现 pROC 将多边形延伸到两端角点的画法。`"bars"` 绘制水平或垂直区间，端帽半长以轴单位传入 `plot_roc` 的 `confidence_cap`。 [pROC 置信区间绘图](https://search.r-project.org/CRAN/refmans/pROC/html/plot.ci.html)
+
+R 4.5.3、pROC 1.19.1 和 ggplot2 核对两种尺度及两种横轴。每种尺度验证两条经验曲线叠加、一条二正态曲线、完整 AUC 及两种部分 AUC 方向、`ci.se` 和 `ci.sp` 的多边形与误差条。pROC 1.19.1 的经验曲线与平滑曲线输出列数不同，本地分别采集 R 的绘图坐标，再核对 Python 同图输出。Matplotlib 3.8.4 与 3.11.2 环境各通过 48 项 ROC 和 RMST 绘图专项。 [R 对照脚本](../../validation/roc_plot_layers/oracle.R) · [参考输出](../../validation/roc_plot_layers/expected.json)

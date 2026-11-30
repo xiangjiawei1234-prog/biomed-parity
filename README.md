@@ -57,7 +57,7 @@
 | 诊断准确性 | `smooth_roc` 密度函数、`roc_parametric.ParametricDensityModel` | pROC 1.19.1、MASS 7.3-65 | 6 组函数型或参数密度、5 组 Bootstrap 与 135 次指定抽样 |
 | 诊断准确性 | `roc_bandwidth.select_density_bandwidth` | R stats、pROC 1.19.1 | 12 组 SJ、UCV、BCV 带宽，另核对 5 条平滑曲线及 112 次重抽样 |
 | 诊断准确性 | `roc_smoothing.smooth_roc` | pROC 1.19.1、logcondens 2.1.9 | 41 个二正态、核密度及给定密度场景，含旧网格。另有 11 个对数凹场景 |
-| 诊断准确性 | `roc_plot.roc_plot_data`、`plot_roc` | pROC 1.19.1 | 12 组曲线、阴影及切点。可选 Matplotlib 绘图 |
+| 诊断准确性 | `roc_plot.roc_plot_data`、`plot_roc`、`plot_roc_comparison` | pROC 1.19.1、ggplot2 | 12 组基础图及多曲线对照，支持完整或部分 AUC 阴影和逐点置信区间 |
 | 诊断准确性 | `roc_parametric.smooth_parametric_roc` | pROC 1.19.1、MASS 7.3-65 | 17 个场景，含正态、对数正态、指数分布与混合分布族 |
 | 诊断准确性 | `roc_smooth_bootstrap.bootstrap_smooth_auc_ci`、`bootstrap_smooth_sensitivity_ci` | pROC 1.19.1、MASS 7.3-65 | 19 个场景，含旧版卷积坐标的固定重抽样 |
 | 诊断准确性 | `roc_smooth_bootstrap.bootstrap_smooth_paired_test` | pROC 1.19.1 | 6 组配对平滑 AUC，核对 283 次固定重抽样 |
@@ -210,7 +210,7 @@ R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 .venv/bin/python -m pytest -q -W err
 - riskRegression 2026.03.11 的 AUC 影响函数在非默认目标原因下固定使用第一/第二事件编码。`score_competing_risks(..., auc_inference="riskregression")` 复现该行为；默认 `"cause"` 按请求的目标原因组成病例与对照。
 - survey 4.5 在一个两阶段用例中按原始行位置取层样本数，导致总量协方差非对称。Python 使用完整抽样框计数，并验证结果对入样行排列不变。
 - 随机插补与 Bootstrap 和 R 的随机数流不同，同种子不保证逐值一致；对照使用固定索引或独立抽样的矩比较。
-- 不提供 R 对象结构、公式接口、S3 方法与绘图；这些属于 R 语言层接口，本包只对齐数值行为与统计口径。
+- 统计结果使用 Python 对象。已迁移的公式入口、绘图和报表接入方式见各统计方法页。
 - 零膨胀模型的本机 TMB 构建版本警告记录在对应方法页；不影响似然对照。
 
 ## 与现成 Python 候选的关系
