@@ -26,7 +26,7 @@ print(fit.hazard_ratios, fit.covariance)
 
 返回回归系数、模型协方差、设计调整协方差、标准误、风险比、正态 Wald 风险比区间和 p 值、部分对数似然以及设计和残差自由度。R 回放使用 `method="breslow"` 或 `method="efron"` 指定并列事件算法。抽样分层 `strata` 与模型基线风险分层 `model_strata` 可分别传入。
 
-设定 `keep_model=True` 可用拟合对象计算 [生存预测曲线及标准误](survey-cox-prediction.md)。两相抽样、复制权重及惩罚模型仍待迁移。
+设定 `keep_model=True` 可用拟合对象计算 [生存预测曲线及标准误](survey-cox-prediction.md)。给定复制权重时见[复制权重 Cox](survey-cox-replicates.md)。两相抽样及惩罚模型仍待迁移。
 
 本地使用 R 4.5.3、survey 4.5 和 survival 3.8-6，核对五个单阶段方案及七个两阶段或三阶段方案。多阶段方案包含基线风险模型分层、部分抽样层仅保留一个 PSU 的亚总体、首阶段近似和三种孤立 PSU 方差策略。七个方案的系数最大绝对差为 `4.45e-15`，设计协方差最大绝对差为 `1.50e-15`。另验证重排、权重全局缩放及多阶段方差增量。
 

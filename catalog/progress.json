@@ -235,6 +235,7 @@
         "svycoxph 单阶段和多阶段 Taylor 方差、Efron/Breslow、调查域和孤立 PSU 策略",
         "调查 Cox 的生存曲线与设计标准误、基线分层和 survey 4.5 的并列事件兼容口径",
         "起止时间 Cox 的时变协变量、延迟入组、多阶段调查域与设计生存标准误",
+        "复制权重 Cox 的系数与设计方差，含起止时间、调查域、零权重和 survey 4.5 兼容",
         "twophase 两阶段均值与总量估计",
         "svrepdesign 九种已有重复权重设计的均值、总量、协方差及调查域",
         "线性、raking、logit 有界校准、重复权重再校准和一阶段 Taylor 总量",
@@ -255,6 +256,8 @@
         "docs/methods/survey-cox.md",
         "docs/methods/survey-cox-prediction.md",
         "validation/survey_cox_counting/expected.json",
+        "docs/methods/survey-cox-replicates.md",
+        "validation/survey_cox_replicates/expected.json",
         "docs/methods/survey-twophase.md",
         "docs/methods/survey-replicates.md",
         "docs/methods/survey-calibration.md",
@@ -272,7 +275,7 @@
         "docs/methods/survey-rwyb.md"
       ],
       "remaining": [
-        "同一阶段不同层使用不同抽样方法、Antal–Tillé Bootstrap、Cox 两相与复制设计、随时间改变的预测路径、GLM 其他族"
+        "同一阶段不同层使用不同抽样方法、Antal–Tillé Bootstrap、Cox 两相设计、复制设计的预测方差、时变预测路径、GLM 其他族"
       ]
     },
     "mice-multiple-imputation": {
