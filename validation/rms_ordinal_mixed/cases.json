@@ -1,0 +1,9 @@
+[
+  {"id":"logistic","family":"logistic","seed":606,"clusters":24,"per_cluster":8,"scale":0.75,"rms":true},
+  {"id":"weighted_probit","family":"probit","seed":904,"clusters":28,"per_cluster":8,"scale":0.8,"weighted":true,"censored":"closed","rms":true},
+  {"id":"loglog","family":"loglog","seed":486,"clusters":26,"per_cluster":9,"scale":0.8,"rms":true},
+  {"id":"cloglog_open","family":"cloglog","seed":346,"clusters":27,"per_cluster":8,"scale":0.7,"censored":"one_sided","penalty":0.15},
+  {"id":"cauchit","family":"cauchit","seed":329,"clusters":26,"per_cluster":8,"scale":0.75},
+  {"id":"signed_mixture","family":"logistic","seed":662,"clusters":35,"per_cluster":11,"scale":1.25,"scale2":-0.9,"rms":true},
+  {"id":"small_clusters","family":"logistic","seed":122,"clusters":52,"per_cluster":3,"scale":2.5,"rms":true}
+]

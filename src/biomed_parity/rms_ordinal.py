@@ -161,6 +161,18 @@ class OrdinalRegressionFit:
         return self.predict_proba(x, offset=offset) @ values
 
 
+def _interval_terms(eta, alpha, lower, upper, has_lower, has_upper, family):
+    c1, s1, f1, derivative1 = _link(alpha[lower] + eta, family)
+    c2, s2, f2, derivative2 = _link(alpha[upper] + eta, family)
+    log_p = np.where(has_lower, c1, np.where(has_upper, s2, 0.))
+    middle = has_lower & has_upper
+    log_p[..., middle] = _log_interval(c1[..., middle], c2[..., middle], s1[..., middle], s2[..., middle])
+    with np.errstate(over="ignore", invalid="ignore"):
+        r1 = np.exp(np.subtract(f1, log_p, out=np.full_like(f1, -np.inf), where=has_lower))
+        r2 = -np.exp(np.subtract(f2, log_p, out=np.full_like(f2, -np.inf), where=has_upper))
+    return log_p, r1, r2, derivative1, derivative2
+
+
 class _OrdinalLikelihood:
     def __init__(self, x, lower, upper, offset, weights, count, family, penalty):
         self.x, self.offset, self.weights, self.family = x, offset, weights, family
@@ -173,15 +185,7 @@ class _OrdinalLikelihood:
 
     def _terms(self, alpha, beta):
         eta = self.x @ beta + self.offset
-        c1, s1, f1, derivative1 = _link(alpha[self.lower] + eta, self.family)
-        c2, s2, f2, derivative2 = _link(alpha[self.upper] + eta, self.family)
-        log_p = np.where(self.has_lower, c1, np.where(self.has_upper, s2, 0.))
-        m = self.middle
-        log_p[m] = _log_interval(c1[m], c2[m], s1[m], s2[m])
-        with np.errstate(over="ignore", invalid="ignore"):
-            r1 = np.exp(np.subtract(f1, log_p, out=np.full_like(f1, -np.inf), where=self.has_lower))
-            r2 = -np.exp(np.subtract(f2, log_p, out=np.full_like(f2, -np.inf), where=self.has_upper))
-        return log_p, r1, r2, derivative1, derivative2
+        return _interval_terms(eta, alpha, self.lower, self.upper, self.has_lower, self.has_upper, self.family)
 
     def _threshold_sum(self, left, right):
         return (np.bincount(self.lower, weights=left, minlength=self.count)
@@ -242,6 +246,25 @@ class _OrdinalLikelihood:
         return np.block([[cut_cov, negative_cross], [negative_cross.T, slope_cov]]), slope_cov, log_p
 
 
+def _ordinal_response(y, upper, levels, convention):
+    if convention not in ("open", "rms_8.2-1"):
+        raise ValueError("censoring_convention must be 'open' or 'rms_8.2-1'")
+    if isinstance(y, CensoredOrdinalEncoding):
+        if levels is not None or upper is not None:
+            raise ValueError("an encoded outcome already specifies its levels and observation bounds")
+        labels = tuple(y.support_lower.tolist())
+        lower_code, upper_code = y.lower_codes, y.upper_codes
+        if convention == "rms_8.2-1":
+            lower_code = np.minimum(lower_code + y.right_censored, len(labels) - 1)
+            upper_code = np.maximum(upper_code - y.left_censored, 0)
+        return labels, lower_code, upper_code, True
+    y = np.asarray(y)
+    if y.ndim != 1 or len(y) < 2:
+        raise ValueError("y must contain at least two ordered observations")
+    codes = _outcome_intervals(y, upper, levels, convention)
+    return *codes, upper is not None
+
+
 def fit_ordinal(
     x: ArrayLike | None,
     y: ArrayLike | CensoredOrdinalEncoding,
@@ -269,22 +292,7 @@ def fit_ordinal(
     Penalties apply only to slopes. Setting
     full_covariance=False avoids allocating a dense threshold covariance.
     """
-    if censoring_convention not in ("open", "rms_8.2-1"):
-        raise ValueError("censoring_convention must be 'open' or 'rms_8.2-1'")
-    encoded = isinstance(y, CensoredOrdinalEncoding)
-    if encoded:
-        if levels is not None or upper is not None:
-            raise ValueError("an encoded outcome already specifies its levels and observation bounds")
-        labels = tuple(y.support_lower.tolist())
-        lower_code, upper_code = y.lower_codes, y.upper_codes
-        if censoring_convention == "rms_8.2-1":
-            lower_code = np.minimum(lower_code + y.right_censored, len(labels) - 1)
-            upper_code = np.maximum(upper_code - y.left_censored, 0)
-    else:
-        y = np.asarray(y)
-        if y.ndim != 1 or len(y) < 2:
-            raise ValueError("y must contain at least two ordered observations")
-        labels, lower_code, upper_code = _outcome_intervals(y, upper, levels, censoring_convention)
+    labels, lower_code, upper_code, intervals = _ordinal_response(y, upper, levels, censoring_convention)
     n = len(lower_code)
     if n < 2:
         raise ValueError("y must contain at least two ordered observations")
@@ -303,7 +311,7 @@ def fit_ordinal(
     offset = _offset(offset, n)
     keep = supplied > 0
     total = supplied.sum()
-    if upper is None and not encoded:
+    if not intervals:
         totals = np.bincount(lower_code, weights=supplied, minlength=len(labels))
     else:
         shares = supplied / (upper_code - lower_code + 1)

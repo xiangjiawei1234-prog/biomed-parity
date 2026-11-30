@@ -23,6 +23,8 @@ print(fit.predict_mean([[3], [5]], scores=[0, 1, 3]))
 
 如果结局的支持区间尚未确定，可先用 [自动支持编码](ordinal-censoring.md) 估计并合并区间，再把编码传给 `fit_ordinal`。
 
+组内相关或重复测量的结局可使用 [簇随机效应模型](rms-ordinal-mixed.md)。
+
 传入 `upper` 后，`y` 是每行的下界，`upper` 是上界。两端有限时纳入两端对应的级别。数值左删失使用 `(-inf, b)`，右删失使用 `(a, inf)`，有限端点按开放区间解释。可用 `levels` 明确指定数值支持集；省略时使用精确观测值作为支持。字符串结局支持有限区间，可传入顺序明确的 `levels`。
 
 `censoring_convention="rms_8.2-1"` 用于复现该版本在相同支持网格上的单侧删失结果。在映射到开放区间后，该版本还将阈值向区间内移动一级，边缘阈值按现有级别截断。本地拟合、逐行得分及底层索引均核对了差异。默认 `"open"` 沿用手册中的开放端点规则。数值支持由调用者给定或来自精确观测，支持网格以外的尾部类别可由调用者明确纳入。 [R 删失手册](https://cran.rstudio.com/web/packages/rms/rms.pdf) · [rms 8.2-1 阈值索引](https://raw.githubusercontent.com/cran/rms/8.2-1/src/ormidx.f90)
