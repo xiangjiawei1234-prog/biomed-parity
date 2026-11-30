@@ -1,0 +1,8 @@
+[
+  {"id": "rounded_exact", "precision": 4, "consolidate": true},
+  {"id": "right_tail", "precision": 3, "consolidate": true},
+  {"id": "mixed_support", "precision": 5, "consolidate": true, "fit": true},
+  {"id": "zero_mass_kept", "precision": 7, "consolidate": false},
+  {"id": "zero_mass_consolidated", "precision": 7, "consolidate": true, "fit": true},
+  {"id": "without_exact", "precision": 7, "consolidate": true}
+]

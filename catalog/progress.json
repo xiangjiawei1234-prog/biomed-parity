@@ -166,6 +166,7 @@
         "已有拟合模型的列线图分值、样条、分类交互和结局轴",
         "lrm 二元惩罚似然、连续与分类默认惩罚、自定义半正定矩阵及有效自由度",
         "orm 五种链接的固定效应有序回归、权重、偏移量、斜率惩罚、类别预测及给定网格的删失似然",
+        "Ocens2ord 的自动支持区间、Turnbull 质量、零质量合并、KM 尾部类别及与有序拟合的集成",
         "二元 lrm 病例权重、归一化权重、logit 偏移量及仅截距拟合",
         "pentrace 二元惩罚网格、病例权重、偏移量、信息准则和 Gray 协方差",
         "标量或命名惩罚连续优化，及按标量或比例路径反解目标有效自由度",
@@ -180,13 +181,14 @@
         "docs/methods/nomogram.md",
         "docs/methods/rms-logistic.md",
         "docs/methods/rms-ordinal.md",
+        "docs/methods/ordinal-censoring.md",
         "docs/methods/rms-penalty.md",
         "docs/methods/rms-penalty-optimization.md",
         "docs/methods/rms-fastbw.md",
         "docs/methods/rms-backward-validation.md"
       ],
       "remaining": [
-        "公式、有序删失结局的自动支持网格与随机效应模型、列线图自动刻度与绘图、重采样区间",
+        "有序回归公式、随机效应模型和缺失行规则，列线图自动刻度与绘图、重采样区间",
         "联合病例权重或整群抽样的变量筛选、偏移量验证、其他结局"
       ]
     },

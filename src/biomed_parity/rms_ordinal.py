@@ -14,6 +14,7 @@ from scipy.sparse.linalg import splu
 from scipy.special import log_ndtr, logit, ndtri
 
 from ._survival_inputs import _encode_labels
+from .ordinal_censoring import CensoredOrdinalEncoding
 from .rms_logistic import _finite_array, _slope_penalty
 
 
@@ -243,7 +244,7 @@ class _OrdinalLikelihood:
 
 def fit_ordinal(
     x: ArrayLike | None,
-    y: ArrayLike,
+    y: ArrayLike | CensoredOrdinalEncoding,
     *,
     family: OrdinalFamily = "logistic",
     levels: ArrayLike | None = None,
@@ -263,31 +264,46 @@ def fit_ordinal(
     closed. Infinite numeric endpoints give open one-sided censoring. Select
     'rms_8.2-1' to replay that version's further shift of one-sided thresholds.
     Numeric levels specify the supported values; their default
-    is the set of exact outcomes. Penalties apply only to slopes. Setting
+    is the set of exact outcomes. Pass an encoding from
+    `ordinal_censoring.encode_censored_ordinal` for estimated support instead.
+    Penalties apply only to slopes. Setting
     full_covariance=False avoids allocating a dense threshold covariance.
     """
-    y = np.asarray(y)
-    if y.ndim != 1 or len(y) < 2:
-        raise ValueError("y must contain at least two ordered observations")
     if censoring_convention not in ("open", "rms_8.2-1"):
         raise ValueError("censoring_convention must be 'open' or 'rms_8.2-1'")
-    labels, lower_code, upper_code = _outcome_intervals(y, upper, levels, censoring_convention)
+    encoded = isinstance(y, CensoredOrdinalEncoding)
+    if encoded:
+        if levels is not None or upper is not None:
+            raise ValueError("an encoded outcome already specifies its levels and observation bounds")
+        labels = tuple(y.support_lower.tolist())
+        lower_code, upper_code = y.lower_codes, y.upper_codes
+        if censoring_convention == "rms_8.2-1":
+            lower_code = np.minimum(lower_code + y.right_censored, len(labels) - 1)
+            upper_code = np.maximum(upper_code - y.left_censored, 0)
+    else:
+        y = np.asarray(y)
+        if y.ndim != 1 or len(y) < 2:
+            raise ValueError("y must contain at least two ordered observations")
+        labels, lower_code, upper_code = _outcome_intervals(y, upper, levels, censoring_convention)
+    n = len(lower_code)
+    if n < 2:
+        raise ValueError("y must contain at least two ordered observations")
     count = len(labels) - 1
     if count < 1 or family not in _FAMILIES:
         raise ValueError("fit requires two or more levels and a supported ordinal family")
     if not all(isinstance(flag, (bool, np.bool_)) for flag in (normwt, full_covariance)):
         raise ValueError("normwt and full_covariance must be boolean")
-    raw = np.empty((len(y), 0)) if x is None else _finite_array(x, "x")
-    supplied = np.ones(len(y)) if weights is None else _finite_array(weights, "weights")
-    if raw.ndim != 2 or len(raw) != len(y) or supplied.shape != y.shape or np.any(supplied < 0):
+    raw = np.empty((n, 0)) if x is None else _finite_array(x, "x")
+    supplied = np.ones(n) if weights is None else _finite_array(weights, "weights")
+    if raw.ndim != 2 or len(raw) != n or supplied.shape != (n,) or np.any(supplied < 0):
         raise ValueError("design and nonnegative weights must align with outcomes")
     if normwt and supplied.max() > 0:
         supplied /= supplied.max()
-        supplied *= len(y) / supplied.sum()
-    offset = _offset(offset, len(y))
+        supplied *= n / supplied.sum()
+    offset = _offset(offset, n)
     keep = supplied > 0
     total = supplied.sum()
-    if upper is None:
+    if upper is None and not encoded:
         totals = np.bincount(lower_code, weights=supplied, minlength=len(labels))
     else:
         shares = supplied / (upper_code - lower_code + 1)

@@ -81,6 +81,7 @@
 | 临床预测 | `nomogram.nomogram` | rms 8.2-1 | 2 组加性和交互模型的轴刻度与分值 |
 | 临床预测 | `rms_logistic.fit_penalized_logistic` | rms 8.2-1 | 13 组二元拟合，含惩罚矩阵、加权、偏移量和仅截距 |
 | 临床预测 | `rms_ordinal.fit_ordinal` | rms 8.2-1、独立 R | 7 组五种链接的有序回归及 3 组删失回归，含权重、偏移量和惩罚 |
+| 临床预测 | `ordinal_censoring.encode_censored_ordinal` | rms 8.2-1、独立 R | 6 组自动支持区间，含尾部右删失、Turnbull 质量、区间合并及回归集成 |
 | 临床预测 | `rms_penalty.trace_logistic_penalties`、`rms_penalty_optimization.optimize_logistic_penalty` | rms 8.2-1、独立 R 优化 | 7 组 38 个网格点及 6 组连续优化，含权重、偏移量和目标自由度 |
 | 临床预测 | `rms_fastbw.fast_backward` | rms 8.2-1 | 8 组线性、逻辑和 Cox 模型，核对 22 个分组筛选步骤、系数与协方差 |
 | 临床预测 | `rms_backward_validation.validate_logistic_backward` | rms 8.2-1 | 36 次包含变量重新筛选的重抽样，含 11 次仅截距模型 |
