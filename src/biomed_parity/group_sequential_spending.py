@@ -56,7 +56,7 @@ def _testing_mask(flags, size, name):
     return np.broadcast_to(flags, (size,))
 
 
-def _spending_increments(fractions, timing, testing, budget, name, spending, parameter):
+def _cumulative_spending(fractions, timing, budget, name, spending, parameter, *, maximum=.5):
     if timing is None:
         timing = fractions
     else:
@@ -66,8 +66,8 @@ def _spending_increments(fractions, timing, testing, budget, name, spending, par
             raise ValueError("spending times must be nondecreasing in [0, 1] with one value per analysis")
         timing = timing.astype(float)
     if callable(spending):
-        if not isinstance(budget, Real) or not 0 < budget < .5:
-            raise ValueError(f"{name} must be in (0, 0.5)")
+        if not isinstance(budget, Real) or not 0 < budget < maximum:
+            raise ValueError(f"{name} must be in (0, {maximum})")
         if parameter is not None and (not isinstance(parameter, Real) or not np.isfinite(parameter)):
             raise ValueError("parameter must be a finite real number")
         cumulative = np.asarray(spending(float(budget), timing.copy(), parameter))
@@ -76,7 +76,13 @@ def _spending_increments(fractions, timing, testing, budget, name, spending, par
                 or cumulative[0] < 0 or cumulative[-1] > budget):
             raise ValueError("a custom spending function must return nondecreasing cumulative spend within the budget")
     else:
-        cumulative = _design_spending(timing, budget, name, spending, parameter, force_total=timing[-1] == 1)
+        cumulative = _design_spending(timing, budget, name, spending, parameter, force_total=timing[-1] == 1,
+                                       maximum=maximum)
+    return cumulative
+
+
+def _spending_increments(fractions, timing, testing, budget, name, spending, parameter):
+    cumulative = _cumulative_spending(fractions, timing, budget, name, spending, parameter)
     step = np.zeros_like(fractions)
     step[testing] = np.diff(cumulative[testing], prepend=0)
     return step

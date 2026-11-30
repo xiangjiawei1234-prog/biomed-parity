@@ -41,7 +41,7 @@ print(conditional.upper_total)
 
 截断 SPRT 自 `min_sample_size` 起逐个样本考察整数边界，至 `max_sample_size` 为止。输出省略首次可越界前的期次，整个范围内均无法越界时保留最终样本量。到达上限仍在两界之间的概率作为未作出判定的概率返回。名义 α、β 定义 Wald 似然比界，实际停止概率可从 `operating_characteristics` 读取。gsDesign 3.11.0 的 `gsBinomialExact` 要求至少两次分析，少于两个可越界期次的 SPRT 也会报错。 [gsDesign 3.11.0 二项检验源码](https://github.com/keaven/gsDesign/blob/v3.11.0/R/gsBinomialExact.R)
 
-精确重复与序贯 p 值、疗效置信区间已有独立接口。后续迁移范围包括组合花费下的无效界与伤害界自动校准，以及时间到事件设计对象的全量转换。 [精确二项组序贯推断](group-sequential-binomial-inference.md)
+精确重复与序贯 p 值、疗效置信区间，以及自动校准无效界和伤害界和整数样本量反算，已有独立入口。时间到事件设计对象的直接转换仍待扩展。 [精确二项组序贯推断](group-sequential-binomial-inference.md) · [花费与整数事件数](group-sequential-binomial-spending.md)
 
 ## 本地验证
 

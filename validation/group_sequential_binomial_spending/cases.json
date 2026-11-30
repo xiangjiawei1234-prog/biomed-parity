@@ -1,0 +1,16 @@
+[
+  {"id":"one_sided","test_type":1,"k":3,"ratio":1.3,"hr":0.59,"alpha":0.025,"beta":0.1,
+   "efficacy_timing":[0.23,0.61,0.89],"spending":"ldof"},
+  {"id":"alternative_futility","test_type":4,"k":3,"ratio":1,"hr":0.64,"alpha":0.03,"beta":0.15,
+   "efficacy_timing":[0.29,0.62,0.94],"lower_timing":[0.18,0.46,0.91],"spending":"hsd","max_spend":true,
+   "test_futility":[false,true,true]},
+  {"id":"null_lower_partial","test_type":6,"k":3,"ratio":1.1,"hr":0.53,"alpha":0.025,"beta":0.1,"astar":0.2,
+   "efficacy_timing":[0.22,0.59,0.87],"lower_timing":[0.16,0.42,0.92],"spending":"ldof"},
+  {"id":"null_complement","test_type":6,"k":3,"ratio":1.5,"hr":0.52,"alpha":0.035,"beta":0.12,"astar":0.965,
+   "efficacy_timing":[0.30,0.65,1],"lower_timing":[0.27,0.58,1],"spending":"hsd"},
+  {"id":"independent_harm","test_type":8,"k":3,"ratio":1.2,"hr":0.62,"alpha":0.025,"beta":0.12,"astar":0.08,
+   "efficacy_timing":[0.28,0.66,0.91],"lower_timing":[0.31,0.59,0.96],"spending":"ldof",
+   "test_futility":[false,true,true],"test_harm":[true,false,true]},
+  {"id":"fixed_sample","test_type":1,"k":1,"ratio":1,"hr":0.65,"alpha":0.025,"beta":0.1,
+   "efficacy_timing":[0.83],"spending":"ldof"}
+]

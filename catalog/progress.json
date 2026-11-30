@@ -131,6 +131,7 @@
         "正态序贯及重复 p 值、单侧或对称重复 Wald 区间",
         "单样本精确二项越界及条件推断、整数疗效花费、无效与伤害界、截断 SPRT",
         "精确二项重复与序贯 p 值、固定期次及反演疗效区间",
+        "精确二项 1、4、6、8 类非绑定花费、伤害监测和最小整数事件数反算",
         "非比例风险下分层加权 log-rank 得分矩、信息量和首次越界，含分段脱落与固定无效界",
         "加权 log-rank 的自动无效界花费，含零假设与备择假设、约束性、独立花费时间及样本量重校准",
         "正态组序贯的主试验分项伤害概率，以及加权 log-rank 的单独伤害监测和零假设下尾花费",
@@ -145,6 +146,7 @@
         "docs/methods/group-sequential-inference.md",
         "docs/methods/group-sequential-binomial.md",
         "docs/methods/group-sequential-binomial-inference.md",
+        "docs/methods/group-sequential-binomial-spending.md",
         "docs/methods/group-sequential-weighted-logrank.md",
         "docs/methods/group-sequential-weighted-logrank-design.md",
         "docs/methods/group-sequential-futility-spending.md",
@@ -156,8 +158,8 @@
         "docs/methods/group-sequential-predictive.md"
       ],
       "remaining": [
-        "二项无效或伤害界的自动花费校准、样本量反算与其他阶段排序规则",
-        "整数样本规划、允许双向备择漂移或自适应时点的设计"
+        "从生存设计对象直接转换为精确二项设计及其他阶段排序规则",
+        "非比例风险下双向备择漂移、自适应分析时点及整数入组规划"
       ]
     },
     "rms-clinical-modeling": {

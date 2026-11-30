@@ -108,9 +108,9 @@ def _information_vector(information_fractions):
     return information
 
 
-def _design_spending(information, budget, name, spending, parameter, *, force_total=True):
-    if not isinstance(budget, Real) or not 0 < budget < 0.5:
-        raise ValueError(f"{name} must be in (0, 0.5)")
+def _design_spending(information, budget, name, spending, parameter, *, force_total=True, maximum=0.5):
+    if not isinstance(budget, Real) or not 0 < budget < maximum:
+        raise ValueError(f"{name} must be in (0, {maximum})")
     if parameter is not None and (not isinstance(parameter, Real) or not np.isfinite(parameter)):
         raise ValueError("parameter must be a finite real number")
     cumulative = _spending(information, float(budget), spending, parameter)

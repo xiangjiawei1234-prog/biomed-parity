@@ -243,7 +243,7 @@ def _increment_masses(sizes, probability, *, reflect=False):
     return masses
 
 
-def _integer_efficacy_thresholds(masses, spend_limit):
+def _integer_efficacy_thresholds(masses, spend_limit, *, testing=None):
     boundaries = np.empty(len(masses), dtype=np.intp)
     achieved = np.empty(len(masses))
     remaining, offset, spent = np.ones(1), 0, 0.0
@@ -252,7 +252,8 @@ def _integer_efficacy_thresholds(masses, spend_limit):
         cumulative = np.cumsum(mass)
         available = max(0, spend_limit[i] - spent)
         # Keep the highest possible count outside the rejection region.
-        count = min(int(np.searchsorted(cumulative, available, side="right")), mass.size - 1)
+        count = (min(int(np.searchsorted(cumulative, available, side="right")), mass.size - 1)
+                 if testing is None or testing[i] else 0)
         boundaries[i] = offset + count - 1
         if count:
             spent += cumulative[count - 1]

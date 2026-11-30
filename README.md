@@ -76,6 +76,7 @@
 | 临床试验设计 | `group_sequential_predictive.predictive_power` | gsDesign 3.11.0、独立 R | 6 组后验效应网格上的各期越界及继续观察概率 |
 | 临床试验设计 | `group_sequential_binomial` 的精确越界、整数疗效界和 SPRT | gsDesign 3.11.0 | 10 组单样本二项边界、条件越界和伤害停止 |
 | 临床试验设计 | `group_sequential_binomial_inference` | gsDesign 3.11.0、4.0.0 | 6 组序贯 p 值及区间、5 组固定期次疗效区间 |
+| 临床试验设计 | `group_sequential_binomial_spending` | gsDesign 4.0.0 | 6 组非绑定整数停止界，及 26 个候选事件数的精确反算 |
 | 临床预测 | `calibration.validate_logistic` | rms 8.2-1、独立 R | 3 份普通数据、53 次固定重采样；2 组病例加权与 18 次成功重拟合 |
 | 临床预测 | `calibration.calibrate_logistic` | rms 8.2-1、Hmisc 5.3-1 | 5 组输入、62 次重采样；表观与偏差校正曲线、四种重采样、点态近似区间 |
 | 临床预测 | `splines.restricted_cubic_spline_knots`、`fit_restricted_cubic_spline` | Hmisc 5.3-1、rms 8.2-1 | 19 组固定输入 + 540 组自动结点；预测重用与主成分旋转 |

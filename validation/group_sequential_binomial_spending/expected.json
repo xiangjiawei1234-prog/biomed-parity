@@ -1,0 +1,327 @@
+{
+  "R": "4.5.3",
+  "gsDesign": "4.0.0",
+  "results": {
+    "one_sided": {
+      "input": {
+        "sample_sizes": [50, 101, 143],
+        "null_probability": 0.565217391304348,
+        "alternative_probability": 0.434069043576684,
+        "test_type": 1,
+        "alpha": 0.025,
+        "beta": 0.1,
+        "astar": null,
+        "efficacy_spending": "ldof",
+        "efficacy_parameter": null,
+        "harm_parameter": -3,
+        "max_spend": false,
+        "efficacy_timing": [0.23, 0.61, 0.89],
+        "lower_timing": null,
+        "test_futility": [true, true, true],
+        "test_harm": [true, true, true]
+      },
+      "efficacy_boundaries": [11, 43, 67],
+      "futility_boundaries": [51, 102, 144],
+      "harm_boundaries": [51, 102, 144],
+      "achieved_alpha": [6.90696182008992e-07, 0.00332639075462641, 0.013606080978606],
+      "achieved_lower_spending": null,
+      "achieved_harm_spending": null,
+      "operating": {
+        "lower": [
+          [6.90696182008992e-07, 0.00132861281058568],
+          [0.0033257000584444, 0.473164582314359],
+          [0.0102796902239796, 0.349251401741267]
+        ],
+        "upper": [
+          [0, 0],
+          [0, 0],
+          [0, 0]
+        ],
+        "futility": [
+          [0, 0],
+          [0, 0],
+          [0, 0]
+        ],
+        "harm": [
+          [0, 0],
+          [0, 0],
+          [0, 0]
+        ],
+        "continuing": [
+          [0.999999309303818, 0.998671387189414],
+          [0.996673609245374, 0.525506804875056],
+          [0.986393919021394, 0.176255403133788]
+        ],
+        "expected_sample_size": [142.8602563628, 123.003526551412],
+        "probabilities": [0.565217391304348, 0.434069043576684]
+      }
+    },
+    "alternative_futility": {
+      "input": {
+        "sample_sizes": [59, 119, 170],
+        "null_probability": 0.5,
+        "alternative_probability": 0.390243902439024,
+        "test_type": 4,
+        "alpha": 0.03,
+        "beta": 0.15,
+        "astar": null,
+        "efficacy_spending": "hsd",
+        "efficacy_parameter": -4,
+        "harm_parameter": -3,
+        "max_spend": true,
+        "efficacy_timing": [0.29, 0.62, 0.94],
+        "lower_timing": [0.18, 0.46, 0.91],
+        "test_futility": [false, true, true],
+        "test_harm": [true, true, true]
+      },
+      "efficacy_boundaries": [17, 45, 72],
+      "futility_boundaries": [60, 60, 74],
+      "harm_boundaries": [60, 120, 171],
+      "achieved_alpha": [0.000773583465121264, 0.00544262597104502, 0.028749818549583],
+      "achieved_lower_spending": [0, 0.00756318144973863, 0.129499388149364],
+      "achieved_harm_spending": null,
+      "operating": {
+        "lower": [
+          [0.000773583465121264, 0.0682190111868916],
+          [0.00466904250592376, 0.368558573877173],
+          [0.0232973840536256, 0.399085819861087]
+        ],
+        "upper": [
+          [0, 0],
+          [0.499999700784311, 0.00756318144973863],
+          [0.460377012551762, 0.121936206699625]
+        ],
+        "futility": [
+          [0, 0],
+          [0.499999700784311, 0.00756318144973863],
+          [0.460377012551762, 0.121936206699625]
+        ],
+        "harm": [
+          [0, 0],
+          [0, 0],
+          [0, 0]
+        ],
+        "continuing": [
+          [0.999226416534879, 0.931780988813108],
+          [0.494557673244644, 0.555659233486197],
+          [0.0108832766392568, 0.0346372069254844]
+        ],
+        "expected_sample_size": [144.17602632757, 143.245480236583],
+        "probabilities": [0.5, 0.390243902439024]
+      }
+    },
+    "null_lower_partial": {
+      "input": {
+        "sample_sizes": [34, 69, 98],
+        "null_probability": 0.523809523809524,
+        "alternative_probability": 0.368288060644346,
+        "test_type": 6,
+        "alpha": 0.025,
+        "beta": 0.1,
+        "astar": 0.2,
+        "efficacy_spending": "ldof",
+        "efficacy_parameter": null,
+        "harm_parameter": -3,
+        "max_spend": false,
+        "efficacy_timing": [0.22, 0.59, 0.87],
+        "lower_timing": [0.16, 0.42, 0.92],
+        "test_futility": [true, true, true],
+        "test_harm": [true, true, true]
+      },
+      "efficacy_boundaries": [4, 24, 40],
+      "futility_boundaries": [25, 45, 57],
+      "harm_boundaries": [35, 70, 99],
+      "achieved_alpha": [8.48525895227786e-07, 0.00242449384146788, 0.0147634813764101],
+      "achieved_lower_spending": [0.00974999743219273, 0.0270008927701135, 0.151538056507926],
+      "achieved_harm_spending": null,
+      "operating": {
+        "lower": [
+          [8.48525895227786e-07, 0.00111496980079741],
+          [0.00242364531557265, 0.413059115924158],
+          [0.0123389724195046, 0.410079895514635]
+        ],
+        "upper": [
+          [0.00974999743219273, 1.49069653000721e-05],
+          [0.0172508953379208, 1.37669924025573e-06],
+          [0.124537163737812, 1.34578935567367e-05]
+        ],
+        "futility": [
+          [0.00974999743219273, 1.49069653000721e-05],
+          [0.0172508953379208, 1.37669924025573e-06],
+          [0.124537163737812, 1.34578935567367e-05]
+        ],
+        "harm": [
+          [0, 0],
+          [0, 0],
+          [0, 0]
+        ],
+        "continuing": [
+          [0.990249154041912, 0.998870123233903],
+          [0.970574613388419, 0.585809630610505],
+          [0.833698477231102, 0.175716277202313]
+        ],
+        "expected_sample_size": [96.8053841797311, 85.9489336008912],
+        "probabilities": [0.523809523809524, 0.368288060644346]
+      }
+    },
+    "null_complement": {
+      "input": {
+        "sample_sizes": [28, 56, 80],
+        "null_probability": 0.6,
+        "alternative_probability": 0.438202247191011,
+        "test_type": 6,
+        "alpha": 0.035,
+        "beta": 0.12,
+        "astar": 0.965,
+        "efficacy_spending": "hsd",
+        "efficacy_parameter": -4,
+        "harm_parameter": -3,
+        "max_spend": false,
+        "efficacy_timing": [0.3, 0.65, 1],
+        "lower_timing": [0.27, 0.58, 1],
+        "test_futility": [true, true, true],
+        "test_harm": [true, true, true]
+      },
+      "efficacy_boundaries": [8, 24, 39],
+      "futility_boundaries": [21, 36, 40],
+      "harm_boundaries": [29, 57, 81],
+      "achieved_alpha": [0.000756900084165494, 0.00742438831361235, 0.0290899313155308],
+      "achieved_lower_spending": [0.074009814249298, 0.315186946070792, 0.970919825280385],
+      "achieved_harm_spending": null,
+      "operating": {
+        "lower": [
+          [0.000756900084165494, 0.0736224168671494],
+          [0.00666748443173566, 0.427189630932235],
+          [0.021655790203714, 0.344110666935606]
+        ],
+        "upper": [
+          [0.074009814249298, 0.000816965706423637],
+          [0.241177131821495, 0.00143327365082755],
+          [0.655732879209593, 0.152827045907757]
+        ],
+        "futility": [
+          [0.074009814249298, 0.000816965706423637],
+          [0.241177131821495, 0.00143327365082755],
+          [0.655732879209593, 0.152827045907757]
+        ],
+        "harm": [
+          [0, 0],
+          [0, 0],
+          [0, 0]
+        ],
+        "continuing": [
+          [0.925233285666537, 0.925560617426427],
+          [0.677388669413306, 0.496937712843364],
+          [-2.22044604925031e-16, 1.11022302462516e-16]
+        ],
+        "expected_sample_size": [70.1638600645824, 65.8422023961807],
+        "probabilities": [0.6, 0.438202247191011]
+      }
+    },
+    "independent_harm": {
+      "input": {
+        "sample_sizes": [59, 120, 170],
+        "null_probability": 0.545454545454545,
+        "alternative_probability": 0.426605504587156,
+        "test_type": 8,
+        "alpha": 0.025,
+        "beta": 0.12,
+        "astar": 0.08,
+        "efficacy_spending": "ldof",
+        "efficacy_parameter": null,
+        "harm_parameter": -3,
+        "max_spend": false,
+        "efficacy_timing": [0.28, 0.66, 0.91],
+        "lower_timing": [0.31, 0.59, 0.96],
+        "test_futility": [false, true, true],
+        "test_harm": [true, false, true]
+      },
+      "efficacy_boundaries": [16, 51, 78],
+      "futility_boundaries": [60, 62, 82],
+      "harm_boundaries": [43, 121, 103],
+      "achieved_alpha": [1.79842542564943e-05, 0.00534751494146058, 0.016277212590308],
+      "achieved_lower_spending": [2.50680568141609e-06, 0.0290973035016471, 0.0873760001541618],
+      "achieved_harm_spending": [0.00297633180608245, 0.00297633180608245, 0.0667334650499351],
+      "operating": {
+        "lower": [
+          [1.79842542564943e-05, 0.0100114750992259],
+          [0.00532953068716971, 0.514441700880708],
+          [0.0108263220388319, 0.302897255834116]
+        ],
+        "upper": [
+          [0.00297633180608245, 2.50680568141609e-06],
+          [0.763130420260101, 0.0290947966959656],
+          [0.192668600145086, 0.0582786966525148]
+        ],
+        "futility": [
+          [0, 0],
+          [0.763130420260101, 0.0290947966959656],
+          [0.192667907400518, 0.0582786966157529]
+        ],
+        "harm": [
+          [0.00297633180608245, 2.50680568141609e-06],
+          [0, 0],
+          [6.92744568202133e-07, 3.67618242968573e-11]
+        ],
+        "continuing": [
+          [0.997005683939661, 0.989986018095093],
+          [0.22854573299239, 0.446449520518419],
+          [0.0250508108084725, 0.0852735680317876]
+        ],
+        "expected_sample_size": [131.244633369939, 141.711623129722],
+        "probabilities": [0.545454545454545, 0.426605504587156]
+      }
+    },
+    "fixed_sample": {
+      "input": {
+        "sample_sizes": [206],
+        "null_probability": 0.5,
+        "alternative_probability": 0.393939393939394,
+        "test_type": 1,
+        "alpha": 0.025,
+        "beta": 0.1,
+        "astar": null,
+        "efficacy_spending": "ldof",
+        "efficacy_parameter": null,
+        "harm_parameter": -3,
+        "max_spend": false,
+        "efficacy_timing": [0.83],
+        "lower_timing": null,
+        "test_futility": [true],
+        "test_harm": [true]
+      },
+      "efficacy_boundaries": [86],
+      "futility_boundaries": [207],
+      "harm_boundaries": [207],
+      "achieved_alpha": [0.0106326905630057],
+      "achieved_lower_spending": null,
+      "achieved_harm_spending": null,
+      "operating": {
+        "lower": [
+          [0.0106326905630057, 0.777758719109548]
+        ],
+        "upper": [
+          [0, 0]
+        ],
+        "futility": [
+          [0, 0]
+        ],
+        "harm": [
+          [0, 0]
+        ],
+        "continuing": [
+          [0.989367309436994, 0.222241280890452]
+        ],
+        "expected_sample_size": [206, 206],
+        "probabilities": [0.5, 0.393939393939394]
+      }
+    }
+  },
+  "sample_size": {
+    "fractions": [0.3, 0.64, 1],
+    "events": [40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65],
+    "power": [0.707238132021754, 0.672821177090991, 0.741433446161242, 0.706513810966607, 0.772275689299073, 0.748989204239534, 0.71838338986636, 0.778752077591406, 0.747560290625158, 0.80208318052701, 0.781472631443754, 0.828583728236088, 0.807922625763172, 0.78460756504007, 0.833945946564785, 0.810344148132976, 0.849354453766974, 0.829710910247047, 0.814202615711381, 0.854458961870226, 0.835251396821514, 0.869142350305026, 0.855956708107675, 0.88742778050939, 0.869282079899748, 0.889276665315003],
+    "target": 0.85,
+    "minimum": 59
+  }
+}
