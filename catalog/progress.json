@@ -140,6 +140,7 @@
         "精确二项重复与序贯 p 值、固定期次及反演疗效区间",
         "精确二项 1、4、6、8 类非绑定花费、伤害监测和最小整数事件数反算",
         "比例风险生存设计对象到精确二项的转换，继承花费计划并支持按实际事件数重校准",
+        "比例风险连续生存试验的 6 型、8 型日历、零假设无效花费及独立伤害界，含分层入组和精确二项转换",
         "非比例风险下分层加权 log-rank 得分矩、信息量和首次越界，含分段脱落与固定无效界",
         "加权 log-rank 的自动无效界花费，含零假设与备择假设、约束性、独立花费时间及样本量重校准",
         "正态组序贯的主试验分项伤害概率，以及加权 log-rank 的单独伤害监测和零假设下尾花费",
@@ -151,6 +152,7 @@
       "evidence": [
         "docs/methods/group-sequential.md",
         "docs/methods/group-sequential-survival.md",
+        "validation/group_sequential_survival_multistop/expected.json",
         "docs/methods/group-sequential-inference.md",
         "docs/methods/group-sequential-binomial.md",
         "docs/methods/group-sequential-binomial-inference.md",
@@ -166,7 +168,7 @@
         "docs/methods/group-sequential-predictive.md"
       ],
       "remaining": [
-        "精确二项其他阶段排序规则，连续生存设计类型 6 和 8 的日历规划",
+        "精确二项其他阶段排序规则",
         "非比例风险下双向备择漂移、自适应分析时点及整数入组规划"
       ]
     },

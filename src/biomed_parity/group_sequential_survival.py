@@ -9,12 +9,15 @@ from scipy.optimize import brentq
 from scipy.special import ndtr, ndtri
 
 from .group_sequential import (
+    _design_spending,
     _information_vector,
+    _next_stage,
     crossing_probabilities,
     efficacy_boundaries,
     efficacy_futility_boundaries,
     symmetric_boundaries,
 )
+from .group_sequential_spending import _continue
 
 
 def _nonnegative_array(values, name, dimensions):
@@ -143,6 +146,9 @@ class _SurvivalMonitoring:
     parameter: float | None
     futility_spending: str
     futility_parameter: float | None
+    astar: float | None = None
+    harm_spending: str | None = None
+    harm_parameter: float | None = None
 
 
 @dataclass(frozen=True)
@@ -162,6 +168,7 @@ class GroupSequentialSurvivalDesign:
     power: float
     solve: str
     _monitoring: _SurvivalMonitoring | None = field(default=None, repr=False, compare=False)
+    harm_boundaries: NDArray[np.float64] | None = None
 
 
 def _expected_counts(trial, time, control_hazards, experimental_hazards):
@@ -393,7 +400,45 @@ def fixed_survival_design(
     return _fixed_design(trial, followup, time, alpha, beta, method, solve)
 
 
-def _sequential_boundaries(fractions, alpha, beta, test_type, spending, parameter, futility_spending, futility_parameter):
+def _null_lower(fractions, upper, cap, increments, *, carry=False):
+    lower = np.empty(len(fractions))
+    nodes, masses = np.zeros(1), np.ones(1)
+    previous = spent = 0.
+    target = np.cumsum(increments)
+    for j, now in enumerate(fractions):
+        stage = _next_stage(now, previous, nodes, masses)
+        desired = max(0., target[j] - spent) if carry else increments[j]
+        lower[j] = min(stage.quantile(desired, upper=False), cap[j])
+        spent += stage.tail(lower[j], upper=False)
+        if j + 1 < len(fractions):
+            nodes, masses = _continue(stage, lower[j], upper[j], now, fractions[j + 1])
+            previous = now
+    return lower
+
+
+def _null_futility_boundaries(fractions, upper, alpha, astar, spending, parameter):
+    cumulative = _design_spending(fractions, astar, "astar", spending, parameter, maximum=1.)
+    increments = np.diff(cumulative, prepend=0)
+    if astar != 1 - alpha:
+        return _null_lower(fractions, upper, upper, increments)
+
+    # Match the relative null spending while closing the final continuation gap.
+    def bound(scale):
+        lower = _null_lower(fractions, upper, upper, scale * increments)
+        lower[-1] = upper[-1]
+        return lower
+
+    def objective(scale):
+        probability = crossing_probabilities(fractions, bound(scale), upper).lower[-1]
+        return probability - scale * increments[-1]
+
+    scale = 1. if objective(1.) <= 0 else brentq(objective, 1., 1. / astar)
+    return bound(scale)
+
+
+def _sequential_boundaries(
+    fractions, alpha, beta, test_type, spending, parameter, futility_spending, futility_parameter, astar,
+):
     if test_type == 1:
         design = efficacy_boundaries(fractions, alpha=alpha, spending=spending, parameter=parameter)
         upper = design.z_boundaries
@@ -401,6 +446,9 @@ def _sequential_boundaries(fractions, alpha, beta, test_type, spending, paramete
     elif test_type == 2:
         design = symmetric_boundaries(fractions, alpha=alpha, spending=spending, parameter=parameter)
         upper, lower = design.upper_boundaries, design.lower_boundaries
+    elif test_type == 6:
+        upper = efficacy_boundaries(fractions, alpha=alpha, spending=spending, parameter=parameter).z_boundaries
+        lower = _null_futility_boundaries(fractions, upper, alpha, astar, futility_spending, futility_parameter)
     else:
         design = efficacy_futility_boundaries(
             fractions, alpha=alpha, beta=beta, spending=spending, parameter=parameter,
@@ -432,23 +480,35 @@ def group_sequential_survival_design(
     parameter: float | None = None,
     futility_spending: str = "hsd",
     futility_parameter: float | None = None,
+    astar: float | None = None,
+    harm_spending: str = "ldpocock",
+    harm_parameter: float | None = None,
 ) -> GroupSequentialSurvivalDesign:
     """Size an event-driven trial and project enrollment, events and analysis times.
 
     Fractions are cumulative proportions of the planned final event count.
     The design types are one-sided efficacy (1), symmetric efficacy (2),
-    binding futility (3) and nonbinding futility (4). The power target is
-    crossing the upper boundary under the design alternative.
+    binding futility (3), nonbinding futility (4), null-based nonbinding
+    futility (6) and nonbinding futility with harm monitoring (8).
+    The power target is crossing the upper boundary under the alternative.
     """
     trial = SurvivalTrial() if trial is None else trial
     fractions = _information_vector(information_fractions)
-    if not isinstance(test_type, Integral) or isinstance(test_type, bool) or test_type not in (1, 2, 3, 4):
-        raise ValueError("test_type must be an integer from 1 to 4")
+    if not isinstance(test_type, Integral) or isinstance(test_type, bool) or test_type not in (1, 2, 3, 4, 6, 8):
+        raise ValueError("test_type must be 1, 2, 3, 4, 6, or 8")
     if len(fractions) > 1 and beta is None:
         raise ValueError("beta is required for multiple analyses")
     trial, followup, time, alpha, beta = _design_options(
         trial, minimum_followup, final_time, alpha, beta, sided, method, solve
     )
+    null_spending = len(fractions) > 1 and test_type in (6, 8)
+    if null_spending:
+        if astar is not None and (not isinstance(astar, Real) or isinstance(astar, (bool, np.bool_))
+                                  or not 0 <= astar <= 1 - alpha):
+            raise ValueError("astar must be between 0 and 1-alpha for these design types")
+        if astar is None or astar == 0:
+            astar = 1 - alpha if test_type == 6 else .1
+    harm = None
     if len(fractions) == 1:
         fixed = _fixed_design(trial, followup, time, alpha, beta, method, solve)
         trial, followup, time = fixed.trial, fixed.minimum_followup, fixed.analysis_time
@@ -462,8 +522,11 @@ def group_sequential_survival_design(
         targets = np.array([fixed.counts.total_events])
     else:
         lower, upper, effect = _sequential_boundaries(
-            fractions, alpha, beta, test_type, spending, parameter, futility_spending, futility_parameter
+            fractions, alpha, beta, test_type, spending, parameter, futility_spending, futility_parameter, astar,
         )
+        if test_type == 8:
+            cumulative = _design_spending(fractions, astar, "astar", harm_spending, harm_parameter, maximum=1.)
+            harm = _null_lower(fractions, upper, lower, np.diff(cumulative, prepend=0), carry=True)
         z_alpha = -ndtri(alpha)
         inflation = (effect / (z_alpha - ndtri(beta))) ** 2
         if solve == "followup_duration":
@@ -498,5 +561,8 @@ def group_sequential_survival_design(
         trial, fixed, counts, fractions, times, targets, upper, lower, float(effect), followup,
         fixed.power, fixed.solve if len(fractions) == 1 else solve,
         _SurvivalMonitoring(1 if len(fractions) == 1 else int(test_type), alpha, beta,
-                            spending, parameter, futility_spending, futility_parameter),
+                            spending, parameter, futility_spending, futility_parameter,
+                            astar if null_spending else None, harm_spending if harm is not None else None,
+                            harm_parameter if harm is not None else None),
+        harm,
     )

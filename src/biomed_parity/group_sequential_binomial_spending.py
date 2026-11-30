@@ -238,6 +238,10 @@ def binomial_spending_from_survival(
         defaults = dict(test_type=monitoring.test_type, alpha=monitoring.alpha, beta=monitoring.beta,
                         efficacy_spending=monitoring.spending, efficacy_parameter=monitoring.parameter,
                         lower_spending=monitoring.futility_spending, lower_parameter=monitoring.futility_parameter)
+        if monitoring.astar is not None:
+            defaults["astar"] = monitoring.astar
+        if monitoring.harm_spending is not None:
+            defaults.update(harm_spending=monitoring.harm_spending, harm_parameter=monitoring.harm_parameter)
     options = defaults | {"planned_events": int(planned[-1])} | spending_overrides
     if options["test_type"] not in (1, 4, 6, 8):
         raise ValueError("exact conversion requires nonbinding test type 1, 4, 6, or 8")

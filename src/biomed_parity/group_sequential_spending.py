@@ -22,7 +22,7 @@ class FutilitySpending:
     """Cumulative lower-tail spending for a specified hypothesis."""
 
     total: float
-    spending: Literal["hsd", "ldof"] | SpendingFunction = "hsd"
+    spending: Literal["hsd", "ldof", "ldpocock"] | SpendingFunction = "hsd"
     parameter: float | None = None
     hypothesis: Literal["alternative", "null"] = "alternative"
     timing: ArrayLike | None = None
@@ -33,7 +33,7 @@ class HarmSpending:
     """Lower-tail spending for harm monitoring calibrated under the null."""
 
     total: float
-    spending: Literal["hsd", "ldof"] | SpendingFunction = "hsd"
+    spending: Literal["hsd", "ldof", "ldpocock"] | SpendingFunction = "hsd"
     parameter: float | None = None
     timing: ArrayLike | None = None
 

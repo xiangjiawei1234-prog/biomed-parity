@@ -1,0 +1,8 @@
+[
+  {"id":"type6-close-final", "fractions":[0.27,0.59,1.0], "options":{"test_type":6,"futility_parameter":-2}},
+  {"id":"type6-null-budget", "fractions":[0.22,0.54,0.81,1.0], "trial":{"control_hazards":[[0.09,0.14],[0.13,0.18]],"hazard_durations":[4],"accrual_rates":[[4,3],[6,4]],"accrual_durations":[5,8],"hazard_ratio":0.63,"null_hazard_ratio":0.95,"allocation_ratio":1.3,"control_dropout":0.007,"experimental_dropout":0.009}, "options":{"test_type":6,"astar":0.23,"alpha":0.05,"sided":2,"beta":0.15,"spending":"ldof","futility_parameter":-3,"minimum_followup":7}},
+  {"id":"type6-accrual-duration", "fractions":[0.4,0.7,1.0], "trial":{"accrual_rates":8,"hazard_ratio":0.57,"allocation_ratio":0.8}, "options":{"test_type":6,"astar":0.34,"beta":0.15,"solve":"accrual_duration","minimum_followup":5,"futility_parameter":-2}},
+  {"id":"type8-pocock-harm", "fractions":[0.27,0.59,1.0], "options":{"test_type":8,"futility_parameter":-2}},
+  {"id":"type8-capped-harm", "fractions":[0.35,0.6,0.82,1.0], "options":{"test_type":8,"astar":0.8,"futility_parameter":-6,"harm_spending":"ldpocock"}},
+  {"id":"type8-followup-duration", "fractions":[0.3,0.64,1.0], "trial":{"accrual_rates":25,"hazard_ratio":0.65,"control_dropout":0.002,"experimental_dropout":0.006}, "options":{"test_type":8,"astar":0.12,"solve":"followup_duration","futility_parameter":-2,"harm_spending":"hsd","harm_parameter":-1}}
+]

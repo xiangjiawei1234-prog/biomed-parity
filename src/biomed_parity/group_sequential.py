@@ -67,7 +67,9 @@ def _spending(information, alpha, spending, parameter):
         threshold = -ndtri_exp(np.log(alpha) - _LOG_2)
         with np.errstate(divide="ignore", over="ignore"):
             return np.exp(_LOG_2 + log_ndtr(-threshold / information ** (rho / 2)))
-    raise ValueError("spending must be 'hsd' or 'ldof'")
+    if spending == "ldpocock":
+        return alpha * np.log1p(np.expm1(1.) * information)
+    raise ValueError("spending must be 'hsd', 'ldof', or 'ldpocock'")
 
 
 def _normal_pdf(z):
@@ -129,8 +131,9 @@ def efficacy_boundaries(
     """Calibrate upper Z boundaries to a one-sided cumulative alpha budget.
 
     Fractions are strictly increasing in (0, 1] and terminate at 1. The
-    spending choices are Hwang–Shih–DeCani ('hsd', gamma defaults to -4)
-    and Lan–DeMets O'Brien–Fleming ('ldof', rho defaults to 1).
+    spending choices are Hwang–Shih–DeCani ('hsd', gamma defaults to -4),
+    Lan–DeMets O'Brien–Fleming ('ldof', rho defaults to 1), and
+    Lan–DeMets Pocock ('ldpocock').
     """
     information = _information_vector(information_fractions)
     cumulative = _design_spending(information, alpha, "alpha", spending, parameter)

@@ -65,7 +65,7 @@
 | 诊断准确性 | `roc_smooth_bootstrap` 的对数凹方法 | pROC 1.19.1、logcondens 2.1.9 | 8 个区间和比较场景、354 次固定重抽样 |
 | 诊断准确性 | `roc_multiclass.multiclass_auc` | pROC 1.19.1 | 23 个情形，含共享分数、类别分数矩阵与 Hand–Till 成对分量 |
 | 临床试验设计 | `group_sequential.efficacy_boundaries`、`symmetric_boundaries`、`efficacy_futility_boundaries`、`crossing_probabilities`、`conditional_power` | gsDesign 3.11.0 | 13 个边界方案（HSD/LDOF、单侧/双侧、约束/非约束无效界）；25 组越界概率与条件把握度 |
-| 临床试验设计 | `group_sequential_survival.fixed_survival_design`、`group_sequential_survival_design` | gsDesign 3.11.0 | 15 组固定和组序贯设计，含分层入组、脱落、事件数量和分析日历 |
+| 临床试验设计 | `group_sequential_survival.fixed_survival_design`、`group_sequential_survival_design` | gsDesign 3.11.0、4.0.0 | 21 组固定和组序贯设计，含分层入组、脱落、事件数量、分析日历、按零假设分配无效花费和独立伤害监测 |
 | 临床试验设计 | `group_sequential_weighted_logrank.weighted_logrank_information`、`weighted_logrank_power` | gsDesign2 1.2.0、npsurvSS 1.1.0 | 5 组非比例风险设计，含分层、分段脱落、得分矩、信息及越界概率 |
 | 临床试验设计 | `group_sequential_weighted_logrank_design.weighted_logrank_design` | gsDesign2 1.2.0、独立 R 反算 | 5 个固定日历或按信息量分析的样本量与事件数反算 |
 | 临床试验设计 | `group_sequential_spending.FutilitySpending` | gsDesign2 1.2.0 | 4 组自动下界及 1 组样本量反算，含两种假设、约束性和跳期花费 |
