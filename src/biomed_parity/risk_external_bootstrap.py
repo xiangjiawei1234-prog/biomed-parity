@@ -11,7 +11,7 @@ from numpy.typing import ArrayLike, NDArray
 
 from .risk_bootstrap import BootstrapRiskContrast, BootstrapRiskSummary, _bootstrap_summary, _resamples
 from .risk_cross_validation import RiskRefit, _validation_inputs, _validation_risks
-from .risk_scores import CompetingRiskScores, _fit_censoring, _integrate_brier, _weighted_auc, score_competing_risks
+from .risk_scores import CompetingRiskScores, _fit_censoring, _resampled_scores, score_competing_risks
 
 
 @dataclass(frozen=True)
@@ -67,19 +67,6 @@ def _external_draws(training_size, validation_size, training, validation, n_resa
         rows.flags.writeable = False
         sources.append(rows)
     return sources
-
-
-def _resampled_scores(times, events, horizons, risks, cause, censoring):
-    auc = np.empty((len(risks), len(horizons)))
-    brier = np.empty_like(auc)
-    for j, h in enumerate(horizons):
-        cases = (times <= h) & (events == cause)
-        weights, _ = censoring.weights_at((times <= h) & (events > 0), times > h, h)
-        predicted = risks[:, :, j]
-        brier[:, j] = np.mean(weights * (predicted - cases)**2, axis=1)
-        for i, model_risks in enumerate(predicted):
-            auc[i, j] = _weighted_auc(model_risks, weights * cases, weights * ~cases)[0]
-    return auc, brier, _integrate_brier(horizons, brier)
 
 
 def bootstrap_external_competing_risks(

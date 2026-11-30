@@ -158,6 +158,19 @@ def _weighted_auc(prediction, case_weight, control_weight, *, reported_auc=None)
     return auc, sensitivity
 
 
+def _resampled_scores(times, events, horizons, risks, cause, censoring):
+    auc = np.empty((len(risks), len(horizons)))
+    brier = np.empty_like(auc)
+    for j, h in enumerate(horizons):
+        cases = (times <= h) & (events == cause)
+        weights, _ = censoring.weights_at((times <= h) & (events > 0), times > h, h)
+        predicted = risks[:, :, j]
+        brier[:, j] = np.mean(weights * (predicted - cases)**2, axis=1)
+        for i, model_risks in enumerate(predicted):
+            auc[i, j] = _weighted_auc(model_risks, weights * cases, weights * ~cases)[0]
+    return auc, brier, _integrate_brier(horizons, brier)
+
+
 def _riskregression_auc_influence(
     prediction, weight, observed_event, after_horizon, event_order, reported_auc,
     censoring, included, horizon, last_horizon, conservative,

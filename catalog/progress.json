@@ -106,7 +106,8 @@
         "折外及袋外 ROC 的双方向公共网格插值、多模型及多时点平均",
         "竞争风险校准的病例 Bootstrap 逐点与同时区间",
         "独立开发和外部验证队列的固定风险组校准区间，联合计入预测风险、观测风险及配对差的变异",
-        "双样本外部验证 Bootstrap，含开发和验证队列分别重抽、重估 IPCW 及模型差"
+        "双样本外部验证 Bootstrap，含开发和验证队列分别重抽、重估 IPCW 及模型差",
+        "同队列 Bootstrap 的表观分数、原队列评分、乐观度校正、联合协方差和配对差"
       ],
       "evidence": [
         "docs/methods/competing-risk-scores.md",
@@ -119,10 +120,12 @@
         "docs/methods/risk-resampled-roc.md",
         "docs/methods/competing-calibration-bootstrap.md",
         "docs/methods/competing-calibration-external.md",
-        "docs/methods/risk-external-bootstrap.md"
+        "docs/methods/risk-external-bootstrap.md",
+        "docs/methods/risk-apparent-bootstrap.md",
+        "validation/risk_apparent_bootstrap/expected.json"
       ],
       "remaining": [
-        "同队列重拟合与评分的联合方差，含训练方差的连续近邻校准区间"
+        "含训练方差的连续近邻校准区间"
       ]
     },
     "gsdesign-group-sequential": {
