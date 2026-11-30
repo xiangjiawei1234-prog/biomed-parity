@@ -66,6 +66,7 @@ def svycoxph(
     covariates: ArrayLike,
     weights: ArrayLike,
     *,
+    start: ArrayLike | None = None,
     psu: ArrayLike | None = None,
     strata: ArrayLike | None = None,
     model_strata: ArrayLike | None = None,
@@ -77,9 +78,11 @@ def svycoxph(
     confidence_level: float = 0.95,
     keep_model: bool = False,
 ) -> SurveyCoxResult:
-    """Fit a right-censored weighted Cox model with recursive design covariance.
+    """Fit a weighted Cox model with recursive design covariance.
 
     Use one row per observation and strictly positive sampling weights. Supply
+    `start` for counting-process records whose risk windows are (start, time].
+    Use consistent sampling unit IDs across records from the same unit. Supply
     sampling unit IDs, stratum IDs and FPC fractions in vectors or matrices
     with successive stages in columns. Baseline-hazard model strata are
     specified separately. A Boolean domain mask selects the model rows while
@@ -114,8 +117,19 @@ def svycoxph(
         raise ValueError("time, status and weights must all have the same length")
     times = _numeric_vector(time[selected], "time")
     event = _event_vector(status[selected])
-    if np.any(times < 0) or not event.any():
-        raise ValueError("nonnegative follow-up and at least one event are required")
+    if not event.any():
+        raise ValueError("at least one event is required")
+    entry = None
+    if start is None:
+        if np.any(times < 0):
+            raise ValueError("right-censored follow-up must be nonnegative")
+    else:
+        start = np.asarray(start)
+        if start.shape != (count,):
+            raise ValueError("start must match time")
+        entry = _numeric_vector(start[selected], "start")
+        if np.any(entry >= times):
+            raise ValueError("counting-process rows require start < time")
     weight = weight[selected]
     x = np.asarray(covariates)
     if x.ndim == 1:
@@ -141,16 +155,21 @@ def svycoxph(
     if np.linalg.matrix_rank(scaled) < scaled.shape[1]:
         raise ValueError("covariates must form a full-rank design")
     weight = weight / weight.mean()
-    times = _fix_near_ties(times)
+    if entry is None:
+        times = _fix_near_ties(times)
+    else:
+        entry, times = np.split(_fix_near_ties(np.r_[entry, times]), 2)
+        if np.any(entry >= times):
+            raise ValueError("near-tie correction collapses a counting-process risk interval")
     sets = [
-        _RiskSets.build(times, event, scaled, weight, np.flatnonzero(model_codes == group))
+        _RiskSets.build(times, event, scaled, weight, np.flatnonzero(model_codes == group), entry=entry)
         for group in np.unique(model_codes)
     ]
     dimension = x.shape[1]
     beta, likelihood, null, naive = _fit_likelihood(sets, dimension, ties)
     scores = np.zeros_like(scaled)
-    for subset in sets:
-        scores[subset.order] = subset.evaluate(beta, ties, linearize=True)
+    for risk_set in sets:
+        scores[risk_set.order] = risk_set.evaluate(beta, ties, linearize=True)
     coefficients = beta / scales
     linearized = np.zeros((count, dimension))
     linearized[selected] = (scores @ naive) / scales
@@ -172,6 +191,6 @@ def svycoxph(
         return result
     state = _SurveyCoxPredictionState(
         times, event, x, weight, levels, model_codes, linearized, selected, clusters, groups, fractions,
-        ultimate_cluster, lonely_psu, ties,
+        ultimate_cluster, lonely_psu, ties, entry,
     )
     return SurveyCoxModel(**vars(result), _prediction_state=state)

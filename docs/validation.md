@@ -1,6 +1,6 @@
 # 本地验证记录
 
-0.4.0 之后的开发快照 `aa16bb6` 在启用实时 R 对照后通过 2,489 项测试，23 项可选 Matplotlib 测试在基础运行中跳过。主环境与最低依赖环境的默认套件各通过 2,344 项，跳过 168 项可选或实时检查。wheel 和源码包均构建成功。绘图专项在两个 Matplotlib 环境各通过 48 项。
+0.4.0 之后的开发快照 `06959b7` 在启用实时 R 对照后通过 2,502 项测试，23 项可选 Matplotlib 测试在基础运行中跳过。主环境与最低依赖环境的默认套件各通过 2,357 项，跳过 168 项可选或实时检查。wheel 和源码包均构建成功。绘图专项在两个 Matplotlib 环境各通过 48 项。
 
 在 macOS arm64 本机运行。主要环境为 Python 3.12.7、NumPy 2.1.3、SciPy 1.14.1 和 R 4.5.3。在 0.4.0 发布提交上启用实时 R 对照并将 Python 警告视为错误，**2,259 项测试通过**；28 项实时 R 测试因本机可选参考包缺失或版本不符按配置跳过。默认套件有 **2,138 项通过**，149 项实时 R 测试按配置跳过。该版本的 wheel 和源码包构建成功。下列专项证据包含此提交之前的迁移，参考输入使用人工构造数据。
 
@@ -61,8 +61,8 @@
 | [两层条件插补](methods/multilevel-imputation.md) | mice 3.19.0、pan 2.0 | 8 组设计逐项、6 组独立抽样分布矩，以及两种模型在完整链式入口的均值 |
 | [两层二元插补](methods/multilevel-binary.md) | mice 3.19.0、lme4 2.0-1 | 6 组拟合，有相关随机斜率和秩亏协方差，核对三种随机效应策略的联合分布 |
 | [非随机缺失插补](methods/mnar-imputation.md) | mice 3.19.0 | 3 组连续和二元偏移，对照抽样均值及固定种子下偏移的作用 |
-| [抽样加权 Cox](methods/survey-cox.md) | survey 4.5 | 12 个方案，核对加权似然、区间、调查域、多阶段 Taylor 方差、孤立 PSU 与设计自由度 |
-| [调查加权 Cox 预测](methods/survey-cox-prediction.md) | survey 4.5、survival 3.8-6 | 3 个设计；公开曲线兼容口径，以及按 R 权重扰动重拟合校验的生存概率与设计标准误 |
+| [抽样加权 Cox](methods/survey-cox.md) | survey 4.5 | 16 个方案，核对加权似然、区间、调查域、多阶段 Taylor 方差、孤立 PSU 与起止时间风险集 |
+| [调查加权 Cox 预测](methods/survey-cox-prediction.md) | survey 4.5、survival 3.8-6 | 7 个设计，含起止时间、公开曲线兼容口径及 R 权重扰动重拟合的生存和设计标准误 |
 | [两阶段调查](methods/survey-twophase.md) | survey 4.5 | 10 种设计的均值和总量，含交叉分层、两级整群与普查 |
 | [重复权重调查设计](methods/survey-replicates.md) | survey 4.5 | 14 组均值、总量、复制估计、协方差、标准误和自由度 |
 | [调查权重校准](methods/survey-calibration.md) | survey 4.5 | 15 组线性、raking 和 logit，有界、重复权重和一阶段校准总量 |

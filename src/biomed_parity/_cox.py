@@ -1,8 +1,15 @@
-"""Shared partial likelihood for grouped right-censored Cox models."""
+"""Shared partial likelihood for grouped Cox models."""
 
 from dataclasses import dataclass
 
 import numpy as np
+
+
+@dataclass(frozen=True)
+class _EntryWindows:
+    descending_rows: np.ndarray
+    removed_offsets: np.ndarray
+    first_excluded_group: np.ndarray
 
 
 @dataclass
@@ -12,13 +19,24 @@ class _RiskSets:
     weights: np.ndarray
     starts: np.ndarray
     order: np.ndarray
+    entry: _EntryWindows | None = None
 
     @classmethod
-    def build(cls, times, status, design, weights, indices):
+    def build(cls, times, status, design, weights, indices, *, entry=None):
         order = indices[np.argsort(-times[indices], kind="stable")]
         sorted_times = times[order]
         starts = np.r_[0, np.flatnonzero(np.diff(sorted_times)) + 1, len(order)]
-        return cls(design[order], status[order], weights[order], starts, order)
+        windows = None
+        if entry is not None:
+            entry = entry[order]
+            by_entry = np.argsort(-entry, kind="stable")
+            group_times = sorted_times[starts[:-1]]
+            # The counting-process risk set is open at each row's entry.
+            windows = _EntryWindows(
+                by_entry, np.r_[0, np.searchsorted(-entry[by_entry], -group_times, side="right")],
+                np.searchsorted(-group_times, -entry, side="left"),
+            )
+        return cls(design[order], status[order], weights[order], starts, order, windows)
 
     def evaluate(self, beta, ties, *, linearize=False):
         eta = self.design @ beta
@@ -41,6 +59,15 @@ class _RiskSets:
             risk_sum += row_risk.sum()
             risk_first += row_risk @ rows
             risk_second += rows.T @ (row_risk[:, None] * rows)
+            if self.entry is not None:
+                start, end = self.entry.removed_offsets[index:index + 2]
+                leaving = self.entry.descending_rows[start:end]
+                if leaving.size:
+                    leaving_risk = risk[leaving]
+                    leaving_design = self.design[leaving]
+                    risk_sum -= leaving_risk.sum()
+                    risk_first -= leaving_risk @ leaving_design
+                    risk_second -= leaving_design.T @ (leaving_risk[:, None] * leaving_design)
             death = self.status[left:right]
             number_deaths = int(death.sum())
             if not number_deaths:
@@ -92,10 +119,13 @@ class _RiskSets:
         group_hazard = np.cumsum(hazard[::-1])[::-1]
         group_mean = np.cumsum(hazard_mean[::-1], axis=0)[::-1]
         counts = np.diff(self.starts)
-        score_rows -= risk[:, None] * (
-            self.design * np.repeat(group_hazard, counts)[:, None]
-            - np.repeat(group_mean, counts, axis=0)
-        )
+        row_hazard = np.repeat(group_hazard, counts)
+        row_mean = np.repeat(group_mean, counts, axis=0)
+        if self.entry is not None:
+            excluded = self.entry.first_excluded_group
+            row_hazard -= np.r_[group_hazard, 0.][excluded]
+            row_mean -= np.vstack((group_mean, np.zeros(dimension)))[excluded]
+        score_rows -= risk[:, None] * (self.design * row_hazard[:, None] - row_mean)
         return score_rows
 
 
