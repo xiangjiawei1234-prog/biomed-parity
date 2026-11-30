@@ -33,7 +33,7 @@ print(result.gap.estimate, result.gap.pointwise_interval)
 
 `predicted`、`observed` 和 `gap` 各包含原始估计、重复抽样值、有效次数、标准误、逐组百分位区间和固定网格同时区间。`gap` 按同一轮的观测风险减预测风险计算，保留二者的相关性。同时区间使用原始结果有限的各组，仅纳入这些组均有效的重复，再取各轮最大绝对偏差的分位数。只重抽验证队列且需固定原近邻时，见 [条件校准区间](competing-calibration-bootstrap.md)。
 
-R 4.5.3 对四个场景的 40 次固定重抽样进行了对照。每轮用 R `lm` 重估预测，并以 `prodlim` 和独立逐次删除计算核对 Aalen–Johansen 与伪值。场景含两个队列同时或各自重抽、空风险组、随访不足和两个目标原因。重复校准差最大绝对差为 `2.00e-15`。重新拟合模型的连续近邻校准仍待验证。
+R 4.5.3 对四个场景的 40 次固定重抽样进行了对照。每轮用 R `lm` 重估预测，并以 `prodlim` 和独立逐次删除计算核对 Aalen–Johansen 与伪值。场景含两个队列同时或各自重抽、空风险组、随访不足和两个目标原因。重复校准差最大绝对差为 `2.00e-15`。重拟合模型的连续近邻曲线及区间见[连续校准](competing-calibration-refitted.md)。
 
 ~~~bash
 R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 \
