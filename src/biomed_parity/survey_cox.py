@@ -8,6 +8,7 @@ from numpy.typing import ArrayLike, NDArray
 from scipy.stats import norm
 
 from ._cox import _RiskSets, _fit_likelihood
+from ._survey_cox_path import SurveyCoxPathPrediction, _predict_survival_path
 from ._survey_cox_predict import SurveyCoxPrediction, _SurveyCoxPredictionState, _predict_survival
 from ._survey_taylor import _design_codes, _design_df, _recursive_variance
 from ._survival_inputs import _encode_labels, _event_vector, _fix_near_ties, _numeric_vector
@@ -57,6 +58,16 @@ class SurveyCoxModel(SurveyCoxResult):
         """
         return _predict_survival(
             self._prediction_state, self.coefficients, self.covariance, covariates, times, model_strata, se, convention,
+        )
+
+    def predict_survival_path(
+        self, start: ArrayLike, stop: ArrayLike, covariates: ArrayLike, *,
+        path_ids: ArrayLike | None = None, model_strata: ArrayLike | None = None,
+        times: ArrayLike | None = None, se: bool = True,
+    ) -> SurveyCoxPathPrediction:
+        """Predict along nonoverlapping covariate intervals with joint Taylor standard errors."""
+        return _predict_survival_path(
+            self._prediction_state, self.coefficients, start, stop, covariates, path_ids, model_strata, times, se,
         )
 
 

@@ -8,6 +8,7 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from ._cox import _fit_likelihood
+from ._survey_cox_path import SurveyCoxPathPrediction, _predict_survival_path
 from ._survey_cox_predict import SurveyCoxPrediction, _CoxPredictionData, _predict_survival
 from ._survey_taylor import _design_codes, _design_df
 from .survey_cox import SurveyCoxResult, _check_cox_options, _cox_result, _cox_rows, _domain
@@ -51,6 +52,16 @@ class SurveyTwoPhaseCoxModel(SurveyTwoPhaseCoxResult):
         """Return fixed-profile survival with two-phase design uncertainty."""
         return _predict_survival(
             self._prediction_state, self.coefficients, self.covariance, covariates, times, model_strata, se, convention,
+        )
+
+    def predict_survival_path(
+        self, start: ArrayLike, stop: ArrayLike, covariates: ArrayLike, *,
+        path_ids: ArrayLike | None = None, model_strata: ArrayLike | None = None,
+        times: ArrayLike | None = None, se: bool = True,
+    ) -> SurveyCoxPathPrediction:
+        """Predict along covariate intervals with joint two-phase design uncertainty."""
+        return _predict_survival_path(
+            self._prediction_state, self.coefficients, start, stop, covariates, path_ids, model_strata, times, se,
         )
 
 

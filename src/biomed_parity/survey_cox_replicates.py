@@ -7,6 +7,7 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from ._cox import _fit_likelihood
+from ._survey_cox_path import _path_grid, _predict_paths
 from ._survey_cox_predict import SurveyCoxPrediction, _CoxPredictionData, _predict_survival, _profile_codes
 from .survey_cox import SurveyCoxResult, _check_cox_options, _cox_result, _cox_rows, _domain
 from .survey_replicates import SurveyReplicateDesign, _replicate_covariance, _replicate_deviations
@@ -31,6 +32,13 @@ class SurveyReplicateCoxPrediction(SurveyCoxPrediction):
     replicate_cumulative_hazard: NDArray[np.float64] | None
     variance_center: NDArray[np.float64] | None
     valid_replicates: NDArray[np.bool_] | None
+
+
+@dataclass(frozen=True)
+class SurveyReplicateCoxPathPrediction(SurveyReplicateCoxPrediction):
+    """Survival histories and their design covariance over Cox replicate fits."""
+
+    path_ids: tuple
 
 
 @dataclass(frozen=True)
@@ -64,23 +72,52 @@ class SurveyReplicateCoxModel(SurveyReplicateCoxResult):
         scale use the delta method. A full covariance matrix orders all times
         for the first profile before those for the second, and so on.
         """
+        self._check_prediction_options(se, full_covariance, return_replicates)
+        state = self._prediction_state
+
+        def point_curve(data, coefficients, grid):
+            return _predict_survival(data, coefficients, None, covariates, grid, model_strata, False, "linearization")
+
+        point = point_curve(state.full, self.coefficients, times)
+        requested = _profile_codes(state.full.model_levels, model_strata, point.survival.shape[0], False)
+        return self._replicate_curves(point, point_curve, requested, se, full_covariance, return_replicates)
+
+    def predict_survival_path(
+        self, start: ArrayLike, stop: ArrayLike, covariates: ArrayLike, *,
+        path_ids: ArrayLike | None = None, model_strata: ArrayLike | None = None,
+        times: ArrayLike | None = None, se: bool = True, full_covariance: bool = False,
+        return_replicates: bool = False,
+    ) -> SurveyReplicateCoxPathPrediction:
+        """Predict along nonoverlapping covariate intervals on each replicate."""
+        self._check_prediction_options(se, full_covariance, return_replicates)
+        state = self._prediction_state
+        plan = _path_grid(state.full, self.coefficients.size, start, stop, covariates, path_ids, model_strata, times)
+
+        def path_curve(data, coefficients, _):
+            return _predict_paths(data, coefficients, plan, False)
+
+        point = _predict_paths(state.full, self.coefficients, plan, False)
+        estimate = self._replicate_curves(point, path_curve, np.unique(plan.model_codes),
+                                          se, full_covariance, return_replicates)
+        return SurveyReplicateCoxPathPrediction(**vars(estimate), path_ids=plan.ids)
+
+    @staticmethod
+    def _check_prediction_options(se, full_covariance, return_replicates):
         if not all(isinstance(value, (bool, np.bool_)) for value in (se, full_covariance, return_replicates)):
             raise ValueError("se, full_covariance and return_replicates must be Boolean")
         if full_covariance and not se:
             raise ValueError("full_covariance requires se=True")
+
+    def _replicate_curves(self, point, evaluate, requested, se, full_covariance, return_replicates):
         state = self._prediction_state
-        point = _predict_survival(state.full, self.coefficients, None, covariates, times, model_strata,
-                                  False, "linearization")
         covariance = error = variance = center = replicates = valid = None
         if se or return_replicates:
-            requested = _profile_codes(state.full.model_levels, model_strata, point.survival.shape[0], False)
             replicates = np.full((len(self.replicate_estimates), *point.survival.shape), np.nan)
             for index, beta in enumerate(self.replicate_estimates):
                 if np.isfinite(beta).all():
                     replicate = _replicate_prediction(state, index, requested)
                     if replicate is not None:
-                        curve = _predict_survival(replicate, beta, None, covariates, point.time, model_strata,
-                                                  False, "linearization")
+                        curve = evaluate(replicate, beta, point.time)
                         replicates[index] = curve.cumulative_hazard
             valid = np.isfinite(replicates).all(axis=(1, 2))
         if se:
