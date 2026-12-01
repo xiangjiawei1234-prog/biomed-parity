@@ -127,7 +127,7 @@
 | 抽样调查 | `survey_brr.brr_replicate_design`、`brr_hadamard` | survey 4.5 | 17 组 BRR/Fay 设计与处理规则，186 个自动矩阵逐元素对照 |
 | 抽样调查 | `survey_bootstrap.as_svrepdesign` | survey 4.5 | 10 组 Canty–Davison、Rao–Wu、Preston 权重生成，含确定性 PSU 和三阶段设计 |
 | 抽样调查 | `survey_antal_tille.antal_tille_bootstrap_design` | svrep 0.9.2、sampling 2.11、survey 4.5 | 四种重复因子分布和 11 轮分层整群推断，含必入 PSU 与不等概率抽样 |
-| 抽样调查 | `survey_glm.svyglm`、`survey_glm_taylor.svyglm_taylor` | survey 4.5 | 18 组标准分布及链接对照，覆盖二项比例、逆高斯、重复权重与 Taylor 预测 |
+| 抽样调查 | `survey_glm.svyglm`、`survey_glm_taylor.svyglm_taylor` | survey 4.5、MASS | 27 组分布及链接对照，覆盖二项比例、逆高斯、准似然、固定形状负二项和设计预测 |
 | 抽样调查 | `survey_pps_bootstrap.pps_bootstrap_design` | svrep 0.9.2、survey 4.5 | 单阶段与两阶段 PPS/SRS 重复权重，21 次固定重复，含次级层、必入 PSU 与调整权重 |
 | 抽样调查 | `survey_rwyb.rwyb_bootstrap_design` | svrep 0.9.2、survey 4.5 | 任意嵌套阶段的 SRS、PPS 和 Poisson 重复权重，48 次固定重复，含同阶段分层混用及两种放回口径 |
 | 抽样调查 | `survey_glm.svyglm` | survey 4.5 | 7 组重复权重 Gaussian 与二元 quasibinomial 回归 |

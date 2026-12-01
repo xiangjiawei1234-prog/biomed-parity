@@ -147,7 +147,7 @@ def test_discards_zero_weight_replicate_without_rescaling_valid_replicates():
         ({"values": [1, 0, np.nan, 0], "na_rm": False}, "missing values"),
         ({"offset": [np.nan] * 4}, "no complete rows"),
         ({"covariates": [1, 1, 1, 1]}, "rank deficient"),
-        ({"family": "negative_binomial"}, "family must be"),
+        ({"family": "negative_binomial"}, "finite positive theta"),
         ({"family": "quasibinomial", "maxit": 1}, "did not converge"),
         ({"design": svrepdesign([[0, 0]] * 4)}, "no replicate"),
         ({"design": svrepdesign([[1, 1]] * 4, [1, 1, -1, 1])}, "nonnegative"),

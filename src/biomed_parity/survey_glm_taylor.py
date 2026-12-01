@@ -17,6 +17,7 @@ from .survey_glm import (
     _model_inputs,
     _model_link,
     _model_start,
+    _model_variance,
     _numeric,
     _response_and_trials,
     _weighted_fit,
@@ -123,7 +124,7 @@ class SurveyTaylorGLMResult:
             margin = student_t.isf((1 - confidence_level) / 2, self.inference_df) * errors
             return SurveyTaylorGLMPrediction(prediction, errors, prediction - margin, prediction + margin, covariance)
 
-def _score_and_pearson(y, fitted, weights, family, working_score):
+def _score_and_pearson(y, fitted, weights, family, working_score, theta):
     residual = y - fitted
     if family == "gamma":
         pearson = residual / fitted
@@ -133,7 +134,7 @@ def _score_and_pearson(y, fitted, weights, family, working_score):
         pearson = residual
     else:
         score = weights * residual
-        variance = _family_variance(fitted, family)
+        variance = _family_variance(fitted, family, theta)
         pearson = np.divide(residual, np.sqrt(variance), where=variance > 0, out=np.zeros_like(residual))
     return (score if working_score is None else working_score), pearson
 
@@ -175,6 +176,8 @@ def svyglm_taylor(
     maxit: int = 25,
     link: str | None = None,
     start: ArrayLike | None = None,
+    variance: str | None = None,
+    theta: float | None = None,
 ) -> SurveyTaylorGLMResult:
     """Fit a weighted GLM with stratified, possibly multistage Taylor inference.
 
@@ -189,8 +192,11 @@ def svyglm_taylor(
     Gamma models default to the log link. Use ``link="identity"`` or
     ``link="inverse"`` for alternative links. ``start`` may provide an
     initial coefficient vector for the iterative fit.
+    Use ``variance`` for a named quasi variance function and ``theta`` for
+    the fixed shape of the negative binomial model.
     """
     link = _model_link(family, link)
+    variance_family = _model_variance(family, variance, theta)
     if lonely_psu not in ("fail", "remove", "certainty", "adjust", "average"):
         raise ValueError("lonely_psu must be fail, remove, certainty, adjust, or average")
     if not all(isinstance(flag, (bool, np.bool_)) for flag in (intercept, na_rm, rescale, ultimate_cluster)):
@@ -229,7 +235,7 @@ def svyglm_taylor(
     included = selected & complete
     if not included.any():
         raise ValueError("no complete rows remain for the model")
-    y, trials = _response_and_trials(y[included], family)
+    y, trials = _response_and_trials(y[included], family, variance_family)
     matrix, offsets, case = x[included], off[included], case[included]
     if np.any(case < 0):
         raise ValueError("case_weights must be nonnegative")
@@ -247,9 +253,10 @@ def svyglm_taylor(
             prior *= trials
     estimate, naive, fitted, deviance, _, working_score = _weighted_fit(
         matrix, y, prior, offsets, family, epsilon, maxit, start=start, initial_trials=trials, link=link,
+        variance_family=variance_family, theta=theta,
     )
 
-    scores, pearson = _score_and_pearson(y, fitted, prior, family, working_score)
+    scores, pearson = _score_and_pearson(y, fitted, prior, variance_family, working_score, theta)
     influence = np.zeros((n, matrix.shape[1]))
     influence[included] = np.einsum("ij,jk,i->ik", matrix, naive, scores)
     covariance = _recursive_variance(

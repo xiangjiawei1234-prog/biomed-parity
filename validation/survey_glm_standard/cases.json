@@ -16,5 +16,14 @@
   {"id":"binomial_identity", "family":"binomial", "link":"identity", "design":"taylor", "base":0.54},
   {"id":"quasi_identity", "family":"quasibinomial", "link":"identity", "design":"replicate", "base":0.54},
   {"id":"binomial_cloglog", "family":"binomial", "link":"cloglog", "design":"replicate", "base":-0.34},
-  {"id":"quasi_logit_proportions", "family":"quasibinomial", "link":"logit", "design":"taylor", "base":-0.23}
+  {"id":"quasi_logit_proportions", "family":"quasibinomial", "link":"logit", "design":"taylor", "base":-0.23},
+  {"id":"quasi_constant_log", "family":"quasi", "variance":"constant", "link":"log", "design":"taylor", "base":0.55},
+  {"id":"quasi_binary_cloglog", "family":"quasi", "variance":"mu(1-mu)", "link":"cloglog", "design":"replicate", "base":-0.26},
+  {"id":"quasi_mu_sqrt", "family":"quasi", "variance":"mu", "link":"sqrt", "design":"taylor", "base":1.61},
+  {"id":"quasi_mu2_inverse", "family":"quasi", "variance":"mu^2", "link":"inverse", "design":"replicate", "base":0.73},
+  {"id":"quasi_mu3_canonical", "family":"quasi", "variance":"mu^3", "link":"1/mu^2", "design":"taylor", "base":0.71},
+  {"id":"nb_log_small_shape", "family":"negative_binomial", "theta":0.48, "link":"log", "design":"taylor", "base":0.63},
+  {"id":"nb_log_large_shape", "family":"negative_binomial", "theta":55, "link":"log", "design":"replicate", "base":1.06},
+  {"id":"nb_identity", "family":"negative_binomial", "theta":2.7, "link":"identity", "design":"replicate", "base":2.44},
+  {"id":"nb_sqrt", "family":"negative_binomial", "theta":1.7, "link":"sqrt", "design":"taylor", "base":1.61}
 ]

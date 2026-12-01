@@ -14,18 +14,25 @@ reference <- function(case) {
     d$selected <- i %% 7L != 2L
     d$f1 <- .22 + .03 * d$h
     d$f2 <- .18 + .02 * d$p
-    fam <- do.call(case$family, list(case$link))
+    fam <- if (case$family == "quasi") {
+        do.call(quasi, list(link = case$link, variance = case$variance))
+    } else if (case$family == "negative_binomial") {
+        do.call(MASS::negative.binomial, list(theta = case$theta, link = case$link))
+    } else do.call(case$family, list(case$link))
     eta <- case$base + .08 * d$x - .07 * d$z + d$off
     mu <- fam$linkinv(eta)
-    if (case$family %in% c("binomial", "quasibinomial")) {
+    binomial <- case$family %in% c("binomial", "quasibinomial") || isTRUE(case$variance == "mu(1-mu)")
+    counts <- case$family %in% c("poisson", "quasipoisson", "negative_binomial") || isTRUE(case$variance == "mu")
+    if (binomial) {
         trials <- 9L + ((i * 5L) %% 17L)
         d$success <- round(trials * pmin(.98, pmax(.02, mu + .14 * sin(i * .89) + .10 * cos(i * 1.2))))
         d$failure <- trials - d$success
         d$y <- d$success / trials
-    } else if (case$family %in% c("poisson", "quasipoisson")) {
+    } else if (counts) {
         d$y <- pmax(0, round(mu + 1.7 * sin(i * 1.27) + .6 * cos(i * .62)))
     } else {
         d$y <- mu * exp(.32 * sin(i * 1.27) + .23 * cos(i * .62) - .06)
+        if (isTRUE(case$variance == "mu^2")) d$y[c(4L, 15L)] <- 0
     }
     grouped <- isTRUE(case$grouped)
     response <- if (grouped) "cbind(success, failure)" else "y"
@@ -83,4 +90,5 @@ reference <- function(case) {
 
 out <- setNames(lapply(cases, reference), vapply(cases, "[[", "", "id"))
 cat(jsonlite::toJSON(list(R = as.character(getRversion()), survey = as.character(packageVersion("survey")),
+                         MASS = as.character(packageVersion("MASS")),
                          results = out), digits = NA, auto_unbox = TRUE, pretty = TRUE), "\n", sep = "")

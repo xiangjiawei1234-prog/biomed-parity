@@ -78,7 +78,7 @@
 | [两阶段 PPS 重复权重](methods/survey-pps-two-stage.md) | svrep 0.9.2、survey 4.5 | 两阶段 PPS 与 SRS 共 21 次固定重复，含次级层、必入 PSU、次级普查和调整权重 |
 | [多阶段 Rao–Wu–Yue–Beaumont 重复权重](methods/survey-rwyb.md) | svrep 0.9.2、survey 4.5 | 6 个设计和 48 次固定重复，含同阶段分层混用、因子、分析权重及总量、均值和调查域推断 |
 | [Antal–Tillé 倍半 Bootstrap](methods/survey-antal-tille.md) | svrep 0.9.2、sampling 2.11、survey 4.5 | 4 组重复因子分布、最大熵交换对及 11 轮分层整群总量和均值 |
-| [调查 GLM 标准分布和链接](methods/survey-glm-standard.md) | survey 4.5 | 18 组二项、逆高斯及非默认链接，核对 Taylor、重复权重、调查域与预测协方差 |
+| [调查 GLM 分布和链接](methods/survey-glm-standard.md) | survey 4.5、MASS | 27 组标准分布、内置准似然方差和固定形状负二项，核对 Taylor、重复权重、调查域与预测 |
 | [重复权重 GLM](methods/survey-glm.md) | survey 4.5 | 7 组 Gaussian 和二元 quasibinomial，核对 17 个结果字段 |
 | [重复权重 GLM 的分布扩展](methods/survey-glm-families.md) | survey 4.5 | 8 组，含 Poisson、准 Poisson、Gamma 与分组准二项 |
 | [Gamma 恒等和倒数链接](methods/survey-gamma-links.md) | survey 4.5 | 8 组公开接口，含 Taylor、复制设计、偏移量与响应尺度协方差 |

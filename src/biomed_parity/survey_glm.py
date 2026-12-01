@@ -16,7 +16,8 @@ from .survey_replicates import SurveyReplicateDesign, _replicate_covariance
 
 _DEFAULT_LINKS = {
     "gaussian": "identity", "binomial": "logit", "quasibinomial": "logit", "poisson": "log",
-    "quasipoisson": "log", "gamma": "log", "inverse.gaussian": "1/mu^2",
+    "quasipoisson": "log", "gamma": "log", "inverse.gaussian": "1/mu^2", "quasi": "identity",
+    "negative_binomial": "log",
 }
 _BINOMIAL = {"binomial", "quasibinomial"}
 _POISSON = {"poisson", "quasipoisson"}
@@ -27,7 +28,11 @@ _LINKS = {
     "poisson": ("log", "identity", "sqrt"),
     "gamma": ("log", "identity", "inverse"),
     "inverse.gaussian": ("1/mu^2", "inverse", "identity", "log"),
+    "quasi": ("identity", "log", "inverse", "logit", "probit", "cauchit", "cloglog", "sqrt", "1/mu^2"),
+    "negative_binomial": ("log", "identity", "sqrt"),
 }
+_QUASI_VARIANCES = {"constant": "gaussian", "mu(1-mu)": "binomial", "mu": "poisson",
+                    "mu^2": "gamma", "mu^3": "inverse.gaussian"}
 _EPS = np.finfo(float).eps
 _PROBIT_LIMIT = -ndtri(_EPS)
 _CAUCHIT_LIMIT = -stdtrit(1, _EPS)
@@ -69,14 +74,32 @@ def _numeric(values, name):
 
 def _model_link(family, link):
     if not isinstance(family, str) or family not in _DEFAULT_LINKS:
-        raise ValueError("family must be gaussian, binomial, quasibinomial, poisson, quasipoisson, gamma, or inverse.gaussian")
+        raise ValueError(f"family must be one of {', '.join(_DEFAULT_LINKS)}")
     default = _DEFAULT_LINKS[family]
     if link is None:
         return default
-    acceptable = _LINKS[family.removeprefix("quasi")]
+    acceptable = _LINKS[family if family in _LINKS else family.removeprefix("quasi")]
     if not isinstance(link, str) or link not in acceptable:
         raise ValueError(f"link for {family} must be {', '.join(acceptable)}")
     return link
+
+
+def _model_variance(family, variance, theta):
+    if family == "quasi":
+        variance = "constant" if variance is None else variance
+        if not isinstance(variance, str) or variance not in _QUASI_VARIANCES:
+            raise ValueError(f"variance must be one of {', '.join(_QUASI_VARIANCES)}")
+        variance_family = _QUASI_VARIANCES[variance]
+    else:
+        if variance is not None:
+            raise ValueError("variance applies only to the quasi family")
+        variance_family = family
+    if family == "negative_binomial":
+        if not isinstance(theta, Real) or isinstance(theta, (bool, np.bool_)) or not np.isfinite(theta) or theta <= 0:
+            raise ValueError("negative_binomial requires a finite positive theta")
+    elif theta is not None:
+        raise ValueError("theta applies only to the negative_binomial family")
+    return variance_family
 
 
 def _model_start(start, size):
@@ -173,7 +196,7 @@ def _link_start(mean, link):
     return inverse**2 if link == "1/mu^2" else inverse
 
 
-def _family_variance(mean, family):
+def _family_variance(mean, family, theta=None):
     if family in _BINOMIAL:
         return mean * (1 - mean)
     if family in _POISSON:
@@ -182,10 +205,12 @@ def _family_variance(mean, family):
         return mean**2
     if family == "inverse.gaussian":
         return mean**3
+    if family == "negative_binomial":
+        return mean * (1 + mean / theta)
     return np.ones_like(mean)
 
 
-def _standard_deviance(y, mean, weights, family):
+def _standard_deviance(y, mean, weights, family, theta):
     if family in _POISSON:
         return _log_deviance(y, mean, weights, False)
     if family in _BINOMIAL:
@@ -193,6 +218,14 @@ def _standard_deviance(y, mean, weights, family):
         return 2 * np.sum(weights * terms)
     if family == "inverse.gaussian":
         return np.sum(weights * ((y - mean) / mean)**2 / y)
+    if family == "gamma":
+        log_ratio = np.log(np.where(y == 0, 1, y)) - np.log(mean)
+        return 2 * np.sum(weights * np.maximum(0.0, (y - mean) / mean - log_ratio))
+    if family == "negative_binomial":
+        change = (y - mean) / (mean + theta)
+        with np.errstate(divide="ignore"):
+            log_ratio = np.where(np.abs(change) < .5, np.log1p(change), np.log(y + theta) - np.log(mean + theta))
+        return 2 * np.sum(weights * (y * (np.log(np.maximum(1, y)) - np.log(mean)) - (y + theta) * log_ratio))
     return np.sum(weights * (y - mean)**2)
 
 
@@ -203,18 +236,29 @@ def _valid_mean(eta, mean, family, link):
         return False
     if family in _BINOMIAL:
         return np.all((mean > 0) & (mean < 1))
-    return np.all(mean > 0) if family in _POSITIVE_RESPONSE or family in _POISSON else True
+    if family in _POSITIVE_RESPONSE or family in _POISSON or family == "negative_binomial":
+        return np.all(mean > 0)
+    return True
 
 
 def _weighted_standard_fit(matrix, response, weights, offset, family, link, epsilon, maxit, tolerance,
-                           start, initial_trials):
+                           start, initial_trials, variance_family, theta):
     rows = weights > 0
     x, y, w, off = matrix[rows], response[rows], weights[rows], offset[rows]
     previous = start
     if start is None:
-        if family in _BINOMIAL:
+        if family == "quasi":
+            if variance_family in _BINOMIAL:
+                mean = np.clip(response, .001, .999)
+            elif variance_family == "gaussian":
+                mean = response
+            else:
+                mean = response + .1 * (response == 0)
+        elif family in _BINOMIAL:
             trials = weights if initial_trials is None else initial_trials
             mean = (trials * response + 0.5) / (trials + 1)
+        elif family == "negative_binomial":
+            mean = response + (response == 0) / 6
         else:
             mean = response + 0.1 if family in _POISSON else response
         with np.errstate(over="ignore", under="ignore", divide="ignore", invalid="ignore"):
@@ -223,13 +267,13 @@ def _weighted_standard_fit(matrix, response, weights, offset, family, link, epsi
         eta = _linear_predictor(matrix, start, offset)
     mean, derivative = _inverse_with_derivative(eta, link)
     label = f"{family} {link}-link"
-    if not _valid_mean(eta, mean, family, link):
+    if not _valid_mean(eta, mean, variance_family, link):
         raise _FitError(f"{label} requires valid starting means")
     with np.errstate(over="ignore", invalid="ignore"):
-        deviance = _standard_deviance(y, mean[rows], w, family)
+        deviance = _standard_deviance(y, mean[rows], w, variance_family, theta)
     for _ in range(maxit):
         with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
-            variance = _family_variance(mean[rows], family)
+            variance = _family_variance(mean[rows], variance_family, theta)
             target = eta[rows] - off + (y - mean[rows]) / derivative[rows]
             working = w * (derivative[rows] / np.sqrt(variance))**2
         if not np.isfinite(target).all() or not np.isfinite(working).all():
@@ -238,9 +282,9 @@ def _weighted_standard_fit(matrix, response, weights, offset, family, link, epsi
         for _ in range(maxit + 1):
             eta = _linear_predictor(matrix, coefficients, offset)
             mean, derivative = _inverse_with_derivative(eta, link)
-            if _valid_mean(eta, mean, family, link):
+            if _valid_mean(eta, mean, variance_family, link):
                 with np.errstate(over="ignore", invalid="ignore"):
-                    current = _standard_deviance(y, mean[rows], w, family)
+                    current = _standard_deviance(y, mean[rows], w, variance_family, theta)
                 if np.isfinite(current):
                     break
             if previous is None:
@@ -251,7 +295,7 @@ def _weighted_standard_fit(matrix, response, weights, offset, family, link, epsi
         if abs(current - deviance) / (0.1 + abs(current)) < epsilon:
             residual = y - mean[rows]
             with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
-                pearson = np.sum(w * (residual / np.sqrt(_family_variance(mean[rows], family)))**2)
+                pearson = np.sum(w * (residual / np.sqrt(_family_variance(mean[rows], variance_family, theta)))**2)
                 score = working * (residual / derivative[rows])
             if not np.isfinite(pearson) or not np.isfinite(score).all():
                 raise _FitError(f"{label} fit produced nonfinite diagnostics")
@@ -381,7 +425,8 @@ def _weighted_gamma_nonlog_fit(matrix, response, weights, offset, link, epsilon,
     raise _FitError(f"Gamma {link}-link fit did not converge")
 
 
-def _weighted_fit(matrix, response, weights, offset, family, epsilon, maxit, start=None, initial_trials=None, link=None):
+def _weighted_fit(matrix, response, weights, offset, family, epsilon, maxit, start=None, initial_trials=None, link=None,
+                  variance_family=None, theta=None):
     if not np.isfinite(weights).all():
         raise _FitError("prior model weights must be finite")
     inform = weights > 0
@@ -391,9 +436,10 @@ def _weighted_fit(matrix, response, weights, offset, family, epsilon, maxit, sta
     link = _DEFAULT_LINKS[family] if link is None else link
     if family == "gamma" and link in ("identity", "inverse"):
         return _weighted_gamma_nonlog_fit(matrix, response, weights, offset, link, epsilon, maxit, tolerance, start)
-    if family == "inverse.gaussian" or link != _DEFAULT_LINKS[family]:
+    if family in ("inverse.gaussian", "quasi", "negative_binomial") or link != _DEFAULT_LINKS[family]:
+        variance_family = family if variance_family is None else variance_family
         return _weighted_standard_fit(matrix, response, weights, offset, family, link, epsilon, maxit, tolerance,
-                                      start, initial_trials)
+                                      start, initial_trials, variance_family, theta)
 
     x, y, w, off = matrix[inform], response[inform], weights[inform], offset[inform]
     if family == "gaussian":
@@ -460,19 +506,23 @@ def _model_inputs(values, covariates, offset, n, intercept, family):
     return values, matrix, offsets
 
 
-def _response_and_trials(y, family):
+def _response_and_trials(y, family, variance_family):
     if y.ndim == 2:
         with np.errstate(over="ignore"):
             trials = y.sum(axis=1)
         if np.any(y < 0) or not np.isfinite(trials).all():
             raise ValueError("grouped binomial counts must be nonnegative with finite trial totals")
         return np.divide(y[:, 0], trials, out=np.zeros_like(trials), where=trials > 0), trials
-    if family in _BINOMIAL and np.any((y < 0) | (y > 1)):
+    if variance_family in _BINOMIAL and np.any((y < 0) | (y > 1)):
         raise ValueError("binomial response proportions must lie in [0, 1]")
-    if family in _POISSON and np.any(y < 0):
-        raise ValueError("Poisson responses must be nonnegative")
-    if family in _POSITIVE_RESPONSE and np.any(y <= 0):
-        label = "Gamma" if family == "gamma" else family
+    count_response = variance_family in _POISSON or family == "negative_binomial" or (
+        family == "quasi" and variance_family == "gamma"
+    )
+    if count_response and np.any(y < 0):
+        label = "Poisson" if family in _POISSON else family
+        raise ValueError(f"{label} responses must be nonnegative")
+    if not count_response and variance_family in _POSITIVE_RESPONSE and np.any(y <= 0):
+        label = "Gamma" if variance_family == "gamma" else variance_family
         raise ValueError(f"{label} responses must be strictly positive")
     return y, None
 
@@ -495,6 +545,8 @@ def svyglm(
     grouped_replication: str = "trials",
     link: str | None = None,
     start: ArrayLike | None = None,
+    variance: str | None = None,
+    theta: float | None = None,
 ) -> SurveyGLMResult:
     """Fit a replicate-weight generalized linear model.
 
@@ -507,6 +559,8 @@ def svyglm(
     ``rescale`` controls the full-sample prior weights used in diagnostics.
     Gamma models default to the log link and can use the identity or
     inverse link. Supply an initial coefficient vector via ``start``.
+    For ``family="quasi"`` specify the variance function by name. For
+    ``family="negative_binomial"`` supply the fixed shape ``theta``.
     Replicates start at the converged full-sample fit.
     A binomial or quasibinomial response gives proportions or a two-column
     matrix of successes and failures.
@@ -517,6 +571,7 @@ def svyglm(
     if not isinstance(design, SurveyReplicateDesign):
         raise TypeError("design must be a SurveyReplicateDesign")
     link = _model_link(family, link)
+    variance_family = _model_variance(family, variance, theta)
     if grouped_replication not in ("trials", "survey"):
         raise ValueError("grouped_replication must be 'trials' or 'survey'")
     if not all(isinstance(flag, (bool, np.bool_)) for flag in (intercept, na_rm)) or (
@@ -551,7 +606,7 @@ def svyglm(
     y, x, off = y[present], x[present], off[present]
     included = np.zeros(n, dtype=bool)
     included[np.flatnonzero(selected)[present]] = True
-    y, trials = _response_and_trials(y, family)
+    y, trials = _response_and_trials(y, family, variance_family)
 
     raw_weights = design.sampling_weights
     replicate_weights = design.analysis_weights[present]
@@ -569,6 +624,7 @@ def svyglm(
         prior = full_weights if trials is None else full_weights * trials
     coefficients, naive, fitted, deviance, pearson, _ = _weighted_fit(
         x, y, prior, off, family, epsilon, maxit, start=start, initial_trials=trials, link=link,
+        variance_family=variance_family, theta=theta,
     )
     # R resets zero-prior rows only with a one-dimensional binomial input.
     replicate_response = np.where(full_weights == 0, 0, y) if family in _BINOMIAL and trials is None else y
@@ -582,6 +638,7 @@ def svyglm(
                         prior *= trials
                 replicates[i] = _weighted_fit(
                     x, replicate_response, prior, off, family, epsilon, maxit, start=coefficients, link=link,
+                    variance_family=variance_family, theta=theta,
                 )[0]
             except _FitError:
                 continue

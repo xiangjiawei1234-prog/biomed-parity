@@ -20,6 +20,7 @@ def _fit(case, expected):
     data = expected["data"]
     options = dict(family=case["family"], link=case["link"], offset=data["offset"], subset=data["subset"],
                    start=data["start"], epsilon=1e-12, maxit=120)
+    options.update({name: case[name] for name in ("theta", "variance") if name in case})
     if case["design"] == "taylor":
         options.update(psu=data["psu"], strata=data["strata"], fpc=data["fpc"], case_weights=data["case_weights"])
         return svyglm_taylor(data["values"], data["covariates"], data["weights"], **options)
@@ -67,3 +68,17 @@ def test_inverse_gaussian_default_link_and_response_validation():
     np.testing.assert_array_equal(fit.coefficients, explicit.coefficients)
     with pytest.raises(ValueError, match="responses must be strictly positive"):
         svyglm_taylor([0, 1, 2], None, [1, 1, 1], family="inverse.gaussian")
+
+
+def test_quasi_and_negative_binomial_options():
+    data = EXPECTED["nb_log_large_shape"]["data"]
+    fit = svyglm_taylor(data["values"], data["covariates"], data["weights"], family="negative_binomial", theta=55)
+    explicit = svyglm_taylor(data["values"], data["covariates"], data["weights"],
+                            family="negative_binomial", link="log", theta=55)
+    np.testing.assert_array_equal(fit.coefficients, explicit.coefficients)
+    with pytest.raises(ValueError, match="only to the quasi"):
+        svyglm_taylor([0, 1, 2], None, [1, 1, 1], family="gaussian", variance="constant")
+    with pytest.raises(ValueError, match="variance must be one of"):
+        svyglm_taylor([1, 2, 3], None, [1, 1, 1], family="quasi", variance="mu^9")
+    with pytest.raises(ValueError, match="finite positive theta"):
+        svyglm_taylor([1, 2, 3], None, [1, 1, 1], family="negative_binomial", theta=0)

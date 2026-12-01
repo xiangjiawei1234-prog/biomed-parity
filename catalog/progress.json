@@ -256,8 +256,8 @@
         "完整与复制分析权重的绝对界、一阶段 Taylor 协方差与控制约束",
         "整群共同校准乘数、嵌套阶段局部总量、递归多阶段 Taylor 协方差",
         "Poisson、准 Poisson、Gamma 和分组准二项复制权重 GLM",
-        "五种 GLM 分布的单阶段与多阶段 Taylor 推断，含调查域及设计预测协方差",
-        "七种标准 GLM 分布的 R 链接、二项比例及分组、逆高斯、Taylor 与复制设计预测和推断",
+        "七种标准 GLM 分布的 R 链接、二项比例及分组与逆高斯，含单阶段及多阶段 Taylor、复制设计、调查域及预测",
+        "五种内置准似然方差及固定形状负二项族，含多种链接、两类设计方差与响应预测",
         "Gamma 恒等及倒数链接的 Taylor 与复制设计拟合、偏移量和响应尺度预测",
         "单阶段分层 PPS 不放回的 Rao–Wu–Yue–Beaumont Bootstrap，含群组、必入单位与分析权重",
         "两阶段 PPS 与 SRS 重复权重",
@@ -294,9 +294,7 @@
         "docs/methods/survey-rwyb.md",
         "validation/survey_rwyb_mixed/expected.json"
       ],
-      "remaining": [
-        "一般准似然及固定离散度的负二项族"
-      ]
+      "remaining": []
     },
     "mice-multiple-imputation": {
       "status": "native_validated",
