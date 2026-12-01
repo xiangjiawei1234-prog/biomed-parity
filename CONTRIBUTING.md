@@ -1,6 +1,6 @@
 # 贡献指南
 
-感谢关注 biomed-parity。本项目把生物医学统计方法从 R 迁移为可独立运行的 Python 实现，并保留可复现的 R 参考用例。欢迎通过 Issue 报告数值差异、文档问题或覆盖缺口，也欢迎提交 PR。
+欢迎通过 [GitHub Issues](https://github.com/xiangjiawei1234-prog/biomed-parity/issues) 报告数值差异、文档问题或覆盖缺口，也欢迎提交 Pull Request。
 
 ## 开发环境
 
@@ -12,17 +12,18 @@ python3 -m venv .venv
 .venv/bin/python -m pytest -q
 ```
 
-默认测试只依赖入库快照。如需实时 R 对照，本地需要 R 与对应 R 包：
+默认测试使用仓库里的数值快照。验证绘图时安装 `.[test,plot]`。实时对照所需的 R 包版本、库路径和命令见 [复现步骤](docs/validation.md#复现)。
 
-```sh
-Rscript --vanilla validation/install_r.R
-R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 .venv/bin/python -m pytest -q -W error
-```
+## 报告问题
+
+- 数值问题请附 Python 包版本、调用入口、最小可运行示例、实际结果和预期结果。与 R 比较时，一并提供 R 和参考包版本、对应的 R 调用及关键选项。
+- 文档问题请附页面或段落链接。希望增加方法时，请给出用例及参考的 R 函数、论文或手册。
+- 示例请使用合成或公开匿名数据，并固定随机种子或提供重采样索引。
 
 ## 新增或扩展方法
 
 1. 在 `catalog/methods.json` 中登记 R 入口、优先级、候选实现与官方来源，并补齐 `catalog/progress.json` 的状态字段。
-2. 明确估计目标与输入假设：参照组与因子顺序、删失与并列值、权重、区间、自由度、缺失值，以及不可估计时的返回行为。
+2. 说明估计目标、输入假设及不可估计时的行为。按方法记录分组顺序、删失与并列值、权重、区间、自由度及缺失值规则。
 3. 在 `src/biomed_parity/` 实现，仅依赖 NumPy 与 SciPy；公共接口需要简洁的英文 docstring。
 4. 在 `validation/<方法>/` 保存人工构造输入、`oracle.R` 参考脚本和 JSON/TSV 快照。快照应由脚本生成，不手改数值。
 5. 在 `tests/` 增加默认回归测试（读取快照）与 `BIOMED_R_PARITY=1` 的实时对照测试。
@@ -44,5 +45,5 @@ R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 .venv/bin/python -m pytest -q -W err
 ## 提交与许可
 
 - 提交信息用一句话说明改动目的，正文按需列出验证证据。
-- 提交 PR 前请确保 `pytest -q` 通过；改动数值路径时另行运行实时 R 对照。
+- 提交 PR 前运行默认测试。涉及数值计算的改动请运行对应的实时 R 对照，并在 PR 中附验证命令与结果。
 - 贡献按项目的 [MIT 许可证](LICENSE) 授权。

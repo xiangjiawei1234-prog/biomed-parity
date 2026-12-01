@@ -34,7 +34,7 @@ print(comparison.difference, comparison.p_value, comparison.confidence_interval)
 
 单 AUC 区间使用正态近似，截断至 [0, 1]。配对差值使用正态参考分布，区间保留原始边界。独立样本的标准误为两个 AUC 方差之和的平方根，以 Satterthwaite 自由度计算 t 分布尾概率。配对且差值方差为零时，统计量根据差值取 0 或带符号的无穷大。独立检验的方差和为零时，自由度及 p 值按 pROC 实测返回 `NaN`。配对差值方差为零且区间水平为 1 时，两侧端点均为 `NaN`。[pROC 参考手册](https://cran.r-project.org/web/packages/pROC/refman/pROC.html)
 
-本页接口覆盖完整、未平滑二分类 AUC 的 DeLong 推断。自动方向、百分比、部分 AUC 及 Bootstrap 对照见另一个方法页。因子等级推断、自动配对和缺失行删除、公式接口、诊断阈值、Venkatraman 检验、多分类和绘图属于后续范围。[部分 AUC 与 Bootstrap](roc-bootstrap.md)
+本页接口覆盖完整、未平滑二分类 AUC 的 DeLong 推断。调用前请明确二元标签，按研究设计处理缺失值并对齐配对受试者。自动方向、百分比、部分 AUC 及 Bootstrap 见 [部分 AUC 与 Bootstrap](roc-bootstrap.md)。其他 ROC 入口见 [诊断阈值](roc-thresholds.md)、[Venkatraman 全曲线检验](roc-venkatraman.md)、[多分类 AUC](roc-multiclass.md)和 [ROC 绘图](roc-plot.md)。
 
 ## Python 候选的差异
 

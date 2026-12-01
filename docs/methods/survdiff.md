@@ -53,4 +53,4 @@ Rscript --vanilla validation/survival/oracle.R validation/survival/cases.json
 
 ## 兼容范围
 
-迁移覆盖 `survdiff` 的右删失多样本和单样本统计计算。R 公式、`model.frame`、S3 打印和 `subset` / `na.action` 的表达式处理由上游数据准备替代。R `survdiff` 的输入限制为右删失，计数过程、多状态、区间删失和延迟入组需要其各自的统计方法。寿命表生成的对应方法是 `survival::survexp`，另有独立的迁移工作量。官方资料另列了 [lifelines 的多组加权 log-rank 检验](https://lifelines.readthedocs.io/en/latest/lifelines.statistics.html#lifelines.statistics.multivariate_logrank_test) 和 [statsmodels 的分层两组接口](https://www.statsmodels.org/stable/generated/statsmodels.duration.survfunc.survdiff.html)。
+迁移覆盖 `survdiff` 的右删失多样本和单样本统计计算。数组入口接收已筛选且按行对齐的数据。列名、分组、子集与缺失值处理见 [公式入口](survdiff-formula.md)，文本结果见 [报告入口](survdiff-reporting.md)。计数过程、多状态、区间删失和延迟入组需要各自的统计方法。寿命表生成对应 `survival::survexp`，属于独立工作。其他 Python 接口见 [lifelines 多组加权 log-rank](https://lifelines.readthedocs.io/en/latest/lifelines.statistics.html#lifelines.statistics.multivariate_logrank_test) 和 [statsmodels 分层两组接口](https://www.statsmodels.org/stable/generated/statsmodels.duration.survfunc.survdiff.html)。

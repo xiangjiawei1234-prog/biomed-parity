@@ -1,8 +1,19 @@
-# 本地验证记录
+# 验证与复现
 
-0.4.0 之后的开发快照 `82080cb` 在启用实时 R 对照后通过 2,640 项测试，24 项可选 Matplotlib 测试在基础运行中跳过。主环境与最低依赖环境的默认套件各通过 2,481 项，跳过 183 项可选或实时检查。wheel 和源码包均构建成功。绘图专项在两个 Matplotlib 环境分别通过 49 项。
+## 发布验证
 
-在 macOS arm64 本机运行。主要环境为 Python 3.12.7、NumPy 2.1.3、SciPy 1.14.1 和 R 4.5.3。在 0.4.0 发布提交上启用实时 R 对照并将 Python 警告视为错误，**2,259 项测试通过**；28 项实时 R 测试因本机可选参考包缺失或版本不符按配置跳过。默认套件有 **2,138 项通过**，149 项实时 R 测试按配置跳过。该版本的 wheel 和源码包构建成功。下列专项证据包含此提交之前的迁移，参考输入使用人工构造数据。
+| 版本 | 默认套件 | 实时 R 对照 |
+| --- | --- | --- |
+| [0.5.0](https://github.com/xiangjiawei1234-prog/biomed-parity/releases/tag/v0.5.0) | 2,488 项通过，184 项跳过。Linux CI 覆盖 Python 3.11、3.12 和 3.13。 | 2,672 项通过，含绘图测试。 |
+| [0.4.0](https://github.com/xiangjiawei1234-prog/biomed-parity/releases/tag/v0.4.0) | 2,138 项通过，149 项实时测试按配置跳过。 | 2,259 项通过。28 项因本机参考包缺失或版本不同而跳过。 |
+
+上述实时对照在 macOS arm64 上运行，主要环境为 Python 3.12.7、NumPy 2.1.3、SciPy 1.14.1 和 R 4.5.3，Python 警告按错误处理。两个版本均构建了 wheel 和源码包。`0.5.0` 另从 PyPI 安装验证并运行了 README 示例。[0.5.0 CI](https://github.com/xiangjiawei1234-prog/biomed-parity/actions/runs/46632088423) · [PyPI 发布记录](https://github.com/xiangjiawei1234-prog/biomed-parity/actions/runs/46632907439)
+
+开发快照 `82080cb` 的实时对照通过 2,640 项，跳过 24 项绘图测试。主要环境和最低依赖环境的默认套件各通过 2,481 项，跳过 183 项。绘图专项在两个 Matplotlib 环境分别通过 49 项，wheel 和源码包均构建成功。
+
+## 方法对照
+
+各方法的参考输入使用人工构造数据。版本、统计口径和容差见对应方法页。
 
 | 统计入口 | R 参考 | 覆盖 |
 | --- | --- | --- |
@@ -161,14 +172,49 @@
 
 ## 复现
 
-在仓库根目录执行以下几步。R 安装脚本补齐本地参考包并输出版本。参考快照已记录生成时的 R 与包版本。
+以下命令在仓库根目录运行。复现某个发布版本时，请先检出对应标签。[版本记录](https://github.com/xiangjiawei1234-prog/biomed-parity/releases)
+
+### Python 快照测试
 
 ```sh
 python3 -m venv .venv
-.venv/bin/python -m pip install -r validation/requirements-python312.txt
-.venv/bin/python -m pip install -e .
-Rscript --vanilla validation/install_r.R
-R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 .venv/bin/python -m pytest -q -W error
+.venv/bin/python -m pip install -e '.[test]'
+.venv/bin/python -m pytest -q
 ```
 
-省略 `BIOMED_R_PARITY=1` 可在仅有 Python 的环境中比较入库 R 快照。对 R 参考包的升级分别运行实时对照，检查异常行为和数据差异再更新参考快照。
+需要绘图测试时，安装 `.[test,plot]`。需要复用已记录的 Python 3.12 依赖版本时，先安装 [依赖版本清单](../validation/requirements-python312.txt)。
+
+### 单个方法的实时 R 对照
+
+本机安装 R 后，按方法页安装相应的参考包。以生存曲线比较为例，所需包为 `survival` 和 `jsonlite`，记录的 `survival` 版本为 `3.8-6`。[生存曲线比较](methods/survdiff.md#本地对照)
+
+```sh
+mkdir -p .r-lib
+R_LIBS_USER="$PWD/.r-lib" Rscript --vanilla - <<'RS'
+packages <- c("survival", "jsonlite")
+missing <- packages[!vapply(packages, requireNamespace, logical(1), quietly = TRUE)]
+if (length(missing)) {
+    install.packages(missing, lib = Sys.getenv("R_LIBS_USER"), repos = "https://cloud.r-project.org")
+}
+RS
+R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 .venv/bin/python -m pytest -q -W error tests/test_survival.py
+```
+
+### 完整实时对照
+
+先运行 `Rscript --vanilla validation/install_r.R` 补齐基础参考包并查看版本。脚本安装缺少的依赖，参考快照记录生成时使用的版本。将专项参考包安装到对应 R 库，并把下列表中的环境变量指向库目录。需要同时验证两个版本的同一 R 包时，用独立的库保留各个版本。
+
+| 环境变量 | 专项参考 |
+| --- | --- |
+| `BIOMED_GSDESIGN_REFERENCE_LIB` | gsDesign 4.0.0。[精确二项花费](methods/group-sequential-binomial-spending.md) |
+| `BIOMED_WLR_REFERENCE_LIB` | gsDesign2 1.2.0、npsurvSS 1.1.0。[加权 log-rank](methods/group-sequential-weighted-logrank.md) |
+| `BIOMED_MAXCOMBO_REFERENCE_LIB` | maxcombo 1.0、simtrial 1.1.0。[MaxCombo 检验](methods/maxcombo-test.md) |
+| `BIOMED_FLEXSURV_REFERENCE_LIB` | flexsurv 2.4.0。[相对生存](methods/royston-parmar-relative.md) |
+| `BIOMED_JMBAYES2_REFERENCE_LIB` | JMbayes2 0.6-6。[联合模型动态预测](methods/joint-prediction.md) |
+| `BIOMED_REGPO_REFERENCE_LIB` | regPOspline 0.1.1。[比例优势 I 样条](methods/interval-odds-spline.md) |
+
+设置好相应库路径后运行完整套件。核对参考包升级时，先运行受影响的方法并检查数值差异，再更新快照。
+
+```sh
+R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 .venv/bin/python -m pytest -q -W error
+```

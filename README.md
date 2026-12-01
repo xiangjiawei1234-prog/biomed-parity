@@ -1,7 +1,7 @@
 # biomed-parity
 
 [![PyPI](https://img.shields.io/pypi/v/biomed-parity.svg)](https://pypi.org/project/biomed-parity/)
-[![CI](https://github.com/xiangjiawei1234-prog/biomed-parity/actions/workflows/ci.yml/badge.svg)](https://github.com/xiangjiawei1234-prog/biomed-parity/actions/workflows/ci.yml)
+[![CI](https://github.com/xiangjiawei1234-prog/biomed-parity/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/xiangjiawei1234-prog/biomed-parity/actions/workflows/ci.yml?query=branch%3Amain)
 [![MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/xiangjiawei1234-prog/biomed-parity/blob/main/LICENSE)
 
 biomed-parity 用 Python 实现一组生物医学统计方法，适用于将分析流程从 R 迁到 Python、复现既有结果或核对统计口径。常规计算仅依赖 NumPy 和 SciPy，无需安装 R。方法文档记录对应的 R 调用、版本、数值对照与已知差异。
@@ -10,7 +10,7 @@ biomed-parity 用 Python 实现一组生物医学统计方法，适用于将分�
 
 ## 安装
 
-需要 Python 3.11 或更高版本。
+需要 Python 3.11 或更高版本。GitHub CI 覆盖 Python 3.11、3.12 和 3.13。
 
 ```sh
 python -m pip install biomed-parity
@@ -41,6 +41,8 @@ print(f"chi2={result.statistic:.3f}, df={result.df}, p={result.pvalue:.4f}")
 # chi2=6.118, df=1, p=0.0134
 ```
 
+分层、事件并列与组别顺序见 [生存曲线比较](https://github.com/xiangjiawei1234-prog/biomed-parity/blob/main/docs/methods/survdiff.md)。
+
 ### 估计 ROC AUC 和置信区间
 
 标签 `1` 表示病例，`0` 表示对照。默认分数越高越倾向于病例。
@@ -55,6 +57,8 @@ result = delong_auc(
 print(round(result.auc, 3), tuple(round(x, 3) for x in result.confidence_interval))
 # 0.833 (0.517, 1.0)
 ```
+
+配对及独立样本的 AUC 比较见 [DeLong 推断](https://github.com/xiangjiawei1234-prog/biomed-parity/blob/main/docs/methods/roc-delong.md)。
 
 ## 方法与文档
 
@@ -85,13 +89,10 @@ python3 -m venv .venv
 .venv/bin/python -m pytest -q
 ```
 
-安装 R 后，可在同一源码目录运行实时对照，例如复核生存曲线比较。各方法所需的 R 包版本及独立 R 库设置见对应方法文档。
-
-```sh
-Rscript --vanilla validation/install_r.R
-R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 .venv/bin/python -m pytest -q -W error tests/test_survival.py
-```
+实时 R 对照可按方法单独运行。参考包安装、版本要求和运行命令见 [复现步骤](https://github.com/xiangjiawei1234-prog/biomed-parity/blob/main/docs/validation.md#复现)。
 
 ## 贡献与许可
 
-项目处于 Alpha 阶段，面向研究与方法复现。欢迎提交数值差异、覆盖需求或文档问题。[提交 Issue](https://github.com/xiangjiawei1234-prog/biomed-parity/issues) · [贡献指南](https://github.com/xiangjiawei1234-prog/biomed-parity/blob/main/CONTRIBUTING.md) · [版本记录](https://github.com/xiangjiawei1234-prog/biomed-parity/releases) · [MIT 许可证](https://github.com/xiangjiawei1234-prog/biomed-parity/blob/main/LICENSE)
+项目处于 Alpha 阶段，面向研究与方法复现，采用 [MIT 许可证](https://github.com/xiangjiawei1234-prog/biomed-parity/blob/main/LICENSE)。
+
+欢迎提交数值差异、覆盖需求或文档问题。[提交 Issue](https://github.com/xiangjiawei1234-prog/biomed-parity/issues) · [贡献指南](https://github.com/xiangjiawei1234-prog/biomed-parity/blob/main/CONTRIBUTING.md) · [版本记录](https://github.com/xiangjiawei1234-prog/biomed-parity/releases) · [发布流程](https://github.com/xiangjiawei1234-prog/biomed-parity/blob/main/RELEASING.md)

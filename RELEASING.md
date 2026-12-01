@@ -1,47 +1,38 @@
 # 发布流程
 
-本项目通过 PyPI 发布，推荐使用 GitHub Actions 与 PyPI Trusted Publishing（OIDC），无需在仓库中保存 API token。首次发布前需完成一次性配置，之后每个版本由 GitHub Release 或手动触发的 `Publish to PyPI` 工作流上传。
+项目通过 GitHub Actions 和 PyPI Trusted Publishing 发布。发布 GitHub Release 后，[Publish to PyPI](.github/workflows/publish.yml) 从标签构建 wheel 和源码包，检查元数据，再上传到 PyPI。
 
-## 一次性配置
+## 发布一个版本
 
-1. 注册 PyPI 账号并启用双因素认证（PyPI 强制要求）。
-2. 配置 Trusted Publisher（推荐）：
-   - 登录 PyPI，进入 Account settings → Publishing → Add a new pending publisher；
-   - PyPI Project Name：`biomed-parity`
-   - Owner：`xiangjiawei1234-prog`
-   - Repository name：`biomed-parity`
-   - Workflow name：`publish.yml`
-   - Environment name：`pypi`
-3. 使用 API token 发布时，在 PyPI 创建项目或账号级 token，通过环境变量 `UV_PUBLISH_TOKEN` 传给 `uv publish`。token 不得写入仓库、脚本或提交历史。
+1. 更新 [`src/biomed_parity/__init__.py`](src/biomed_parity/__init__.py) 中的 `__version__`。[`pyproject.toml`](pyproject.toml) 从该值读取包版本。
+2. 提交并推送到 `main`，等待该提交的 [CI](https://github.com/xiangjiawei1234-prog/biomed-parity/actions/workflows/ci.yml) 通过。涉及数值计算的变更时，按 [复现步骤](docs/validation.md#复现) 完成相应的实时对照。
+3. 为通过 CI 的提交创建 `v<版本号>` 标签，再发布 GitHub Release。发布前核对标签、包版本和提交对应关系。[GitHub Release 文档](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository)
+4. 检查 [Publish to PyPI 工作流](https://github.com/xiangjiawei1234-prog/biomed-parity/actions/workflows/publish.yml)。成功后，在 [PyPI 项目页](https://pypi.org/project/biomed-parity/#files) 确认该版本的 wheel 和源码包，并在干净环境中安装指定版本，核对 `biomed_parity.__version__` 且运行 README 示例。
 
-## 版本发布
+Release 标题使用版本号和本次用户可感知的主题。正文概括新增或变更的方法、修复、升级要求与验证结果，提供必要的详细文档链接。方法限制记录在相应的方法页。
 
-1. 修改版本号：编辑 `src/biomed_parity/__init__.py` 中的 `__version__`。`pyproject.toml` 通过 `tool.setuptools.dynamic` 读取该值。
-2. 提交并推送，确认 CI 通过。
-3. 在 GitHub 创建 Release，tag 与版本号对应（例如 `v0.2.0`），触发 `Publish to PyPI` 工作流。
-4. 也可在 Actions 页面手动运行 `Publish to PyPI`；或在本地执行：
+## Trusted Publisher 配置
 
-   ```sh
-   uv build
-   uvx twine check dist/*
-   UV_PUBLISH_TOKEN=<token> uv publish
-   ```
+需要维护发布授权时，在 PyPI 上依次打开项目的 **Manage** 和 **Publishing**，核对下列配置。[PyPI 项目授权文档](https://docs.pypi.org/trusted-publishers/adding-a-publisher/)
 
-5. 发布完成后检查 https://pypi.org/project/biomed-parity/ 与 `pip install biomed-parity`。
+| 字段 | 值 |
+| --- | --- |
+| PyPI 项目 | `biomed-parity` |
+| Repository owner | `xiangjiawei1234-prog` |
+| Repository name | `biomed-parity` |
+| Workflow name | `publish.yml` |
+| Environment name | `pypi` |
 
-## Release 说明的内容范围
+## 重试与本地打包
 
-Release 页面面向使用者，只写用户可感知的内容：
+上传失败时，先核对工作流日志和 PyPI 上已出现的文件。尚无文件上传时，可以重跑该工作流，或选择同一个标签手动运行 `Publish to PyPI`。若只缺部分分发包，核对版本和来源后补传缺失文件。PyPI 上已上传的分发文件不能覆盖，修正已经发布的内容须使用新版本。[PyPI 上传排错](https://docs.pypi.org/publishing/troubleshooting/)
 
-- 新增或变更的方法入口、接口与行为变化；
-- 修复的问题；
-- 验证数据（默认测试数、实时 R 对照版本）；
-- 升级注意事项与兼容性变化。
+要在本地检查发布包，从对应的发布提交构建到空目录。
 
-不写入内部维护工作，例如文档与 README 整理、CI 与发布流程调整、仓库设置、调研与进度记录。标题采用“版本号 + 用户可感知的主题”，无用户可感知变化时直接说明。描述平实客观，不使用宣传性措辞，不承诺未经验证的行为；已知限制与未覆盖范围保留在方法文档与 README 中，仅在影响升级时于 Release 说明。
+```sh
+artifacts=$(mktemp -d)
+uv build --out-dir "$artifacts"
+uvx twine check --strict "$artifacts"/*.whl "$artifacts"/*.tar.gz
+```
 
-## 注意事项
-
-- PyPI 的版本号与上传文件不可覆盖。发布后需要修改元数据或文档时，应提升版本号并发布新版本。
-- Trusted Publishing 仅接受配置中指定的 owner、仓库、工作流与 environment 发起的上传。
-- 首次发布版本为 `0.1.0`。
+需要使用 API token 补传时，从本地环境向 `uv publish` 提供 `UV_PUBLISH_TOKEN`，并指定待上传的文件。凭据只保存在本地的凭据存储中。
