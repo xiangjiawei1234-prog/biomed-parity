@@ -1,6 +1,6 @@
 # 本地验证记录
 
-0.4.0 之后的开发快照 `a68d17b` 在启用实时 R 对照后通过 2,589 项测试，24 项可选 Matplotlib 测试在基础运行中跳过。主环境与最低依赖环境的默认套件各通过 2,434 项，跳过 179 项可选或实时检查。wheel 和源码包均构建成功。绘图专项在两个 Matplotlib 环境分别通过 49 项。
+0.4.0 之后的开发快照 `4f0686f` 在启用实时 R 对照后通过 2,599 项测试，24 项可选 Matplotlib 测试在基础运行中跳过。主环境与最低依赖环境的默认套件各通过 2,443 项，跳过 180 项可选或实时检查。wheel 和源码包均构建成功。绘图专项在两个 Matplotlib 环境分别通过 49 项。
 
 在 macOS arm64 本机运行。主要环境为 Python 3.12.7、NumPy 2.1.3、SciPy 1.14.1 和 R 4.5.3。在 0.4.0 发布提交上启用实时 R 对照并将 Python 警告视为错误，**2,259 项测试通过**；28 项实时 R 测试因本机可选参考包缺失或版本不符按配置跳过。默认套件有 **2,138 项通过**，149 项实时 R 测试按配置跳过。该版本的 wheel 和源码包构建成功。下列专项证据包含此提交之前的迁移，参考输入使用人工构造数据。
 
@@ -77,6 +77,7 @@
 | [不等概率抽样 Bootstrap](methods/survey-pps-bootstrap.md) | svrep 0.9.2、survey 4.5 | 20 次单阶段 PPS 不放回重抽样，含分层、整群和必入单位 |
 | [两阶段 PPS 重复权重](methods/survey-pps-two-stage.md) | svrep 0.9.2、survey 4.5 | 两阶段 PPS 与 SRS 共 21 次固定重复，含次级层、必入 PSU、次级普查和调整权重 |
 | [多阶段 Rao–Wu–Yue–Beaumont 重复权重](methods/survey-rwyb.md) | svrep 0.9.2、survey 4.5 | 4 个设计和 33 次固定重复，核对因子、分析权重及总量、均值和调查域推断 |
+| [Antal–Tillé 倍半 Bootstrap](methods/survey-antal-tille.md) | svrep 0.9.2、sampling 2.11、survey 4.5 | 4 组重复因子分布、最大熵交换对及 11 轮分层整群总量和均值 |
 | [重复权重 GLM](methods/survey-glm.md) | survey 4.5 | 7 组 Gaussian 和二元 quasibinomial，核对 17 个结果字段 |
 | [重复权重 GLM 的分布扩展](methods/survey-glm-families.md) | survey 4.5 | 8 组，含 Poisson、准 Poisson、Gamma 与分组准二项 |
 | [Gamma 恒等和倒数链接](methods/survey-gamma-links.md) | survey 4.5 | 8 组公开接口，含 Taylor、复制设计、偏移量与响应尺度协方差 |

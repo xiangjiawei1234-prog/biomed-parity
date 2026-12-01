@@ -252,6 +252,7 @@
         "已给重复权重的 Gaussian 与二元 quasibinomial 回归、设计自由度与协方差",
         "一阶段 BRR/Fay、自动或自定义 Hadamard 模式及 PSU 配对和拆并",
         "Canty–Davison、Rao–Wu 与多阶段 Preston Bootstrap 生成，含有限总体和固定抽样方案",
+        "Antal–Tillé 倍半 Bootstrap 的 SRS/PPS 不放回、分层整群、必入单位和最大熵交换对",
         "完整与复制分析权重的绝对界、一阶段 Taylor 协方差与控制约束",
         "整群共同校准乘数、嵌套阶段局部总量、递归多阶段 Taylor 协方差",
         "Poisson、准 Poisson、Gamma 和分组准二项复制权重 GLM",
@@ -278,6 +279,8 @@
         "docs/methods/survey-glm.md",
         "docs/methods/survey-brr.md",
         "docs/methods/survey-bootstrap.md",
+        "docs/methods/survey-antal-tille.md",
+        "validation/survey_antal_tille/expected.json",
         "docs/methods/survey-absolute-calibration.md",
         "docs/methods/survey-calibration-stages.md",
         "docs/methods/survey-glm-families.md",
@@ -288,7 +291,7 @@
         "docs/methods/survey-rwyb.md"
       ],
       "remaining": [
-        "同一阶段不同层使用不同抽样方法、Antal–Tillé Bootstrap、GLM 其他族"
+        "同一阶段不同层使用不同抽样方法、GLM 其他族"
       ]
     },
     "mice-multiple-imputation": {

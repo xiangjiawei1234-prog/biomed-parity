@@ -126,6 +126,7 @@
 | 抽样调查 | `survey_jackknife.as_svrepdesign` | survey 4.5 | 13 组 JK1/JKn 权重生成、有限总体修正和孤立 PSU |
 | 抽样调查 | `survey_brr.brr_replicate_design`、`brr_hadamard` | survey 4.5 | 17 组 BRR/Fay 设计与处理规则，186 个自动矩阵逐元素对照 |
 | 抽样调查 | `survey_bootstrap.as_svrepdesign` | survey 4.5 | 10 组 Canty–Davison、Rao–Wu、Preston 权重生成，含确定性 PSU 和三阶段设计 |
+| 抽样调查 | `survey_antal_tille.antal_tille_bootstrap_design` | svrep 0.9.2、sampling 2.11、survey 4.5 | 四种重复因子分布和 11 轮分层整群推断，含必入 PSU 与不等概率抽样 |
 | 抽样调查 | `survey_pps_bootstrap.pps_bootstrap_design` | svrep 0.9.2、survey 4.5 | 单阶段与两阶段 PPS/SRS 重复权重，21 次固定重复，含次级层、必入 PSU 与调整权重 |
 | 抽样调查 | `survey_rwyb.rwyb_bootstrap_design` | svrep 0.9.2、survey 4.5 | 任意嵌套阶段的 SRS、PPS 和 Poisson 重复权重，33 次固定重复及两种放回抽样口径 |
 | 抽样调查 | `survey_glm.svyglm` | survey 4.5 | 7 组重复权重 Gaussian 与二元 quasibinomial 回归 |

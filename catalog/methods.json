@@ -562,7 +562,8 @@
         "twophase",
         "svycoxph",
         "svrep::as_bootstrap_design",
-        "svrep::make_rwyb_bootstrap_weights"
+        "svrep::make_rwyb_bootstrap_weights",
+        "svrep::make_doubled_half_bootstrap_weights"
       ],
       "license": "GPL-2.0-only OR GPL-3.0-only",
       "assessment": "compatibility_gap",
@@ -577,7 +578,8 @@
         "域估计及孤立 PSU 约定",
         "两相抽样总量及两相、复制权重和多阶段调查加权 Cox",
         "绝对权重约束、整群常数乘数、局部基准及递归多阶段方差",
-        "任意阶段 SRS、PPS 和 Poisson 抽样 Bootstrap，含放回抽样口径与调查域"
+        "任意阶段 SRS、PPS 和 Poisson 抽样 Bootstrap，含放回抽样口径与调查域",
+        "Antal–Tillé 单阶段倍半抽样，含最大熵交换对、重复因子矩及分层整群推断"
       ],
       "sources": [
         {
