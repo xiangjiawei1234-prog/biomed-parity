@@ -16,23 +16,60 @@ class IntervalDistribution:
     closed: NDArray[np.bool_]
     mass: NDArray[np.float64]
 
-    def survival_bounds(self, times: ArrayLike) -> NDArray[np.float64]:
-        """Return lower and upper bounds for P(T > t) with these fitted masses."""
+    def survival_bounds(
+        self, times: ArrayLike, *, entry: ArrayLike | None = None,
+    ) -> NDArray[np.float64]:
+        """Return sharp survival bounds with these fitted masses.
+
+        With entry, evaluate P(T > t | T > entry) at broadcastable times
+        and finite nonnegative entry times. Both bounds are NaN wherever
+        the support precludes any survival to entry.
+        """
         t = np.asarray(times)
         if t.dtype.kind not in "biuf" or np.isnan(t).any():
             raise ValueError("times must be real and cannot be NaN")
-        return self._survival_bounds(t)
+        if entry is None:
+            return self._survival_bounds(t)
+        entered = np.asarray(entry)
+        if entered.dtype.kind not in "biuf" or not np.isfinite(entered).all() or np.any(entered < 0):
+            raise ValueError("entry must contain finite nonnegative times")
+        t, entered = np.broadcast_arrays(t, entered)
+        return self._conditional_survival_bounds(t, entered)
 
-    def _survival_bounds(self, t, *, after=False):
-        left, right = self.intervals.T
-        cumulative = np.r_[np.cumsum(self.mass[::-1])[::-1], 0]
+    def _first_guaranteed_after(self, t, *, after=False):
+        left = self.intervals[:, 0]
         first_left = np.searchsorted(left, t, side="right" if after else "left")
         if not after:
             index = np.minimum(first_left, len(left) - 1)
             included = (first_left < len(left)) & (left[index] == t) & self.closed[index, 0]
             first_left = first_left + included
+        return first_left
+
+    def _survival_bounds(self, t, *, after=False):
+        right = self.intervals[:, 1]
+        cumulative = np.r_[np.cumsum(self.mass[::-1])[::-1], 0]
+        first_left = self._first_guaranteed_after(t, after=after)
         first_right = np.searchsorted(right, t, side="right")
         return np.stack((cumulative[first_left], cumulative[first_right]), axis=-1)
+
+    def _conditional_survival_bounds(self, t, entered):
+        t_lower, t_upper = np.moveaxis(self._survival_bounds(t), -1, 0)
+        _, e_upper = np.moveaxis(self._survival_bounds(entered), -1, 0)
+        eligible = e_upper > 0
+        query = t > entered
+        lower = np.divide(t_lower, e_upper, out=np.zeros_like(t_lower), where=eligible & query)
+
+        # To maximize the ratio, place every possible survivor after t and
+        # put the remaining mass at or before entry unless forced past entry.
+        first = np.asarray(self._first_guaranteed_after(entered)).ravel()
+        stop = np.searchsorted(self.intervals[:, 1], t, side="right").ravel()
+        between = (first < stop) & query.ravel()
+        forced = np.zeros(t.size)
+        forced[between] = _interval_probabilities(self.mass, first[between], stop[between])
+        upper_denominator = t_upper + forced.reshape(t.shape)
+        upper = np.divide(t_upper, upper_denominator, out=np.zeros_like(t_upper), where=upper_denominator > 0)
+        limits = np.where(query[..., None], np.stack((lower, upper), axis=-1), 1)
+        return np.where(eligible[..., None], limits, np.nan)
 
 
 @dataclass(frozen=True)

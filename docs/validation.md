@@ -1,6 +1,6 @@
 # 本地验证记录
 
-0.4.0 之后的开发快照 `a096328` 在启用实时 R 对照后通过 2,564 项测试，23 项可选 Matplotlib 测试在基础运行中跳过。主环境与最低依赖环境的默认套件各通过 2,412 项，跳过 175 项可选或实时检查。wheel 和源码包均构建成功。绘图专项在两个 Matplotlib 环境各通过 48 项。
+0.4.0 之后的开发快照 `48d0f63` 在启用实时 R 对照后通过 2,571 项测试，23 项可选 Matplotlib 测试在基础运行中跳过。主环境与最低依赖环境的默认套件各通过 2,418 项，跳过 176 项可选或实时检查。wheel 和源码包均构建成功。绘图专项在两个 Matplotlib 环境各通过 48 项。
 
 在 macOS arm64 本机运行。主要环境为 Python 3.12.7、NumPy 2.1.3、SciPy 1.14.1 和 R 4.5.3。在 0.4.0 发布提交上启用实时 R 对照并将 Python 警告视为错误，**2,259 项测试通过**；28 项实时 R 测试因本机可选参考包缺失或版本不符按配置跳过。默认套件有 **2,138 项通过**，149 项实时 R 测试按配置跳过。该版本的 wheel 和源码包构建成功。下列专项证据包含此提交之前的迁移，参考输入使用人工构造数据。
 
@@ -112,6 +112,7 @@
 | [地标预测交叉熵](methods/joint-prediction-epce.md) | JMbayes2 0.6-6、独立 R | 3 组、两种短区间精度，含延迟进入与精确事件风险率 |
 | [地标 Cox 校准](methods/joint-prediction-calibration.md) | JMbayes2 0.6-6、survival 3.8-6 | 4 组独立 R、3 组公开校准场景，含置信区间、ICI、E50、E90 |
 | [区间删失非参数生存](methods/interval-censoring.md) | icenReg 2.0.16 | 8 组开闭端点、最大交集、质量和似然 |
+| [基于区间质量的入组条件生存界](methods/interval-censoring.md#按入组时间查询现有分布) | 独立 R 穷举 | 20 组入组与查询组合，覆盖并列开闭端点、无界尾部和无法存活至入组 |
 | [区间删失半参数回归](methods/interval-regression.md) | icenReg 2.0.16、独立 R 似然 | 6 组比例风险和比例优势及 3 组分层接口对照，核对权重、端点、共同系数、似然和分层基线 |
 | [区间删失病例 Bootstrap](methods/interval-bootstrap.md) | icenReg 2.0.16 | 2 组 26 次成功重拟合及 1 次失败，核对系数、协方差与 Wald 推断 |
 | [区间删失整群 Bootstrap](methods/interval-cluster-bootstrap.md) | icenReg 2.0.16 | 两组 18 次重拟合及一次计划失败，核对不同群规模和保留组内权重 |
