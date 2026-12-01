@@ -49,7 +49,7 @@ def _outcomes(values, levels, n):
 
 
 class _Structure:
-    def __init__(self, structure, levels, outcome, within_study):
+    def __init__(self, structure, levels, outcome=None, within_study=None):
         size = len(levels)
         self.structure = "ID" if size == 1 else structure
         self.size = size
@@ -125,6 +125,66 @@ class _Structure:
         return corr * np.outer(sd, sd), derivatives
 
 
+def _fit_structured_covariances(objective, components, models, fixed):
+    parameter_counts = [len(model.bounds) for model in models]
+    covariance_counts = [len(model.rows) for model in models]
+    parameter_ends = np.cumsum([0, *parameter_counts])
+    covariance_ends = np.cumsum([0, *covariance_counts])
+    parameter_slices = [slice(lo, hi) for lo, hi in zip(parameter_ends[:-1], parameter_ends[1:], strict=True)]
+    covariance_slices = [slice(lo, hi) for lo, hi in zip(covariance_ends[:-1], covariance_ends[1:], strict=True)]
+    n_parameters = parameter_ends[-1]
+    n_cells = covariance_ends[-1]
+    free = np.isnan(fixed)
+    bounds = [bound for model in models for bound in model.bounds] + [(0.0, None)] * int(free.sum())
+
+    def loss(parameters):
+        cells, derivatives = [], []
+        for model, span in zip(models, parameter_slices, strict=True):
+            covariance, jacobian = model.evaluate(parameters[span])
+            cells.append(covariance[model.rows, model.cols])
+            derivatives.append(jacobian[:, model.rows, model.cols])
+        additional = fixed.copy()
+        additional[free] = parameters[n_parameters:]
+        value, score = objective.evaluate(np.concatenate((*cells, additional)), gradient=True)
+        gradient = [derivative @ score[span] for derivative, span in zip(derivatives, covariance_slices, strict=True)]
+        return value, np.concatenate((*gradient, score[n_cells:][free]))
+
+    def tangent_kernels(kernels):
+        tangent = []
+        for model, span in zip(models, covariance_slices, strict=True):
+            _, derivative = model.evaluate(model.start(0.7, 0.35))
+            tangent.append(np.einsum("ij,jkl->ikl", derivative[:, model.rows, model.cols], kernels[span]))
+        return np.concatenate((*tangent, kernels[n_cells:][free]))
+
+    _require_estimable(tangent_kernels(objective.components), tangent_kernels(components))
+    best = None
+    for sd, rho, extra_start in ((0.4, 0, 0.2), (0.8, 0.35, 0), (1.1, -0.2, 0.8)):
+        start = np.concatenate((*[model.start(sd, rho) for model in models], np.full(free.sum(), extra_start)))
+        result = minimize(loss, start, method="L-BFGS-B", jac=True, bounds=bounds,
+                          options={"ftol": 5e-15, "gtol": 2e-9, "maxiter": 800, "maxls": 50})
+        score = result.jac.copy()
+        for index, (lo, hi) in enumerate(bounds):
+            if result.x[index] == lo:
+                score[index] = min(score[index], 0)
+            elif result.x[index] == hi:
+                score[index] = max(score[index], 0)
+        if np.isfinite(result.fun) and np.max(np.abs(score)) < 2e-5:
+            if best is None or result.fun < best.fun:
+                best = result
+    additional = fixed.copy()
+    if best is None:
+        return None, additional, np.inf
+    additional[free] = best.x[n_parameters:]
+    fitted = tuple(model.evaluate(best.x[span])[0] for model, span in zip(models, parameter_slices, strict=True))
+    return fitted, additional, best.fun
+
+
+def _covariance_correlation(covariance):
+    sd = np.sqrt(covariance.diagonal())
+    denominator = np.outer(sd, sd)
+    return np.divide(covariance, denominator, out=np.full_like(covariance, np.nan), where=denominator > 0)
+
+
 def meta_multivariate(
     effects: ArrayLike,
     sampling_covariance: ArrayLike,
@@ -183,46 +243,9 @@ def meta_multivariate(
     )
     components = np.concatenate((outcome_components, extra)) if names else outcome_components
     objective, scale = _variance_objective(y, sampling, components, design / design_scale, method)
-    count = len(model.bounds)
     cell_count = len(rows)
-    free = np.isnan(fixed)
-    scales = fixed / scale
-    bounds = model.bounds + [(0.0, None)] * int(free.sum())
-
-    def loss(parameters):
-        covariance, jacobian = model.evaluate(parameters[:count])
-        additional = scales.copy()
-        additional[free] = parameters[count:]
-        value, score = objective.evaluate(np.r_[covariance[rows, cols], additional], gradient=True)
-        return value, np.r_[jacobian[:, rows, cols] @ score[:cell_count], score[cell_count:][free]]
-
-    _, derivative = model.evaluate(model.start(0.7, 0.35))
-    linearization = derivative[:, rows, cols]
-
-    def tangent_kernels(kernels):
-        tangent = np.einsum("ij,jkl->ikl", linearization, kernels[:cell_count])
-        return np.concatenate((tangent, kernels[cell_count:][free])) if np.any(free) else tangent
-
-    _require_estimable(tangent_kernels(objective.components), tangent_kernels(components))
-    best = None
-    starts = [(0.4, 0, 0.2), (0.8, 0.35, 0), (1.1, -0.2, 0.8)]
-    for sd, rho, extra_start in starts:
-        start = np.r_[model.start(sd, rho), np.full(free.sum(), extra_start)]
-        result = minimize(loss, start, method="L-BFGS-B", jac=True, bounds=bounds,
-                          options={"ftol": 5e-15, "gtol": 2e-9, "maxiter": 800, "maxls": 50})
-        score = result.jac.copy()
-        for index, (lo, hi) in enumerate(bounds):
-            if result.x[index] == lo:
-                score[index] = min(score[index], 0)
-            elif result.x[index] == hi:
-                score[index] = max(score[index], 0)
-        if np.isfinite(result.fun) and np.max(np.abs(score)) < 2e-5:
-            if best is None or result.fun < best.fun:
-                best = result
-    best_value = np.inf if best is None else best.fun
-    fitted = None if best is None else model.evaluate(best.x[:count])[0]
-    if best is not None:
-        scales[free] = best.x[count:]
+    fitted_models, scales, best_value = _fit_structured_covariances(objective, components, [model], fixed / scale)
+    fitted = None if fitted_models is None else fitted_models[0]
     if model.structure == "CAR":
         # Zero correlation is the infinite-decay limit. Compare the exact
         # independent fit as a candidate instead of relying on an arbitrary cap.
@@ -241,12 +264,7 @@ def meta_multivariate(
         raise ValueError("outcome covariance optimization did not converge")
 
     random_covariance = fitted * scale
-    sd = np.sqrt(random_covariance.diagonal())
-    denominator = np.outer(sd, sd)
-    correlation = np.divide(
-        random_covariance, denominator, out=np.full_like(random_covariance, np.nan),
-        where=denominator > 0,
-    )
+    correlation = _covariance_correlation(random_covariance)
     random_kernel = within_study * random_covariance[outcome[:, None], outcome]
     degrees = dfs
     if test != "z" and isinstance(dfs, str) and dfs == "contain":
@@ -264,7 +282,7 @@ def meta_multivariate(
         fixed_variances={**variances, outcome_term: 1.0},
     )
     fit = replace(
-        fit, variance_components=variances, _estimated_variances=len(bounds),
+        fit, variance_components=variances, _estimated_variances=len(model.bounds) + int(np.isnan(fixed).sum()),
         _fit_inputs=replace(fit._fit_inputs, reestimation_supported=False),
     )
     return MetaMultivariateResult(levels, structure, random_covariance, correlation, fit)

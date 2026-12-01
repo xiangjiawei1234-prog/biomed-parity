@@ -220,6 +220,7 @@
         "多层模型平均效应、预测区间、逐行自由度与未来效应抽样方差",
         "Cook 距离、DFBETAS、删除残差和帽子矩阵，可重新估计线性方差分量",
         "八种跨结局随机协方差结构，含不等间隔随访、额外独立随机截距、已知协方差核和包含性自由度",
+        "GEN/GDIAG 连续随机斜率、多个交叉随机系数项、整块固定协方差及联合方差拟合",
         "五种欧氏距离空间协方差、固定或估计方差与距离、额外独立随机截距"
       ],
       "evidence": [
@@ -229,10 +230,12 @@
         "docs/methods/meta-prediction.md",
         "docs/methods/meta-influence.md",
         "docs/methods/meta-multivariate.md",
+        "docs/methods/meta-random-slopes.md",
+        "validation/meta_random_slopes/expected.json",
         "docs/methods/meta-spatial.md"
       ],
       "remaining": [
-        "其他空间距离度量、随机斜率、多个相关随机效应项、部分固定结构、协方差区间、整项重估与稀疏拟合"
+        "其他空间距离度量、多个多结局相关项、单个方差或相关参数的固定约束、协方差区间、整项重估与稀疏拟合"
       ]
     },
     "survey-complex-design": {

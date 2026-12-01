@@ -137,6 +137,7 @@
 | 证据综合 | `meta_prediction.predict_multilevel_meta` | metafor 5.0-1 | 6 组模型型置信与预测区间 |
 | 证据综合 | `meta_influence.meta_influence`、`meta_hatvalues` | metafor 5.0-1 | 4 组逐效应或逐研究删除、方差重估、残差和杠杆值 |
 | 证据综合 | `meta_multivariate.meta_multivariate` | metafor 5.0-1 | 12 组，含八种多结局随机协方差及可估计或固定的额外随机截距 |
+| 证据综合 | `meta_random_slopes.meta_random_slopes` | metafor 5.0-1 | 4 组 GEN/GDIAG 随机斜率，含交叉组、整块固定协方差、ML/REML 与包含性自由度 |
 | 证据综合 | `meta_spatial.meta_spatial` | metafor 5.0-1 | 9 组五种空间协方差，含固定或联合估计的距离与方差 |
 | 混合模型 | `zero_inflated.fit_zip_random_intercept`、`zip_random_intercept_loglikelihood` | glmmTMB 1.1.14 | 3 组拟合与给定参数的 Laplace 对数似然 |
 | 混合模型 | `zero_inflated.fit_zinb2_random_intercept`、`zinb2_random_intercept_loglikelihood` | glmmTMB 1.1.14 | 2 组 NB2、离散度回归与暴露量 |

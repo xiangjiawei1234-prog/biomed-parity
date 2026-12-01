@@ -1,0 +1,6 @@
+[
+  {"id": "gen_with_scalar", "structure": ["GEN"], "method": "REML", "test": "t", "dfs": "contain"},
+  {"id": "gdiag_no_intercept", "structure": ["GDIAG"], "method": "ML", "test": "z", "dfs": "residual"},
+  {"id": "crossed", "structure": ["GEN", "GDIAG"], "method": "REML", "test": "z", "dfs": "residual"},
+  {"id": "fixed_study", "structure": ["GEN", "GDIAG"], "method": "ML", "test": "t", "dfs": "contain"}
+]

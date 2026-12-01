@@ -1,6 +1,6 @@
 # 本地验证记录
 
-0.4.0 之后的开发快照 `363e611` 在启用实时 R 对照后通过 2,610 项测试，24 项可选 Matplotlib 测试在基础运行中跳过。主环境与最低依赖环境的默认套件各通过 2,452 项，跳过 182 项可选或实时检查。wheel 和源码包均构建成功。绘图专项在两个 Matplotlib 环境分别通过 49 项。
+0.4.0 之后的开发快照 `82080cb` 在启用实时 R 对照后通过 2,640 项测试，24 项可选 Matplotlib 测试在基础运行中跳过。主环境与最低依赖环境的默认套件各通过 2,481 项，跳过 183 项可选或实时检查。wheel 和源码包均构建成功。绘图专项在两个 Matplotlib 环境分别通过 49 项。
 
 在 macOS arm64 本机运行。主要环境为 Python 3.12.7、NumPy 2.1.3、SciPy 1.14.1 和 R 4.5.3。在 0.4.0 发布提交上启用实时 R 对照并将 Python 警告视为错误，**2,259 项测试通过**；28 项实时 R 测试因本机可选参考包缺失或版本不符按配置跳过。默认套件有 **2,138 项通过**，149 项实时 R 测试按配置跳过。该版本的 wheel 和源码包构建成功。下列专项证据包含此提交之前的迁移，参考输入使用人工构造数据。
 
@@ -89,6 +89,7 @@
 | [多层模型预测](methods/meta-prediction.md) | metafor 5.0-1 | 6 组平均效应和预测区间，含逐行自由度、Bonferroni 和新观测误差 |
 | [多层模型影响诊断](methods/meta-influence.md) | metafor 5.0-1 | 4 组逐行或逐研究删除、Cook 距离、DFBETAS、残差与杠杆值 |
 | [多结局随机效应协方差](methods/meta-multivariate.md) | metafor 5.0-1 | 12 组，共八种结构，核对随机协方差、额外随机截距、系数、似然和 Wald 推断 |
+| [汇总分析的随机斜率](methods/meta-random-slopes.md) | metafor 5.0-1 | 4 组 GEN/GDIAG，核对交叉协方差、固定整块、系数、对数似然与包含性自由度 |
 | [空间 Meta 回归](methods/meta-spatial.md) | metafor 5.0-1 | 9 组五种空间核，核对距离、空间协方差、额外随机截距与 Wald 推断 |
 | [Royston–Parmar 样条分布](methods/royston-parmar.md) | flexsurv 2.3.2 | 10 组分布与 9 组分位数，含三种链接、两种时间尺度与逐行参数 |
 | [Royston–Parmar 样条回归](methods/royston-parmar-regression.md) | flexsurv 2.3.2 | 10 组拟合与 7 组给定系数似然，含三种尺度、区间删失、左截断、权重与 ancillary |

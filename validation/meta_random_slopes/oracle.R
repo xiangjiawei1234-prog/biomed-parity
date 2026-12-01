@@ -1,0 +1,50 @@
+args <- commandArgs(trailingOnly = TRUE)
+cases <- jsonlite::read_json(args[[1L]])
+vec <- function(x) unname(as.numeric(x))
+
+reference <- function(case) {
+    d <- expand.grid(slot = 1:5, study = 1:14, KEEP.OUT.ATTRS = FALSE)
+    i <- seq_len(nrow(d))
+    d$time <- (d$slot - 3) / 2 + .08 * ((d$study %% 3) - 1)
+    d$dose <- (((i * 9) %% 19) - 9) / 6
+    d$centre <- ((3 * d$study + d$slot) %% 9) + 1L
+    d$site <- (d$study %% 4) + 1L
+    d$between <- sin(d$study * .41)
+    study_a <- .48 * sin(d$study * .93) + .23 * cos(d$study * .59)
+    study_b <- .42 * sin(d$study * .93) + .33 * cos(d$study * 1.42)
+    centre_a <- .21 * sin(d$centre * 1.1)
+    centre_b <- .33 * cos(d$centre * 1.3)
+    d$y <- .24 + .19 * d$time - .13 * d$dose + .17 * d$between +
+        study_a + study_b * d$time + centre_a + centre_b * d$dose +
+        .14 * cos(d$site * 1.7) + .15 * cos(i * 1.81)
+    V <- diag(.026 + ((i * 5) %% 17) / 260) +
+        .015 * outer(d$study, d$study, "==") + .002 * tcrossprod(cos(i * .63))
+    terms <- switch(case$id,
+        gen_with_scalar = list(~time | study, ~1 | centre),
+        gdiag_no_intercept = ~0 + time + dose | study,
+        list(~time | study, ~dose | centre, ~1 | site)
+    )
+    options <- list(yi = d$y, V = V, mods = ~time+dose+between, data = d, random = terms,
+                    struct = unlist(case$structure), method = case$method, test = case$test, dfs = case$dfs,
+                    control = list(rel.tol = 1e-10, iter.max = 5000, eval.max = 10000))
+    if (length(case$structure) > 1L) options$sigma2 <- .023
+    if (case$id == "fixed_study") {
+        options$tau2 <- c(.08, .045)
+        options$rho <- -.32
+    }
+    f <- do.call(metafor::rma.mv, options)
+    g <- list(study = unname(f$G))
+    if (length(case$structure) > 1L) g$centre <- unname(f$H)
+    sigma2 <- if (case$id == "gdiag_no_intercept") NULL else setNames(as.list(f$sigma2),
+                 if (case$id == "gen_with_scalar") "centre" else "site")
+    list(covariances = g, variances = sigma2, coefficients = vec(coef(f)),
+         coefficient_covariance = unname(vcov(f)), likelihood = vec(logLik(f)),
+         df = if (case$test == "z") NULL else vec(f$ddf), se = vec(f$se),
+         confidence_intervals = unname(cbind(f$ci.lb, f$ci.ub)), p = vec(f$pval),
+         omnibus = vec(f$QM), omnibus_p = vec(f$QMp), heterogeneity = vec(f$QE),
+         marginal_diag = vec(diag(f$M)))
+}
+
+out <- setNames(lapply(cases, reference), vapply(cases, "[[", "", "id"))
+cat(jsonlite::toJSON(list(R = as.character(getRversion()), metafor = as.character(packageVersion("metafor")),
+                         results = out), auto_unbox = TRUE, digits = NA, pretty = TRUE, na = "null"), "\n", sep = "")
