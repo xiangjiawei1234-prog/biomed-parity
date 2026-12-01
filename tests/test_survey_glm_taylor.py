@@ -145,7 +145,7 @@ def test_true_lonely_psu_uses_requested_handling():
         ({"case_weights": [1, 1, 1]}, "one row"),
         ({"case_weights": [1, 1, 1, -1]}, "nonnegative"),
         ({"case_weights": [1, 1, 1, np.nan], "na_rm": False}, "missing values"),
-        ({"family": "binomial"}, "quasibinomial"),
+        ({"family": "binomial"}, "response proportions"),
     ],
 )
 def test_design_and_model_validation(override, message):

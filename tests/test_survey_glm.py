@@ -143,7 +143,7 @@ def test_discards_zero_weight_replicate_without_rescaling_valid_replicates():
 @pytest.mark.parametrize(
     "options, message",
     [
-        ({"values": [1, 0, 2, 0], "family": "quasibinomial"}, "must be binary"),
+        ({"values": [1, 0, 2, 0], "family": "quasibinomial"}, "response proportions"),
         ({"values": [1, 0, np.nan, 0], "na_rm": False}, "missing values"),
         ({"offset": [np.nan] * 4}, "no complete rows"),
         ({"covariates": [1, 1, 1, 1]}, "rank deficient"),

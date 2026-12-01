@@ -7,18 +7,18 @@ from numbers import Integral, Real
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
-from scipy.special import expit
 from scipy.stats import t as student_t
 
 from ._survey_taylor import _design_codes, _design_df, _recursive_variance
 from .survey_glm import (
-    _gamma_nonlog_mean,
+    _family_variance,
+    _inverse_with_derivative,
     _linear_predictor,
-    _log_mean,
     _model_inputs,
     _model_link,
     _model_start,
     _numeric,
+    _response_and_trials,
     _weighted_fit,
 )
 
@@ -100,17 +100,12 @@ class SurveyTaylorGLMResult:
 
         prediction = _linear_predictor(matrix, self.coefficients, shifts)
         inverse_derivative = None
-        if type == "response" and self.family == "quasibinomial":
-            derivative = expit(prediction) * expit(-prediction)
-            matrix = matrix * derivative[:, None]
-            prediction = expit(prediction)
-        elif type == "response" and self.link == "inverse":
-            prediction = _gamma_nonlog_mean(prediction, self.link)
-            with np.errstate(over="ignore"):
-                inverse_derivative = -prediction**2
-        elif type == "response" and self.family != "gaussian" and self.link != "identity":
-            prediction = _log_mean(prediction)
-            matrix = matrix * prediction[:, None]
+        if type == "response" and self.link != "identity":
+            prediction, derivative = _inverse_with_derivative(prediction, self.link)
+            if self.link in ("inverse", "1/mu^2"):
+                inverse_derivative = derivative
+            else:
+                matrix = matrix * derivative[:, None]
         covariance = None
         if vcov:
             covariance = np.einsum("ij,jk,lk->il", matrix, self.covariance, matrix)
@@ -128,36 +123,19 @@ class SurveyTaylorGLMResult:
             margin = student_t.isf((1 - confidence_level) / 2, self.inference_df) * errors
             return SurveyTaylorGLMPrediction(prediction, errors, prediction - margin, prediction + margin, covariance)
 
-def _response_and_trials(y, family):
-    if y.ndim == 2:
-        with np.errstate(over="ignore"):
-            trials = y.sum(axis=1)
-        if np.any(y < 0) or not np.isfinite(trials).all():
-            raise ValueError("grouped quasibinomial counts must be nonnegative with finite trial totals")
-        proportions = np.divide(y[:, 0], trials, out=np.zeros_like(trials), where=trials > 0)
-        return proportions, trials
-    if family == "quasibinomial" and not np.isin(y, (0, 1)).all():
-        raise ValueError("quasibinomial values must be binary (0 or 1)")
-    if family in ("poisson", "quasipoisson") and np.any(y < 0):
-        raise ValueError("Poisson responses must be nonnegative")
-    if family == "gamma" and np.any(y <= 0):
-        raise ValueError("Gamma responses must be strictly positive")
-    return y, None
-
-
 def _score_and_pearson(y, fitted, weights, family, working_score):
     residual = y - fitted
     if family == "gamma":
         pearson = residual / fitted
-        score = weights * pearson if working_score is None else working_score
+        score = weights * pearson
     elif family == "gaussian":
         score = weights * residual
         pearson = residual
     else:
         score = weights * residual
-        variance = fitted * (1 - fitted) if family == "quasibinomial" else fitted
+        variance = _family_variance(fitted, family)
         pearson = np.divide(residual, np.sqrt(variance), where=variance > 0, out=np.zeros_like(residual))
-    return score, pearson
+    return (score if working_score is None else working_score), pearson
 
 
 def _pearson_dispersion(pearson, prior, sampling):

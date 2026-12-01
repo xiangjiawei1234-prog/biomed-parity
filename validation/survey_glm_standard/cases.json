@@ -1,0 +1,20 @@
+[
+  {"id":"ig_canonical", "family":"inverse.gaussian", "link":"1/mu^2", "design":"taylor", "base":0.62},
+  {"id":"ig_inverse", "family":"inverse.gaussian", "link":"inverse", "design":"replicate", "base":0.71},
+  {"id":"ig_identity", "family":"inverse.gaussian", "link":"identity", "design":"taylor", "base":2.1},
+  {"id":"ig_log", "family":"inverse.gaussian", "link":"log", "design":"replicate", "base":0.52},
+  {"id":"ig_rep_canonical", "family":"inverse.gaussian", "link":"1/mu^2", "design":"replicate", "base":0.79},
+  {"id":"gaussian_log", "family":"gaussian", "link":"log", "design":"replicate", "base":0.53},
+  {"id":"gaussian_negative_inverse", "family":"gaussian", "link":"inverse", "design":"taylor", "base":-0.71},
+  {"id":"poisson_identity", "family":"poisson", "link":"identity", "design":"taylor", "base":2.51},
+  {"id":"quasipoisson_sqrt", "family":"quasipoisson", "link":"sqrt", "design":"replicate", "base":1.51},
+  {"id":"grouped_logit", "family":"binomial", "link":"logit", "design":"replicate", "base":-0.3, "grouped":true},
+  {"id":"grouped_probit", "family":"binomial", "link":"probit", "design":"taylor", "base":-0.3, "grouped":true},
+  {"id":"quasi_probit", "family":"quasibinomial", "link":"probit", "design":"replicate", "base":0.26, "grouped":true},
+  {"id":"binomial_cauchit", "family":"binomial", "link":"cauchit", "design":"replicate", "base":0.26},
+  {"id":"binomial_log", "family":"binomial", "link":"log", "design":"taylor", "base":-0.81},
+  {"id":"binomial_identity", "family":"binomial", "link":"identity", "design":"taylor", "base":0.54},
+  {"id":"quasi_identity", "family":"quasibinomial", "link":"identity", "design":"replicate", "base":0.54},
+  {"id":"binomial_cloglog", "family":"binomial", "link":"cloglog", "design":"replicate", "base":-0.34},
+  {"id":"quasi_logit_proportions", "family":"quasibinomial", "link":"logit", "design":"taylor", "base":-0.23}
+]
