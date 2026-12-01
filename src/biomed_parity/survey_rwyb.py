@@ -47,7 +47,7 @@ def rwyb_bootstrap_design(
     selection_probabilities: ArrayLike,
     *,
     strata: ArrayLike | None = None,
-    sampling_methods: Sequence[str] | None = None,
+    sampling_methods: ArrayLike | None = None,
     weights: ArrayLike | None = None,
     replicates: int | None = None,
     seed: int | np.random.Generator | None = None,
@@ -65,7 +65,9 @@ def rwyb_bootstrap_design(
     weights are the reciprocals of the row products. Only SRSWR allows
     missing probabilities when explicit base weights are supplied.
 
-    Default sampling is PPSWOR at every stage. The "beaumont_emond"
+    Default sampling is PPSWOR. Supply one method per stage, or an
+    observation-by-stage matrix with the method constant within each
+    conditional sampling stratum. The "beaumont_emond"
     convention uses the article's variance for with-replacement sampling.
     "svrep_0.9.2" reproduces the package's PPSWR correction and uses the
     product of supplied probabilities to shrink factors at later stages.
@@ -87,23 +89,27 @@ def rwyb_bootstrap_design(
         strata = _stage_matrix(strata, "strata", object)
         if strata.shape != unit_ids.shape:
             raise ValueError("strata must match the shape of unit_ids")
-    methods = ("PPSWOR",) * n_stages if sampling_methods is None else tuple(sampling_methods)
-    if len(methods) != n_stages or any(not isinstance(method, str) or method.upper() not in _METHODS
-                                       for method in methods):
-        raise ValueError("sampling_methods must specify SRSWR, SRSWOR, PPSWR, PPSWOR or Poisson at each stage")
-    methods = tuple(method.upper() for method in methods)
+    methods = np.asarray(["PPSWOR"] * n_stages if sampling_methods is None else sampling_methods, dtype=object)
+    if n_stages == 1 and methods.shape == (n_rows,):
+        methods = methods[:, None]
+    if methods.shape not in ((n_stages,), unit_ids.shape) or any(
+        not isinstance(method, str) or method.upper() not in _METHODS for method in methods.flat
+    ):
+        raise ValueError("sampling_methods must give SRSWR, SRSWOR, PPSWR, PPSWOR or Poisson by stage or by row and stage")
+    methods = np.broadcast_to(np.char.upper(methods.astype(str)), unit_ids.shape)
     if convention not in ("beaumont_emond", "svrep_0.9.2"):
         raise ValueError("convention must be 'beaumont_emond' or 'svrep_0.9.2'")
     compatible = convention == "svrep_0.9.2"
-    for stage, method in enumerate(methods):
-        pi = probabilities[:, stage]
-        optional_probabilities = method == "SRSWR" and weights is not None
-        if optional_probabilities:
-            pi = pi[~np.isnan(pi)]
-        below_minimum = pi < 0 if optional_probabilities else pi <= 0
-        if (not np.isfinite(pi).all() or below_minimum.any()
-                or ((compatible or method not in _WITH_REPLACEMENT) and np.any(pi > 1))):
-            raise ValueError(f"invalid selection_probabilities for stage {stage + 1} ({method})")
+    for stage in range(n_stages):
+        for method in np.unique(methods[:, stage]):
+            pi = probabilities[methods[:, stage] == method, stage]
+            optional_probabilities = method == "SRSWR" and weights is not None
+            if optional_probabilities:
+                pi = pi[~np.isnan(pi)]
+            below_minimum = pi < 0 if optional_probabilities else pi <= 0
+            if (not np.isfinite(pi).all() or below_minimum.any()
+                    or ((compatible or method not in _WITH_REPLACEMENT) and np.any(pi > 1))):
+                raise ValueError(f"invalid selection_probabilities for stage {stage + 1} ({method})")
     if weights is None:
         with np.errstate(over="ignore", divide="ignore"):
             weights = 1 / probabilities.prod(axis=1)
@@ -121,16 +127,22 @@ def rwyb_bootstrap_design(
         raise ValueError("replicates must be a positive integer")
     if draws is not None and len(draws) != replicates:
         raise ValueError("draws must contain one plan per replicate")
+    stages = _sampling_groups(n_rows, unit_ids, strata, None, "fraction", "rwyb")
+    for stage, groups in enumerate(stages):
+        for group in groups:
+            block = methods[group.rows, stage]
+            if np.any(block != block[0]):
+                raise ValueError(f"sampling_methods must be constant within each conditional stratum at stage {stage + 1}")
     plans = None if draws is None else [iter(plan) for plan in draws]
     rng = np.random.default_rng(seed)
-    stages = _sampling_groups(n_rows, unit_ids, strata, None, "fraction", "rwyb")
     factors = np.ones((n_rows, replicates))
     # q = 1 minus the cumulative diagonal relative variance. For consecutive
     # without-replacement stages this is the product of inclusion probabilities.
     q = np.ones(n_rows)
-    for stage, (method, groups) in enumerate(zip(methods, stages, strict=True)):
+    for stage, groups in enumerate(stages):
         for group in groups:
             rows, representatives = group.rows, group.representatives
+            method = methods[rows[0], stage]
             pi = probabilities[representatives, stage]
             unit_probabilities = pi[group.units]
             n = len(pi)

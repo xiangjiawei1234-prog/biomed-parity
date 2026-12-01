@@ -1,0 +1,4 @@
+[
+  {"id": "published_by_stratum", "convention": "beaumont_emond", "seed": 1713, "replicates": 8, "mse": true},
+  {"id": "svrep_by_stratum", "convention": "svrep_0.9.2", "seed": 325, "replicates": 7, "mse": false}
+]

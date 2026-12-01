@@ -11,7 +11,9 @@ from biomed_parity.survey_rwyb import rwyb_bootstrap_design
 
 
 REFERENCE = Path(__file__).resolve().parents[1] / "validation" / "survey_rwyb"
+MIXED = REFERENCE.with_name("survey_rwyb_mixed")
 EXPECTED = json.loads((REFERENCE / "expected.json").read_text())["results"]
+EXPECTED.update(json.loads((MIXED / "expected.json").read_text())["results"])
 
 
 def _assert_reference(expected):
@@ -35,8 +37,9 @@ def test_rwyb_matches_recorded_r(case):
 
 
 @pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="live R parity is opt-in")
-def test_rwyb_matches_live_r():
-    result = subprocess.run(["Rscript", "--vanilla", str(REFERENCE / "oracle.R"), str(REFERENCE / "cases.json")],
+@pytest.mark.parametrize("root", [REFERENCE, MIXED], ids=lambda path: path.name)
+def test_rwyb_matches_live_r(root):
+    result = subprocess.run(["Rscript", "--vanilla", str(root / "oracle.R"), str(root / "cases.json")],
                             capture_output=True, text=True, timeout=120, check=True)
     for expected in json.loads(result.stdout)["results"].values():
         _assert_reference(expected)
@@ -91,6 +94,19 @@ def test_srswr_can_use_provided_weights_when_probabilities_are_unknown():
     np.testing.assert_array_equal(design.analysis_weights, [[6., 0.], [0., 8.]])
     with pytest.raises(ValueError, match="invalid selection_probabilities"):
         rwyb_bootstrap_design([1, 2], [np.nan, np.nan], sampling_methods=["SRSWR"])
+
+
+def test_mixed_strata_use_their_own_probability_conventions():
+    options = dict(strata=[10, 10, 20, 20], weights=[3, 4, 5, 6], draws=[[[0], [2]], [[1], [3]]])
+    fit = rwyb_bootstrap_design(
+        [1, 2, 1, 2], [np.nan, np.nan, 1.3, 0.6], sampling_methods=["SRSWR", "SRSWR", "PPSWR", "PPSWR"],
+        **options,
+    )
+    np.testing.assert_array_equal(fit.replicate_weights, [[2, 0], [0, 2], [2, 0], [0, 2]])
+    with pytest.raises(ValueError, match="constant within each conditional stratum"):
+        rwyb_bootstrap_design(
+            [1, 2, 1, 2], [0.4] * 4, sampling_methods=["SRSWR", "SRSWOR", "PPSWR", "PPSWR"], **options,
+        )
 
 
 @pytest.mark.parametrize(
