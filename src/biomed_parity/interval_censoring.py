@@ -21,13 +21,18 @@ class IntervalDistribution:
         t = np.asarray(times)
         if t.dtype.kind not in "biuf" or np.isnan(t).any():
             raise ValueError("times must be real and cannot be NaN")
+        return self._survival_bounds(t)
+
+    def _survival_bounds(self, t, *, after=False):
         left, right = self.intervals.T
         cumulative = np.r_[np.cumsum(self.mass[::-1])[::-1], 0]
-        first_left = np.searchsorted(left, t, side="left")
-        index = np.minimum(first_left, len(left) - 1)
-        included = (first_left < len(left)) & (left[index] == t) & self.closed[index, 0]
+        first_left = np.searchsorted(left, t, side="right" if after else "left")
+        if not after:
+            index = np.minimum(first_left, len(left) - 1)
+            included = (first_left < len(left)) & (left[index] == t) & self.closed[index, 0]
+            first_left = first_left + included
         first_right = np.searchsorted(right, t, side="right")
-        return np.stack((cumulative[first_left + included], cumulative[first_right]), axis=-1)
+        return np.stack((cumulative[first_left], cumulative[first_right]), axis=-1)
 
 
 @dataclass(frozen=True)

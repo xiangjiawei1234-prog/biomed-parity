@@ -131,16 +131,33 @@ plan <- function(size, eligible, seed) {
     positions
 }
 
-survival_bounds <- function(fit, grid) {
-    lapply(fit$strata, function(group) {
-        mass <- -diff(group$survival[, 2L])
-        lapply(grid, function(t) {
-            guaranteed <- group$intervals[, 1L] > t |
-                (group$intervals[, 1L] == t & !group$closed[, 1L])
-            possible <- group$intervals[, 2L] > t
-            c(sum(mass[guaranteed]), sum(mass[possible]))
-        })
+group_bounds <- function(group, grid) {
+    mass <- -diff(group$survival[, 2L])
+    lapply(grid, function(t) {
+        guaranteed <- group$intervals[, 1L] > t |
+            (group$intervals[, 1L] == t & !group$closed[, 1L])
+        possible <- group$intervals[, 2L] > t
+        c(sum(mass[guaranteed]), sum(mass[possible]))
     })
+}
+
+survival_bounds <- function(fit, grid) lapply(fit$strata, group_bounds, grid = grid)
+
+# For these cases one interior point between successive endpoints reproduces
+# the whole open segment. Keep the endpoints themselves for exact-time bounds.
+supremum <- function(base, refit, window, transform) {
+    max(vapply(seq_along(base$strata), function(i) {
+        original <- base$strata[[i]]
+        draw <- refit$strata[[i]]
+        support <- c(original$intervals, draw$intervals)
+        knots <- sort(unique(c(window[1L], support[support > window[1L] & support < window[2L]], window[2L])))
+        interiors <- (head(knots, -1L) + tail(knots, -1L)) / 2
+        interiors[is.infinite(interiors)] <- head(knots, -1L)[is.infinite(interiors)] + 1
+        grid <- c(knots, interiors)
+        center <- unlist(group_bounds(original, grid))
+        sample <- unlist(group_bounds(draw, grid))
+        max(abs(transform(sample) - transform(center)))
+    }, numeric(1)))
 }
 
 evaluate <- function(case) {
@@ -158,6 +175,9 @@ evaluate <- function(case) {
     } else {
         cluster <- case$resampling == "cluster"
         grid <- c(.75, 1.75, 2.65, 3.5, 5.8)
+        window <- c(case$prediction_range[[1L]], if (is.null(case$prediction_range[[2L]])) Inf
+                    else case$prediction_range[[2L]])
+        transform <- if (case$prediction_transform == "identity") identity else function(x) asin(sqrt(pmin(1, pmax(0, x))))
         main$prediction <- survival_bounds(main, grid)
         main$draws <- lapply(c(81L, 137L, 711L, 1097L, 2113L), function(seed) {
             if (cluster) {
@@ -169,8 +189,20 @@ evaluate <- function(case) {
                 weights <- tabulate(indices, length(data$w))
             }
             refit <- joint_fit(data, weights, case)
-            list(coefficients = refit$coefficients, prediction = survival_bounds(refit, grid))
+            list(coefficients = refit$coefficients, prediction = survival_bounds(refit, grid),
+                 supremum = supremum(main, refit, window, transform))
         })
+        critical <- unname(quantile(vapply(main$draws, function(draw) draw$supremum, numeric(1)), .95, type = 7))
+        query <- c(.93, 2.51, 4.2)
+        point <- survival_bounds(main, query)
+        limits <- if (case$prediction_transform == "identity") {
+            list(lower = lapply(point, function(group) lapply(group, function(s) pmax(0, s - critical))),
+                 upper = lapply(point, function(group) lapply(group, function(s) pmin(1, s + critical))))
+        } else {
+            list(lower = lapply(point, function(group) lapply(group, function(s) sin(pmax(0, transform(s) - critical))^2)),
+                 upper = lapply(point, function(group) lapply(group, function(s) sin(pmin(pi / 2, transform(s) + critical))^2)))
+        }
+        main$continuous <- c(list(critical = critical, query = query, estimate = point), limits)
     }
     main
 }

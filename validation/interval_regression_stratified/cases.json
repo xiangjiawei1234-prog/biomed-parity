@@ -1,5 +1,7 @@
 [
-  {"id": "ph_two", "model": "ph", "groups": 2, "weighted": true, "bounds": [false, true], "resampling": "row"},
-  {"id": "po_three", "model": "po", "groups": 3, "weighted": true, "bounds": [true, false], "resampling": "cluster"},
+  {"id": "ph_two", "model": "ph", "groups": 2, "weighted": true, "bounds": [false, true], "resampling": "row",
+   "prediction_range": [0.85, null], "prediction_transform": "identity"},
+  {"id": "po_three", "model": "po", "groups": 3, "weighted": true, "bounds": [true, false], "resampling": "cluster",
+   "prediction_range": [0, 4.76], "prediction_transform": "arcsin_sqrt"},
   {"id": "ph_single_public", "model": "ph", "groups": 1, "weighted": false, "bounds": [false, true]}
 ]

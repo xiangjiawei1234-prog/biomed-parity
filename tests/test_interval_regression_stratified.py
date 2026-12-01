@@ -6,7 +6,8 @@ import subprocess
 import numpy as np
 import pytest
 
-from biomed_parity.interval_bootstrap import bootstrap_interval_regression
+from biomed_parity.interval_bootstrap import _continuous_deviation, bootstrap_interval_regression
+from biomed_parity.interval_censoring import IntervalDistribution
 from biomed_parity.interval_regression import fit_interval_regression
 
 
@@ -102,6 +103,21 @@ def _check(case, expected):
     critical = np.quantile(np.max(np.abs(predictions - expected["prediction"]), axis=(1, 2, 3)), 0.95)
     assert inference.simultaneous_critical_value == pytest.approx(critical, abs=6e-6)
 
+    time_range = tuple(np.inf if end is None else end for end in case["prediction_range"])
+    continuous = bootstrap_interval_regression(
+        left, right, x, bootstrap_indices=plan, prediction_range=time_range,
+        prediction_transform=case["prediction_transform"], prediction_moderators=[PROFILES[1]] * len(levels),
+        prediction_strata=levels, **options,
+    ).survival
+    expected_band = expected["continuous"]
+    assert continuous.band.time_range == time_range
+    assert continuous.simultaneous_critical_value == pytest.approx(expected_band["critical"], abs=6e-6)
+    for value, key in zip(continuous.band.evaluate(expected_band["query"]), ("estimate", "lower", "upper")):
+        np.testing.assert_allclose(value, expected_band[key], atol=6e-6, rtol=0)
+    np.testing.assert_array_equal(continuous.band.evaluate(continuous.times)[1], continuous.simultaneous_lower)
+    with pytest.raises(ValueError, match="within the fitted prediction_range"):
+        continuous.band.evaluate([-1])
+
 
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case["id"])
 def test_stratified_interval_fit_matches_r_snapshot(case):
@@ -160,12 +176,39 @@ def test_stratified_bootstrap_preserves_coefficient_draw_when_stratum_is_absent(
     rows = np.arange(len(x))
     plan = np.vstack((rows, np.tile(rows[strata == 1], 2)))
     result = bootstrap_interval_regression(
-        left, right, x, strata=strata, bootstrap_indices=plan, prediction_times=TIMES,
+        left, right, x, strata=strata, bootstrap_indices=plan, prediction_times=TIMES, prediction_range=(0, 6),
         prediction_strata=2,
     )
     assert result.failed_replicates == ()
     assert result.survival.failed_replicates == (1,)
     assert result.survival.replicates.shape == (1, 1, len(TIMES), 2)
     assert np.isnan(result.survival.pointwise_lower).all()
+    assert np.isnan(result.survival.band.evaluate([2.5])[1]).all()
     with pytest.raises(ValueError, match="prediction_strata is required"):
         bootstrap_interval_regression(left, right, x, strata=strata, prediction_times=TIMES)
+
+
+def test_continuous_deviation_includes_exact_knots_and_unrepresentable_open_gaps():
+    def distribution(left, right, closed):
+        return IntervalDistribution(np.array([[left, right]]), np.array([closed]), np.ones(1))
+
+    low = 1.0
+    high = np.nextafter(low, np.inf)
+    exact = distribution(high, high, (True, True))
+    gap = distribution(low, high, (False, False))
+    np.testing.assert_array_equal(exact.survival_bounds([low, high]), gap.survival_bounds([low, high]))
+    assert _continuous_deviation((exact,), (gap,), (low, high), "identity") == 1
+
+    open_start = distribution(1, 2, (False, True))
+    closed_start = distribution(1, 2, (True, True))
+    assert _continuous_deviation((open_start,), (closed_start,), (0, 2), "identity") == 1
+    assert _continuous_deviation((open_start,), (closed_start,), (1.5, 2), "identity") == 0
+
+
+def test_continuous_band_validates_domain():
+    left, right, x, _, _, _ = _inputs(CASES[2])
+    for window in ((-1, 6), (0, -np.inf), (0, np.nan), (2, 2), (np.inf, np.inf), (2**53, 2**53 + 1)):
+        with pytest.raises(ValueError, match="prediction_range must give"):
+            bootstrap_interval_regression(left, right, x, prediction_range=window)
+    with pytest.raises(ValueError, match="prediction_times must be within prediction_range"):
+        bootstrap_interval_regression(left, right, x, prediction_range=(1, 8), prediction_times=[0.5])

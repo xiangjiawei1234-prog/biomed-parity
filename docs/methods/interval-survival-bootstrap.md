@@ -29,18 +29,32 @@ print(survival.simultaneous_lower[0, :, 0], survival.simultaneous_upper[0, :, 1]
 
 ## 输出与计算
 
-- `prediction_times` 为有限非负向量，返回值保留输入顺序。`prediction_moderators` 每行对应一个协变量组合，也可传入单个向量。省略协变量组合时使用全零向量。省略时间时只计算回归系数推断，`survival` 为 `None`。
+- `prediction_times` 为有限非负向量，返回值保留输入顺序。`prediction_moderators` 每行对应一个协变量组合，也可传入单个向量。省略协变量组合时使用全零向量。省略 `prediction_times` 和 `prediction_range` 时只计算回归系数推断。
 - `estimate` 和各推断数组的轴依次为协变量组合、时点、识别界，最后一轴的顺序为下界、上界。下界累计完全位于时点之后的支持区间质量，上界累计可能位于时点之后的支持区间质量。`replicates` 在最前面增加成功抽样轴。
 - `standard_error` 是成功抽样的样本标准差。`pointwise_lower` 和 `pointwise_upper` 对每个坐标在概率尺度上独立取等尾经验分位数。分位数使用线性插值，与 R 的 `type = 7` 一致。
 - `simultaneous_lower` 和 `simultaneous_upper` 共用一个临界值。每次成功抽样先取其预测与**原拟合预测**的最大绝对差，最大值覆盖所有组合、时点和两种识别界。再取这些最大值的 `confidence_level` 分位数，在原拟合两侧加减临界值，截到有效取值范围后转回概率。`prediction_transform="identity"` 使用概率尺度，`"arcsin_sqrt"` 使用 `asin(sqrt(S))`，支持概率为 0 或 1 的时点。
-- 同时带只覆盖输入网格。`survival.failed_replicates` 记录原抽样顺序中拟合失败或任意预测坐标非有限的零基下标。预测失败时，有限的系数仍用于系数推断。成功预测少于两次时，标准误、区间和临界值为 `NaN`，原拟合预测及已有重抽样预测仍返回。
+- 仅给 `prediction_times` 时，同时带覆盖输入网格。`survival.failed_replicates` 记录原抽样顺序中拟合或预测失败的零基下标。预测失败时，有限的系数仍用于系数推断。成功预测少于两次时，标准误、区间和临界值为 `NaN`，原拟合预测及已有重抽样预测仍返回。
 
-这些区间描述给定重抽样方案下的有限网格波动。一般区间删失基线 NPMLE 的名义覆盖率需要按删失机制和抽样设计单独验证。`icenReg::survCIs` 的公开支持范围为全参数和贝叶斯模型。 [icenReg::ic_sp](https://search.r-project.org/CRAN/refmans/icenReg/html/ic_sp.html) · [icenReg::survCIs](https://search.r-project.org/CRAN/refmans/icenReg/html/survCIs.html)
+## 整段时间的同时带
+
+指定 `prediction_range=(start, end)` 后，每轮在整个时间段上求最大偏差。区间支持的端点及相邻端点之间的开区间已涵盖阶梯曲线的全部取值。两种识别界和所有预测剖面共用该轮的最大值。右端可用 `np.inf`。若省略 `prediction_times`，逐点结果默认在范围的有限端点返回。
+
+```python
+result = bootstrap_interval_regression(
+    left, right, x, n_resamples=50, seed=42,
+    prediction_range=(1, 4.5), prediction_times=[1, 2.25, 4.5],
+)
+estimate, lower, upper = result.survival.band.evaluate([1.5, 3])
+```
+
+`band.evaluate` 可在指定范围内查询原估计与同时带，返回数组轴为协变量组合、时点和识别界。逐点百分位区间仍按 `prediction_times` 报告。这些区间描述给定重抽样方案的波动。区间删失基线 NPMLE 的名义覆盖率需要按删失机制和抽样设计单独验证。`icenReg::survCIs` 的公开支持范围为全参数和贝叶斯模型。 [icenReg::ic_sp](https://search.r-project.org/CRAN/refmans/icenReg/html/ic_sp.html) · [icenReg::survCIs](https://search.r-project.org/CRAN/refmans/icenReg/html/survCIs.html)
 
 ## 本地验证
 
 R 4.5.3 和 icenReg 2.0.16 的公开 `ic_sp` 与 `getSCurves` 对照 12 次无权重病例 PH 和 9 次分数权重群组 PO 的成功重抽样，以及 1 次奇异群组抽样。R 对照脚本从公开返回的支持区间和生存值重建识别界，再用 R 基础函数独立计算逐点区间与同时带。归一化误差可能使 PH 生存值的最后一个元素出现 `NaN`，脚本在确认质量和约等于 1 后将该理论端点设为 0。绝对容差为 `8e-6`。 [icenReg::getSCurves](https://search.r-project.org/CRAN/refmans/icenReg/html/getSCurves.html) · [R 对照脚本](../../validation/interval_survival_bootstrap/oracle.R)
 
+整段同时带在两层 PH 病例抽样和三层 PO 整群抽样中另作独立 R 对照，涵盖有限时间、开放至无穷的时间范围及两种尺度。两组临界值与新时点的带界最大绝对差分别为 `1.18e-8` 和 `1.64e-8`。 [分层 R 对照](../../validation/interval_regression_stratified/oracle.R) · [参考输出](../../validation/interval_regression_stratified/expected.json)
+
 ```sh
-R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 .venv/bin/python -m pytest -q -W error tests/test_interval_survival_bootstrap.py
+R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 .venv/bin/python -m pytest -q -W error tests/test_interval_survival_bootstrap.py tests/test_interval_regression_stratified.py
 ```

@@ -115,7 +115,7 @@
 | [区间删失半参数回归](methods/interval-regression.md) | icenReg 2.0.16、独立 R 似然 | 6 组比例风险和比例优势及 3 组分层接口对照，核对权重、端点、共同系数、似然和分层基线 |
 | [区间删失病例 Bootstrap](methods/interval-bootstrap.md) | icenReg 2.0.16 | 2 组 26 次成功重拟合及 1 次失败，核对系数、协方差与 Wald 推断 |
 | [区间删失整群 Bootstrap](methods/interval-cluster-bootstrap.md) | icenReg 2.0.16 | 两组 18 次重拟合及一次计划失败，核对不同群规模和保留组内权重 |
-| [区间删失生存预测的 Bootstrap](methods/interval-survival-bootstrap.md) | icenReg 2.0.16、独立 R | 21 次原始及 10 次分层重拟合，含病例及整群抽样、逐点百分位区间和有限网格同时带 |
+| [区间删失生存预测的 Bootstrap](methods/interval-survival-bootstrap.md) | icenReg 2.0.16、独立 R | 21 次原始及 10 次分层重拟合，含病例及整群抽样、逐点百分位区间、网格和整段时间同时带 |
 | [参数化区间删失回归](methods/interval-parametric.md) | icenReg 2.0.16、flexsurv 2.3.2/2.4.0、独立 R | 22 组原始拟合及 8 组截断拟合，含六种分布、PH/PO/AFT、负形状广义 Gamma、混合删失、权重和条件预测 |
 | [竞争风险评分](methods/competing-risk-scores.md) | riskRegression 2026.03.11 | 4 个边际 KM 和 5 个反向 Cox 方案。九组对照兼容模式的 AUC 区间与影响函数，包括两个非默认目标原因案例 |
 | [竞争风险 ROC 与切点](methods/risk-roc.md) | riskRegression 2026.03.11、独立 R 扰动 | 15 条 ROC，含竞争原因、并列删失、逆 Cox 及切点预测值、标准误和逐人影响 |
