@@ -4,6 +4,8 @@
 
 对分层模型，`prediction_strata` 可为每个预测剖面指定其所在层，也可用单个值为所有剖面指定同一层。各层剖面的同时带使用同批完整预测。若某轮遗漏了查询的层，该轮标为预测失败，仍保留可估计的共同系数。独立 R 对照覆盖两层病例 Bootstrap、三层整群 Bootstrap 共十次重拟合，逐轮系数及生存界最大绝对差分别为 `1.80e-7` 和 `5.48e-8`。 [分层 R 重拟合](../../validation/interval_regression_stratified/oracle.R) · [参考输出](../../validation/interval_regression_stratified/expected.json)
 
+`entry` 将每条记录的拟合入组时点用于原拟合和各轮重拟合。`prediction_entry` 为所有剖面指定同一预测入组时点，也可逐剖面给出。两种生存界均以存活至预测入组为条件，整段同时带同时检查预测入组时刻和入组后的右极限。若某轮拟合后一个剖面无法存活至指定入组，记录为预测失败。三轮独立 PH 重抽样对照的条件曲线与整段临界值最大绝对差分别为 `1.01e-8` 和 `2.29e-8`。 [延迟入组 R 重拟合](../../validation/interval_regression_entry/oracle.R) · [参考输出](../../validation/interval_regression_entry/expected.json)
+
 ```python
 import numpy as np
 

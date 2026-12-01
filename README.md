@@ -25,7 +25,7 @@
 | 生存分析 | `rmst_curves.rmst_curve_data` | survRM2 1.0-4、survival 3.8-6 | 14 组 Kaplan–Meier 阶梯和限制平均生存时间阴影坐标 |
 | 生存分析 | `rmst_plot.plot_rmst2` | survRM2 1.0-4 | 14 组双臂曲线和面积顶点，Matplotlib 可选 |
 | 生存分析 | `interval_censoring.turnbull` | icenReg 2.0.16 | 8 组区间删失概率质量，含四种端点组合、准确时间、全右删失及权重 |
-| 生存分析 | `interval_regression.fit_interval_regression` | icenReg 2.0.16、独立 R | 6 组区间删失 PH 和 PO 及 3 组分层接口对照，核对共同系数、分数权重和各层基线 |
+| 生存分析 | `interval_regression.fit_interval_regression` | icenReg 2.0.16、独立 R | 6 组 PH/PO、3 组分层及 2 组延迟入组拟合，核对共同系数、分数权重和各层基线 |
 | 生存分析 | `interval_parametric.fit_interval_parametric` | icenReg 2.0.16、flexsurv 2.3.2/2.4.0、独立 R | 22 组参数化 PH、PO、AFT 及 8 组截断拟合，覆盖六种分布、混合删失、病例权重及条件预测 |
 | 生存分析 | `interval_odds_spline.fit_interval_odds_spline` | regPOspline 0.1.1、独立 R | 四种样条阶数和三组混合删失拟合，覆盖延迟入组、观测信息、条件预测及绘图 |
 | 生存分析 | `interval_bootstrap.bootstrap_interval_regression` | icenReg 2.0.16 | 2 组病例 Bootstrap、26 次重拟合；系数协方差与 Wald 推断 |

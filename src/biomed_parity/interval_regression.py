@@ -109,17 +109,40 @@ def _odds_log_probability(left, width, linear):
     return log_probability, score_linear, score_left, score_width
 
 
-def _loss(parameters, design, weights, first, stop, log_probability):
+def _loss(parameters, design, weights, first, stop, entered, log_probability):
     n_predictors = design.shape[1]
     hazard = parameters[n_predictors:]
     after = stop == len(hazard) + 1
-    past_hazard = np.r_[0, np.cumsum(hazard)][first]
+    cumulative = np.r_[0, np.cumsum(hazard)]
+    linear = design @ parameters[:n_predictors]
+    past_hazard = cumulative[first]
+    if entered is not None and log_probability is _ph_log_probability:
+        active = entered < first
+        past_hazard = np.zeros_like(past_hazard)
+        past_hazard[active] = _interval_probabilities(hazard, entered[active], first[active])
     width = np.full_like(past_hazard, np.inf)
     width[~after] = _interval_probabilities(hazard, first[~after], stop[~after])
     values, linear_score, left_score, width_score = log_probability(
-        past_hazard, width, design @ parameters[:n_predictors],
+        past_hazard, width, linear,
     )
-    if not all(np.isfinite(part).all() for part in (values, linear_score, left_score, width_score)):
+    entered_score = None
+    if entered is not None:
+        if log_probability is _ph_log_probability:
+            entered_score = -left_score
+        else:
+            hazard_before_entry = cumulative[entered]
+            with np.errstate(divide="ignore", over="ignore", invalid="ignore"):
+                log_denom = np.logaddexp(
+                    -hazard_before_entry, -linear + np.log(-np.expm1(-hazard_before_entry)),
+                )
+                log_survival = -hazard_before_entry - log_denom
+                survival = np.exp(log_survival)
+                values -= log_survival
+                linear_score -= 1 - survival
+                entered_score = 1 + np.exp(-linear + log_survival) - survival
+    if not all(np.isfinite(part).all() for part in (values, linear_score, left_score, width_score)) or (
+        entered_score is not None and not np.isfinite(entered_score).all()
+    ):
         return np.inf, np.zeros_like(parameters)
     # A baseline increment contributes to every later left boundary and to
     # every finite observation interval that contains that increment.
@@ -127,6 +150,10 @@ def _loss(parameters, design, weights, first, stop, log_probability):
     accumulated = np.zeros(size)
     accumulated[0] = weights @ left_score
     accumulated -= np.bincount(first, weights * left_score, minlength=size)
+    if entered_score is not None:
+        contribution = weights * entered_score
+        accumulated[0] += contribution.sum()
+        accumulated -= np.bincount(entered, contribution, minlength=size)
     local = weights[~after] * width_score[~after]
     accumulated += np.bincount(first[~after], local, minlength=size)
     accumulated -= np.bincount(stop[~after], local, minlength=size)
@@ -161,6 +188,10 @@ def _optimize(loss, args, n_predictors, hazard):
             result = minimize(
                 loss, start, args=args, jac=True, method=optimizer, bounds=parameter_bounds, options=options,
             )
+            at_boundary = (result.x[n_predictors:] <= 1e-10) & (result.jac[n_predictors:] > 0)
+            if np.any(at_boundary & (result.x[n_predictors:] != 0)):
+                result.x[n_predictors:][at_boundary] = 0
+                result.fun, result.jac = loss(result.x, *args)
             gradient = result.jac.copy()
             inactive = result.x[n_predictors:] == 0
             gradient[n_predictors:][inactive] = np.minimum(gradient[n_predictors:][inactive], 0)
@@ -172,8 +203,15 @@ def _optimize(loss, args, n_predictors, hazard):
     raise ValueError("interval regression likelihood optimization did not converge")
 
 
-def _initial_hazard(size):
-    return -np.diff(np.log(np.arange(size, 0, -1, dtype=float) / size))
+def _initial_hazard(size, first, stop, entered, model):
+    hazard = -np.diff(np.log(np.arange(size, 0, -1, dtype=float) / size))
+    if entered is not None and model == "ph":
+        # PH increments outside finite event windows can only reduce the
+        # likelihood or leave it unchanged. Start at the zero increment.
+        finite = stop < size
+        changes = np.bincount(first[finite], minlength=size) - np.bincount(stop[finite], minlength=size)
+        hazard[np.cumsum(changes)[:-1] == 0] = 0
+    return hazard
 
 
 def _fitted_baseline(coefficients, center, hazard, intervals, closed, model, likelihood):
@@ -191,6 +229,51 @@ def _scale_design(design, informative):
     return scale
 
 
+def _entry_support(left, right, closed, entry, model):
+    finite = np.isfinite(right)
+    exact = left == right
+    times = np.unique(np.r_[0, left, right[finite], entry])
+    # At each finite time use two ordered slots: the singleton and the
+    # following open gap. Each numerator and inclusion set is contiguous.
+    entered = 2 * np.searchsorted(times, entry) + 1
+    include_left = exact | (closed[0] & (left > entry))
+    first = 2 * np.searchsorted(times, left) + ~include_left
+    stop = np.full(len(right), 2 * len(times), dtype=int)
+    stop[finite] = 2 * np.searchsorted(times, right[finite]) + (closed[1] | exact[finite])
+    begin = entered.min() if model == "ph" else 1
+    cuts = np.unique(np.r_[begin, entered, first, stop])
+    first, stop, entered = (np.searchsorted(cuts, index) for index in (first, stop, entered))
+
+    if model == "ph":
+        # A finite-width event at a cell with no prior survivors benefits
+        # monotonically from an infinite hazard. Later entrants then prevent
+        # an ordinary unconditional survival distribution from attaining it.
+        size = len(cuts)
+        penalty = np.cumsum(np.bincount(entered, minlength=size) - np.bincount(first, minlength=size))
+        bounded = stop < size - 1
+        event = np.cumsum(np.bincount(first[bounded], minlength=size) - np.bincount(stop[bounded], minlength=size))
+        saturating = np.flatnonzero((event > 0) & (penalty == 0))
+        if len(saturating):
+            last = saturating[0]
+            if np.any(entered > last):
+                raise ValueError("disconnected entry risk sets give no finite unconditional baseline maximum")
+            cuts = cuts[:last + 2]
+            stop = np.minimum(stop, last + 1)
+
+    lower = cuts[:-1]
+    upper = cuts[1:] - 1
+    ends = np.r_[times, np.inf]
+    intervals = np.column_stack((times[lower // 2], ends[(upper + 1) // 2]))
+    endpoints = np.column_stack((lower % 2 == 0, upper % 2 == 0))
+    return intervals, endpoints, first, stop, entered
+
+
+def _fit_support(left, right, closed, entry, model):
+    if entry is not None:
+        return _entry_support(left, right, closed, entry, model)
+    return (*_maximal_intersections(left, right, closed), None)
+
+
 def fit_interval_regression(
     left: ArrayLike,
     right: ArrayLike,
@@ -200,12 +283,15 @@ def fit_interval_regression(
     bounds: tuple[bool, bool] = (False, True),
     weights: ArrayLike | None = None,
     strata: ArrayLike | None = None,
+    entry: ArrayLike | None = None,
 ) -> IntervalRegressionFit | StratifiedIntervalRegressionFit:
     """Estimate shared coefficients and a Turnbull baseline in each stratum.
 
-    When omitted, strata gives a single baseline. Otherwise, positive-weight
+    Omitting strata gives a single baseline. Otherwise, positive-weight
     rows in each observed group have their own baseline and support. The
     covariate contrasts within the informative strata must identify the slopes.
+    With entry, fit each row through its conditional probability given survival
+    strictly past that time. A scalar entry applies to every row.
     """
     if model not in ("ph", "po"):
         raise ValueError("model must be 'ph' or 'po'")
@@ -216,6 +302,22 @@ def fit_interval_regression(
     if design.ndim != 2 or len(design) != len(positive) or design.shape[1] == 0:
         raise ValueError("moderators require one design row per observation and at least one column")
     design = design[positive]
+    kept = slice(None)
+    if entry is not None:
+        value = np.asarray(entry)
+        if (value.shape not in ((), (1,), positive.shape) or value.dtype.kind not in "biuf"
+                or not np.isfinite(value).all() or np.any(value < 0)):
+            raise ValueError("entry must be scalar or provide one finite nonnegative time per observation")
+        entry = np.broadcast_to(value, positive.shape)[positive].astype(float)
+        if np.any(right <= entry):
+            raise ValueError("each observation must allow an event strictly after entry")
+        left = np.maximum(left, entry)
+        kept = (left > entry) | np.isfinite(right)
+        if not kept.any():
+            raise ValueError("every observation spans its entire inclusion window")
+        left, right, entry, design, weights = (v[kept] for v in (left, right, entry, design, weights))
+        if not np.isfinite(right).any():
+            raise ValueError("at least one finite event interval is needed to identify the regression coefficients")
     with np.errstate(over="ignore"):
         total = float(weights.sum())
     if not np.isfinite(total):
@@ -227,47 +329,50 @@ def fit_interval_regression(
 
     if strata is not None:
         levels, codes = _encode_labels(strata, None, len(positive), "strata")
-        return _fit_stratified(left, right, closed, design, weights, levels, codes[positive], model, probability, total)
+        return _fit_stratified(left, right, closed, design, weights, levels, codes[positive][kept],
+                               model, probability, total, entry)
 
     center = design.mean(axis=0)
     design -= center
     scale = _scale_design(design, slice(None))
     design /= scale
-    intervals, closed, first, stop = _maximal_intersections(left, right, closed)
+    intervals, closed, first, stop, entered = _fit_support(left, right, closed, entry, model)
     if len(intervals) < 2:
         raise ValueError("at least two maximal intersections are needed for regression")
     n_predictors = design.shape[1]
-    best = _optimize(_loss, (design, weights, first, stop, probability), n_predictors, _initial_hazard(len(intervals)))
+    best = _optimize(_loss, (design, weights, first, stop, entered, probability), n_predictors,
+                     _initial_hazard(len(intervals), first, stop, entered, model))
     return _fitted_baseline(
         best.x[:n_predictors] / scale, center, best.x[n_predictors:], intervals, closed, model, -total * float(best.fun),
     )
 
 
-def _fit_stratified(left, right, closed, design, weights, levels, codes, model, probability, total):
+def _fit_stratified(left, right, closed, design, weights, levels, codes, model, probability, total, entry):
     n_predictors = design.shape[1]
     offset = n_predictors
     groups, starts = [], []
     informative = np.zeros(len(design), dtype=bool)
     for code in np.unique(codes):
         rows = np.flatnonzero(codes == code)
-        intervals, endpoint_closed, first, stop = _maximal_intersections(left[rows], right[rows], closed)
+        local_entry = None if entry is None else entry[rows]
+        intervals, endpoint_closed, first, stop, entered = _fit_support(left[rows], right[rows], closed, local_entry, model)
         center = design[rows].mean(axis=0)
         design[rows] -= center
-        start = _initial_hazard(len(intervals))
-        informative[rows] = bool(start.size)
+        start = _initial_hazard(len(intervals), first, stop, entered, model)
+        informative[rows] = bool(start.size) and (local_entry is None or np.isfinite(right[rows]).any())
         tail = slice(offset, offset + start.size)
-        groups.append((levels[code], rows, center, tail, intervals, endpoint_closed, first, stop))
+        groups.append((levels[code], rows, center, tail, intervals, endpoint_closed, first, stop, entered))
         starts.append(start)
         offset += start.size
 
     scale = _scale_design(design, informative)
     design /= scale
-    blocks = [(tail, (design[rows], weights[rows], first, stop))
-              for _, rows, _, tail, _, _, first, stop in groups]
+    blocks = [(tail, (design[rows], weights[rows], first, stop, entered))
+              for _, rows, _, tail, _, _, first, stop, entered in groups]
     best = _optimize(_stratified_loss, (blocks, n_predictors, probability), n_predictors, np.concatenate(starts))
     coefficients = best.x[:n_predictors] / scale
     fits = {}
-    for (level, _, center, tail, intervals, closed, _, _), (_, inputs) in zip(groups, blocks):
+    for (level, _, center, tail, intervals, closed, _, _, _), (_, inputs) in zip(groups, blocks):
         loss, _ = _loss(np.r_[best.x[:n_predictors], best.x[tail]], *inputs, probability)
         fits[level] = _fitted_baseline(coefficients, center, best.x[tail], intervals, closed, model, -total * loss)
     return StratifiedIntervalRegressionFit(coefficients, model, -total * float(best.fun), fits)

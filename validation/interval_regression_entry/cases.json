@@ -1,0 +1,4 @@
+[
+  {"id": "ph", "model": "ph", "stratified": false, "bounds": [false, true], "weighted": false},
+  {"id": "po_stratified", "model": "po", "stratified": true, "bounds": [true, false], "weighted": true}
+]

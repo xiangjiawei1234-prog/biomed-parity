@@ -1002,7 +1002,7 @@
         "lifelines.KaplanMeierFitter.fit_interval_censoring",
         "lifelines.CoxPHFitter.fit_interval_censoring"
       ],
-      "gap": "lifelines 提供闭区间 Turnbull 和给定参数基线的区间删失回归。已对照四种端点组合、加权概率质量、半参数比例风险与比例优势、共同系数与分层基线、病例与整群 Bootstrap、整段同时带，以及六种参数基线的拟合、截断及预测。半参数延迟入组拟合待验证。",
+      "gap": "lifelines 提供闭区间 Turnbull 和给定参数基线的区间删失回归。仓库已对照四种端点组合、加权概率质量、半参数 PH/PO、共同斜率与分层基线、延迟入组、病例与整群 Bootstrap、条件生存整段同时带，以及六种参数基线。",
       "validation_targets": [
         "最大交集、开闭端点、混合删失及病例权重",
         "半参数 PH/PO 系数、区间概率与基线生存",

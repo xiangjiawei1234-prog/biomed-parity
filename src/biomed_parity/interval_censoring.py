@@ -33,7 +33,6 @@ class IntervalDistribution:
         entered = np.asarray(entry)
         if entered.dtype.kind not in "biuf" or not np.isfinite(entered).all() or np.any(entered < 0):
             raise ValueError("entry must contain finite nonnegative times")
-        t, entered = np.broadcast_arrays(t, entered)
         return self._conditional_survival_bounds(t, entered)
 
     def _first_guaranteed_after(self, t, *, after=False):
@@ -52,11 +51,12 @@ class IntervalDistribution:
         first_right = np.searchsorted(right, t, side="right")
         return np.stack((cumulative[first_left], cumulative[first_right]), axis=-1)
 
-    def _conditional_survival_bounds(self, t, entered):
-        t_lower, t_upper = np.moveaxis(self._survival_bounds(t), -1, 0)
+    def _conditional_survival_bounds(self, t, entered, *, after=False):
+        t, entered = np.broadcast_arrays(t, entered)
+        t_lower, t_upper = np.moveaxis(self._survival_bounds(t, after=after), -1, 0)
         _, e_upper = np.moveaxis(self._survival_bounds(entered), -1, 0)
         eligible = e_upper > 0
-        query = t > entered
+        query = (t > entered) | (after & (t == entered))
         lower = np.divide(t_lower, e_upper, out=np.zeros_like(t_lower), where=eligible & query)
 
         # To maximize the ratio, place every possible survivor after t and

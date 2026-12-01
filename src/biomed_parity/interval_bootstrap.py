@@ -24,6 +24,7 @@ class IntervalSurvivalBand:
     critical_value: float
     transform: Literal["identity", "arcsin_sqrt"]
     _distributions: tuple[IntervalDistribution, ...]
+    _entries: NDArray[np.float64] | None = None
 
     def evaluate(
         self, times: ArrayLike,
@@ -34,7 +35,7 @@ class IntervalSurvivalBand:
         if (grid.ndim != 1 or not grid.size or grid.dtype.kind not in "biuf" or np.isnan(grid).any()
                 or np.any(grid < lo) or np.any(grid > hi)):
             raise ValueError("times must be a nonempty vector within the fitted prediction_range")
-        estimate = _predict_survival(self._distributions, grid)
+        estimate = _predict_survival(self._distributions, grid, self._entries)
         lower, upper = _band_limits(estimate, self.critical_value, self.transform)
         return estimate, lower, upper
 
@@ -63,6 +64,7 @@ class IntervalSurvivalBootstrap:
     confidence_level: float
     strata: tuple[str | Real, ...] | None = None
     band: IntervalSurvivalBand | None = None
+    entry: NDArray[np.float64] | None = None
 
 
 @dataclass(frozen=True)
@@ -144,8 +146,13 @@ def _prediction_distributions(fit, profiles, strata):
     return distributions
 
 
-def _predict_survival(distributions, times):
-    predictions = np.stack([distribution.survival_bounds(times) for distribution in distributions])
+def _predict_survival(distributions, times, entries=None):
+    if entries is None:
+        predictions = np.stack([distribution.survival_bounds(times) for distribution in distributions])
+    else:
+        predictions = np.stack([
+            distribution.survival_bounds(times, entry=entry) for distribution, entry in zip(distributions, entries)
+        ])
     if not np.isfinite(predictions).all():
         raise ValueError("survival prediction must be finite at every profile and time")
     return np.clip(predictions, 0, 1)
@@ -168,23 +175,31 @@ def _band_limits(estimate, critical_value, transform):
     return lower, upper
 
 
-def _continuous_deviation(reference, sample, time_range, transform):
+def _continuous_deviation(reference, sample, time_range, transform, entries=None):
     lo, hi = time_range
     maximum = 0.0
-    for original, draw in zip(reference, sample):
+    for i, (original, draw) in enumerate(zip(reference, sample)):
         support = np.r_[original.intervals.ravel(), draw.intervals.ravel()]
+        entry = None if entries is None else entries[i]
+        if entry is not None:
+            support = np.r_[support, entry]
         knots = np.unique(np.r_[lo, support[(support > lo) & (support < hi)], hi])
         # Every open segment has the same bounds as the right limit of its start.
         for grid, after in ((knots, False), (knots[:-1], True)):
-            base = np.clip(original._survival_bounds(grid, after=after), 0, 1)
-            current = np.clip(draw._survival_bounds(grid, after=after), 0, 1)
+            if entry is None:
+                base = original._survival_bounds(grid, after=after)
+                current = draw._survival_bounds(grid, after=after)
+            else:
+                base = original._conditional_survival_bounds(grid, entry, after=after)
+                current = draw._conditional_survival_bounds(grid, entry, after=after)
+            base, current = np.clip(base, 0, 1), np.clip(current, 0, 1)
             deviations = _prediction_scale(current, transform) - _prediction_scale(base, transform)
             maximum = max(maximum, np.max(np.abs(deviations)))
     return maximum
 
 
 def _survival_summary(
-    times, profiles, estimate, draws, failures, transform, level, strata, time_range, reference, continuous_maxima,
+    times, profiles, estimate, draws, failures, transform, level, strata, time_range, reference, continuous_maxima, entries,
 ):
     replicates = np.asarray(draws).reshape((-1, *estimate.shape))
     critical_value = np.nan
@@ -202,11 +217,11 @@ def _survival_summary(
             maxima = np.abs(deviations).max(axis=(1, 2, 3))
         critical_value = float(np.quantile(maxima, level))
         simultaneous_lower, simultaneous_upper = _band_limits(estimate, critical_value, transform)
-    band = None if time_range is None else IntervalSurvivalBand(time_range, critical_value, transform, reference)
+    band = None if time_range is None else IntervalSurvivalBand(time_range, critical_value, transform, reference, entries)
     return IntervalSurvivalBootstrap(
         times, profiles, estimate, replicates, tuple(failures), error,
         pointwise_lower, pointwise_upper, simultaneous_lower, simultaneous_upper,
-        critical_value, transform, level, strata, band,
+        critical_value, transform, level, strata, band, entries,
     )
 
 
@@ -219,6 +234,7 @@ def bootstrap_interval_regression(
     bounds: tuple[bool, bool] = (False, True),
     weights: ArrayLike | None = None,
     strata: ArrayLike | None = None,
+    entry: ArrayLike | None = None,
     clusters: ArrayLike | None = None,
     bootstrap_indices: ArrayLike | None = None,
     n_resamples: int | None = None,
@@ -228,6 +244,7 @@ def bootstrap_interval_regression(
     prediction_range: tuple[float, float] | None = None,
     prediction_moderators: ArrayLike | None = None,
     prediction_strata: ArrayLike | None = None,
+    prediction_entry: ArrayLike | None = None,
     prediction_transform: Literal["identity", "arcsin_sqrt"] = "identity",
 ) -> IntervalRegressionBootstrap:
     """Refit case or cluster bootstrap samples for slope covariance and Wald intervals.
@@ -244,6 +261,7 @@ def bootstrap_interval_regression(
     The original coefficients center the Wald intervals. Covariance uses
     the sample covariance of the successful estimates. Fewer than two
     successes yield missing inference, with the original fit still returned.
+    Each refit includes the same entry times of the resampled observations.
 
     Supply prediction_times for optional survival bounds from the same fits.
     prediction_moderators gives one profile or a matrix with profiles as rows,
@@ -254,6 +272,9 @@ def bootstrap_interval_regression(
     The simultaneous band uses the quantile of maximum absolute deviations from
     the original estimate across profiles, times, and both bounds. The selected
     prediction_transform applies to that deviation calculation and its band.
+    Use prediction_entry to condition on survival through a common entry or
+    one entry per profile. A draw with zero possible survival through any
+    requested entry is omitted from the joint prediction summary.
     With prediction_range=(start, end), take that maximum over the whole
     time interval by checking all support endpoints and their limits. Call
     survival.band.evaluate to query its limits at other times in the range.
@@ -274,19 +295,30 @@ def bootstrap_interval_regression(
         if prediction_times is None:
             prediction_times = [lo] if hi == np.inf else [lo, hi]
     if prediction_times is None and (
-        prediction_moderators is not None or prediction_strata is not None or prediction_transform != "identity"
+        prediction_moderators is not None or prediction_strata is not None or prediction_entry is not None
+        or prediction_transform != "identity"
     ):
         raise ValueError("prediction_times is required for prediction profile options")
     if strata is None and prediction_strata is not None:
         raise ValueError("prediction_strata requires a stratified fit")
     left, right, moderators = np.asarray(left), np.asarray(right), np.asarray(moderators)
     strata = None if strata is None else np.asarray(strata, dtype=object)
-    fit = fit_interval_regression(left, right, moderators, model=model, bounds=bounds, weights=weights, strata=strata)
+    fit = fit_interval_regression(left, right, moderators, model=model, bounds=bounds, weights=weights, strata=strata,
+                                  entry=entry)
+    if entry is not None:
+        entry = np.broadcast_to(np.asarray(entry), left.shape)
     survival = None
     if prediction_times is not None:
         times, profiles = _prediction_grid(prediction_times, prediction_moderators, fit.coefficients)
         if time_range is not None and (np.any(times < time_range[0]) or np.any(times > time_range[1])):
             raise ValueError("prediction_times must be within prediction_range")
+        profile_entry = None
+        if prediction_entry is not None:
+            supplied = np.asarray(prediction_entry)
+            if (supplied.shape not in ((), (len(profiles),)) or supplied.dtype.kind not in "biuf"
+                    or not np.isfinite(supplied).all() or np.any(supplied < 0)):
+                raise ValueError("prediction_entry must supply one nonnegative finite time per profile or a scalar")
+            profile_entry = np.broadcast_to(supplied, (len(profiles),)).astype(float)
         profile_strata = None
         if strata is not None:
             if prediction_strata is None:
@@ -298,7 +330,7 @@ def bootstrap_interval_regression(
                 raise ValueError("prediction_strata must supply one stratum per profile")
             profile_strata = tuple(profile_strata.tolist())
         reference = _prediction_distributions(fit, profiles, profile_strata)
-        survival_estimate = _predict_survival(reference, times)
+        survival_estimate = _predict_survival(reference, times, profile_entry)
         survival_draws = []
         survival_failures = []
         continuous_maxima = []
@@ -327,6 +359,7 @@ def bootstrap_interval_regression(
                     left[::step], right[::step], moderators[::step],
                     model=model, bounds=bounds, weights=sample_weights[::step],
                     strata=None if strata is None else strata[::step],
+                    entry=None if entry is None else entry[::step],
                 )
             except (ValueError, np.linalg.LinAlgError):
                 continue
@@ -336,10 +369,11 @@ def bootstrap_interval_regression(
                 if prediction_times is not None:
                     try:
                         distributions = _prediction_distributions(refit, profiles, profile_strata)
-                        prediction = _predict_survival(distributions, times)
+                        prediction = _predict_survival(distributions, times, profile_entry)
                         if time_range is not None:
                             continuous_maxima.append(
-                                _continuous_deviation(reference, distributions, time_range, prediction_transform),
+                                _continuous_deviation(reference, distributions, time_range, prediction_transform,
+                                                      profile_entry),
                             )
                         survival_draws.append(prediction)
                     except ValueError:
@@ -364,7 +398,7 @@ def bootstrap_interval_regression(
     if prediction_times is not None:
         survival = _survival_summary(
             times, profiles, survival_estimate, survival_draws, survival_failures,
-            prediction_transform, confidence_level, profile_strata, time_range, reference, continuous_maxima,
+            prediction_transform, confidence_level, profile_strata, time_range, reference, continuous_maxima, profile_entry,
         )
     return IntervalRegressionBootstrap(
         fit, estimates, tuple(failures), covariance, standard_error, z, pvalue,

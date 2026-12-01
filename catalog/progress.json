@@ -417,6 +417,7 @@
         "病例及整群 Bootstrap 的系数协方差、保留组内权重与 Wald 推断",
         "固定预测剖面的生存概率界、Bootstrap 逐点区间、有限网格及完整时间段同时带",
         "已有区间质量分布的入组条件生存概率界，含开闭端点和跨入组区间",
+        "半参数 PH/PO 的逐人延迟入组似然、分层支持、病例重拟合和条件生存同时带",
         "六种分布的参数化 PH、PO 和 AFT，含带符号的广义 Gamma、混合删失、权重、预测与协方差",
         "参数模型的延迟入组、右截断、混合删失条件似然及窗口条件预测"
       ],
@@ -427,15 +428,14 @@
         "docs/methods/interval-regression.md",
         "validation/interval_regression/expected.json",
         "validation/interval_regression_stratified/expected.json",
+        "validation/interval_regression_entry/expected.json",
         "docs/methods/interval-bootstrap.md",
         "docs/methods/interval-cluster-bootstrap.md",
         "docs/methods/interval-survival-bootstrap.md",
         "docs/methods/interval-parametric.md",
         "validation/interval_parametric_truncation/expected.json"
       ],
-      "remaining": [
-        "半参数延迟入组"
-      ]
+      "remaining": []
     },
     "regpo-interval-odds-spline": {
       "status": "native_validated",
