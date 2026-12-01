@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "as_of": "2026-11-24",
+  "as_of": "2026-12-01",
   "categories": [
     {
       "id": "survival",
@@ -1002,7 +1002,7 @@
         "lifelines.KaplanMeierFitter.fit_interval_censoring",
         "lifelines.CoxPHFitter.fit_interval_censoring"
       ],
-      "gap": "lifelines 提供闭区间 Turnbull 和给定参数基线的区间删失回归。原生接口已对照四种端点组合、加权概率质量、半参数比例风险与比例优势、病例与整群 Bootstrap，以及六种参数基线的拟合、截断及预测。半参数分层和延迟入组待验证。",
+      "gap": "lifelines 提供闭区间 Turnbull 和给定参数基线的区间删失回归。已对照四种端点组合、加权概率质量、半参数比例风险与比例优势、共同系数与分层基线、病例与整群 Bootstrap、整段同时带，以及六种参数基线的拟合、截断及预测。半参数延迟入组拟合待验证。",
       "validation_targets": [
         "最大交集、开闭端点、混合删失及病例权重",
         "半参数 PH/PO 系数、区间概率与基线生存",
@@ -1030,6 +1030,31 @@
           "label": "Python 区间删失回归",
           "url": "https://lifelines.readthedocs.io/en/latest/fitters/regression/CoxPHFitter.html"
         }
+      ]
+    },
+    {
+      "id": "regpo-interval-odds-spline",
+      "category": "survival",
+      "priority": "P1",
+      "r_package": "regPOspline",
+      "r_entry_points": ["po_fit"],
+      "license": "MIT",
+      "assessment": "workflow_gap",
+      "python_candidates": [
+        "lifelines.CoxPHFitter.fit_interval_censoring",
+        "biomed_parity.interval_parametric.fit_interval_parametric"
+      ],
+      "gap": "两类候选分别覆盖比例风险样条及参数比例优势。已核对的接口尚缺少单调 I 样条失败优势基线、混合删失及逐人延迟入组的组合。",
+      "validation_targets": [
+        "结点、I 样条和 M 样条、失败优势方向",
+        "精确和三类删失记录的条件似然、系数、AIC 与 BIC",
+        "基线及给定协变量的生存、风险和优势",
+        "观测信息、标准误和 Wald 区间"
+      ],
+      "sources": [
+        {"label": "上游固定版本", "url": "https://github.com/luwstat/regPOspline/tree/5c0dd4b374234f1c930006b6b96017a114369ad6"},
+        {"label": "方法论文", "url": "https://doi.org/10.1002/bimj.70132"},
+        {"label": "Python 比例风险样条", "url": "https://lifelines.readthedocs.io/en/latest/fitters/regression/CoxPHFitter.html"}
       ]
     },
     {

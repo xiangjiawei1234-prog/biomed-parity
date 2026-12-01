@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "as_of": "2026-11-29",
+  "as_of": "2026-12-01",
   "methods": {
     "survival-survdiff": {
       "status": "native_validated",
@@ -435,6 +435,19 @@
       ],
       "remaining": [
         "半参数延迟入组"
+      ]
+    },
+    "regpo-interval-odds-spline": {
+      "status": "reference_validated",
+      "covered": [],
+      "evidence": [
+        "docs/methods/interval-odds-spline-plan.md",
+        "validation/regpo_reference/smoke.R",
+        "validation/regpo_reference/expected.json"
+      ],
+      "remaining": [
+        "迁移 I 样条及其导数、左截断混合删失似然和系数拟合",
+        "核对观测信息、推断、预测和结点选取"
       ]
     },
     "flexsurv-parametric-spline": {

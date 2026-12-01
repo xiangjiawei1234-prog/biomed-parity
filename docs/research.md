@@ -1,6 +1,6 @@
 # 生物医学 R → Python 替代性调研
 
-调研覆盖生存、诊断、试验设计、临床建模、流行病学及人体表达统计的 19 组方法。最近一次更新于 2026-11-24，复核了序贯 MaxCombo、调查 GLM、诊断曲线及临床模型的惩罚调参。每组从 R 官方接口出发，列出无需运行 R 的 Python 候选、已覆盖的能力及待校验的结果字段。用 `rpy2` 等方式调用 R 可继续运行已有分析，随 Python 发布后仍需 R。评估的检索边界是 CRAN、Bioconductor、维护者手册、PyPI、项目仓库和原作者论文。目录记录查到的替代方案与证据，结论限于所列方法、候选及案例。
+调研覆盖生存、诊断、试验设计、临床建模、流行病学及人体表达统计的 20 组方法。2026-12-01 新增延迟入组的比例优势样条，更新分层区间删失和比例风险组序贯排期的验证范围。每组从 R 官方接口出发，列出无需运行 R 的 Python 候选、已覆盖的能力及待校验的结果字段。用 `rpy2` 等方式调用 R 可继续运行已有分析，随 Python 发布后仍需 R。评估的检索边界是 CRAN、Bioconductor、维护者手册、PyPI、项目仓库和原作者论文。目录记录查到的替代方案与证据，结论限于所列方法、候选及案例。
 
 详见 [方法目录](../catalog/methods.json)。目录中的 `assessment` 表示调研结论，使用 `compatibility_gap` 标记同类工具与 R 的兼容性事项，`verify_existing` 标记优先实测的现成候选，`workflow_gap` 标记核查范围内缺少完整组合的流程。上游文档声明与本地验证按证据来源各自记载。
 
@@ -9,7 +9,7 @@
 | 优先级 | 安排依据 | 方法 |
 | --- | --- | --- |
 | P0 | 生存终点或诊断比较可直接进入临床研究分析，兼容差异会影响区间、检验或结论。输入和输出能用小样本逐项验证。 | `survival::survdiff`、`survRM2::rmst2`、pROC DeLong |
-| P1 | 常见于删失生存、试验设计、预测模型、抽样、缺失数据与证据综合。优先复用已有覆盖，围绕有实质影响的差异建立对照。 | `cmprsk`、`riskRegression::Score`、`icenReg`、`flexsurv`、`gsDesign`、`rms`、`metafor`、`survey`、`mice` |
+| P1 | 常见于删失生存、试验设计、预测模型、抽样、缺失数据与证据综合。优先复用已有覆盖，围绕有实质影响的差异建立对照。 | `cmprsk`、`riskRegression::Score`、`icenReg`、`regPOspline`、`flexsurv`、`gsDesign`、`rms`、`metafor`、`survey`、`mice` |
 | P2 | 需多阶段模型、特定随机效应或多矩阵中间结果。按研究设计与参考案例逐组推进。 | `mstate`、`JMbayes2`、`glmmTMB`、`limma`、`edgeR`、`DESeq2`、`variancePartition` |
 
 P0 首批实现的排序权衡临床应用与短周期可验证性。P1 的试验设计和抽样工具同样可能直接影响研究结论，其多配置验证范围较大。多个 Python 候选已存在时，重现方法的优先级取决于现成候选的实测差异。
@@ -27,6 +27,7 @@ P0 首批实现的排序权衡临床应用与短周期可验证性。P1 的试�
 | 方法 | Python 现状与待验收范围 | 官方依据 |
 | --- | --- | --- |
 | `icenReg::ic_np/ic_sp/ic_par` | lifelines 提供闭区间 Turnbull 和参数基线拟合。仓库已对照四种端点、混合删失、带权质量、半参数 PH/PO、整群及病例 Bootstrap。独立 R 似然已对照共同斜率与分层基线的半参数拟合和生存预测区间。六种参数基线已覆盖 PH/PO/AFT、延迟入组、右截断和条件预测。 | [R 非参数估计](https://search.r-project.org/CRAN/refmans/icenReg/html/ic_np.html) · [R 半参数回归](https://search.r-project.org/CRAN/refmans/icenReg/html/ic_sp.html) · [lifelines 区间删失估计](https://lifelines.readthedocs.io/en/latest/fitters/univariate/KaplanMeierFitter.html) · [本地 Turnbull 对照](methods/interval-censoring.md) · [本地半参数回归](methods/interval-regression.md) · [病例 Bootstrap](methods/interval-bootstrap.md) · [参数化回归](methods/interval-parametric.md) · [生存预测区间](methods/interval-survival-bootstrap.md) |
+| `regPOspline::po_fit` | 已核对的 Python 候选覆盖比例风险样条和参数比例优势，I 样条失败优势基线与混合删失、逐人延迟入组的组合仍待迁移。已本地复现上游 500 人合成例的系数、区间和信息准则。 | [R 包](https://github.com/luwstat/regPOspline) · [原论文](https://doi.org/10.1002/bimj.70132) · [Python 样条比例风险](https://lifelines.readthedocs.io/en/latest/fitters/regression/CoxPHFitter.html) · [迁移与 R 参考](methods/interval-odds-spline-plan.md) |
 | `flexsurv::flexsurvspline/standsurv` | lifelines 提供样条累积风险及 PH 样条基线。仓库已对照三种链接、Royston–Parmar 和 splines2ns 两套基、带辅助效应的回归、个体和边际预测及区间。已覆盖净生存、年龄与历年背景死亡率、竞争风险和可逆 Markov 模型及其区间。半 Markov 已对照路径模拟、初始停留时间、参数区间及入状态时更新年龄等协变量。旧式生命表插值和非线性时变编码仍待核验。 | [R 样条生存模型](https://chjackson.github.io/flexsurv/reference/flexsurvspline.html) · [R 标准化生存](https://chjackson.github.io/flexsurv/reference/standsurv.html) · [lifelines 样条基线](https://lifelines.readthedocs.io/en/latest/fitters/regression/CoxPHFitter.html) · [本地样条回归](methods/royston-parmar-regression.md) · [边际标准化](methods/royston-parmar-standardization.md) · [参数 Bootstrap](methods/royston-parmar-bootstrap.md) · [相对生存拟合](methods/royston-parmar-relative.md) · [人群死亡率表](methods/population-mortality.md) · [全因标准化](methods/royston-parmar-population.md) · [多原因样条预测](methods/royston-parmar-competing.md) · [替代样条基](methods/royston-parmar-splines2ns.md) · [可逆多状态](methods/royston-parmar-multistate.md) · [半 Markov](methods/royston-parmar-semimarkov.md) |
 | `cmprsk::cuminc/crr` | pycmprsk 已有原生移植，声明支持 Gray 检验、时变效应和分组删失方差。comprisk 也提供 Gray 检验、累积发生率和 Fine–Gray。本地 pycmprsk 1.0.0 对照发现跃点取值和并列事件残差有差异，两处适配后 82/82 个字段一致。当前 pycmprsk 要求 Python ≥3.13。 | [R 手册](https://cran.r-project.org/web/packages/cmprsk/refman/cmprsk.html) · [pycmprsk](https://github.com/covertcast/pycmprsk) · [comprisk](https://sunnyadn.github.io/comprisk/reference/) · [本地对照](../validation/adoption/pycmprsk/README.md) |
 | `riskRegression::Score` | comprisk 的 `score_cr` 提供竞争风险 IPCW 评分和 Bootstrap。仓库已对照两类删失模型、影响函数、配对比较、校准、一次 K 折与逐次袋外 Bootstrap 重拟合。R 2026.03.11 对非默认目标原因的历史 AUC 推断可通过显式兼容模式复现。 独立开发及外部验证队列的双样本 Bootstrap 可包含训练方差，另可将开发重拟合和验证重抽的变异纳入固定风险组校准区间。同队列重抽已对照表观分数、乐观度校正及配对联合协方差。连续近邻校准也核对了开发重拟合、校准重抽和同时带。 | [R Score](https://search.r-project.org/CRAN/refmans/riskRegression/html/Score.html) · [comprisk 快速开始](https://sunnyadn.github.io/comprisk/quickstart/) · [本地校准](methods/competing-risk-calibration.md) · [外部校准区间](methods/competing-calibration-external.md) · [折外评分](methods/risk-cross-validation.md) · [袋外验证](methods/risk-bootstrap.md) · [ROC 与切点](methods/risk-roc.md) · [重抽样 ROC](methods/risk-resampled-roc.md) |

@@ -9,7 +9,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.11%2B-blue.svg)](pyproject.toml)
 
-当前开发仓库跟踪 19 组 R 统计入口。各方法的覆盖、统计差异与本地验证记录见 [迁移目录](catalog/progress.json) 和 [验证报告](docs/validation.md)。
+当前开发仓库跟踪 20 组 R 统计入口。各方法的覆盖、统计差异与本地验证记录见 [迁移目录](catalog/progress.json) 和 [验证报告](docs/validation.md)。
 
 ## 覆盖与验收
 
