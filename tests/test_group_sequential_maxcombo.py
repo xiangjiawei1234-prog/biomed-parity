@@ -96,7 +96,7 @@ def _check_case(case, expected):
         assert result.type1_error == result.power
     if "gsDesign2" in expected:
         compatible = maxcombo_power(info, **options, convention="gsdesign2")
-        _check_operating_characteristics(compatible, expected["reference_convention"])
+        _check_operating_characteristics(compatible, expected["reference_convention"], crossing_atol)
         _check_public(info, compatible, expected["gsDesign2"])
 
 

@@ -165,7 +165,9 @@ def test_stratum_with_one_support_interval_does_not_inform_slopes():
         np.r_[left, 2, 2], np.r_[right, 4, 3], np.vstack((x, [1, 3], [0, 0])),
         strata=np.r_[np.ones(len(x)), 2, 2],
     )
-    np.testing.assert_allclose(fitted.coefficients, single.coefficients, atol=1e-7, rtol=0)
+    # Weight normalization changes the optimizer's stopping point even when
+    # the added stratum contributes zero log likelihood.
+    np.testing.assert_allclose(fitted.coefficients, single.coefficients, atol=2e-7, rtol=0)
     assert fitted.log_likelihood == pytest.approx(single.log_likelihood, abs=1e-9)
     np.testing.assert_array_equal(fitted.baselines[2].intervals, [[2, 3]])
     np.testing.assert_array_equal(fitted.distribution([4, 1], stratum=2).mass, [1])
