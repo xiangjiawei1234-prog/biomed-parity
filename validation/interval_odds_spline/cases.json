@@ -1,0 +1,6 @@
+[
+  {"id": "weighted_delayed", "n": 240, "order": 2, "knots": [0, 0.48, 1.25, 2.35, 3.3],
+   "delayed": true, "weighted": true},
+  {"id": "cubic_untruncated", "n": 260, "order": 3, "n_knots": 4,
+   "delayed": false, "weighted": false}
+]

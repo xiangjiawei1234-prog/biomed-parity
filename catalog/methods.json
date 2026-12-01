@@ -1044,7 +1044,7 @@
         "lifelines.CoxPHFitter.fit_interval_censoring",
         "biomed_parity.interval_parametric.fit_interval_parametric"
       ],
-      "gap": "两类候选分别覆盖比例风险样条及参数比例优势。已核对的接口尚缺少单调 I 样条失败优势基线、混合删失及逐人延迟入组的组合。",
+      "gap": "已有候选分别覆盖比例风险样条及参数比例优势。仓库原生接口已对照单调 I 样条失败优势基线、混合删失、逐人延迟入组、信息矩阵及预测。",
       "validation_targets": [
         "结点、I 样条和 M 样条、失败优势方向",
         "精确和三类删失记录的条件似然、系数、AIC 与 BIC",

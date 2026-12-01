@@ -27,6 +27,7 @@
 | 生存分析 | `interval_censoring.turnbull` | icenReg 2.0.16 | 8 组区间删失概率质量，含四种端点组合、准确时间、全右删失及权重 |
 | 生存分析 | `interval_regression.fit_interval_regression` | icenReg 2.0.16、独立 R | 6 组区间删失 PH 和 PO 及 3 组分层接口对照，核对共同系数、分数权重和各层基线 |
 | 生存分析 | `interval_parametric.fit_interval_parametric` | icenReg 2.0.16、flexsurv 2.3.2/2.4.0、独立 R | 22 组参数化 PH、PO、AFT 及 8 组截断拟合，覆盖六种分布、混合删失、病例权重及条件预测 |
+| 生存分析 | `interval_odds_spline.fit_interval_odds_spline` | regPOspline 0.1.1、独立 R | 四种样条阶数和三组混合删失拟合，覆盖延迟入组、观测信息、条件预测及绘图 |
 | 生存分析 | `interval_bootstrap.bootstrap_interval_regression` | icenReg 2.0.16 | 2 组病例 Bootstrap、26 次重拟合；系数协方差与 Wald 推断 |
 | 生存分析 | `bootstrap_interval_regression` 的生存预测 | icenReg 2.0.16、独立 R | 21 次原始及 10 次分层重拟合，核对病例及整群抽样的生存概率界、逐点区间和整段时间同时带 |
 | 生存分析 | `royston_parmar.royston_parmar`、`royston_parmar_quantile` | flexsurv 2.3.2 | 10 组分布与 9 组分位数，含三种链接、两种时间尺度与逐行参数 |

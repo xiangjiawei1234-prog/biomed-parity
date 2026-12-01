@@ -438,17 +438,21 @@
       ]
     },
     "regpo-interval-odds-spline": {
-      "status": "reference_validated",
-      "covered": [],
-      "evidence": [
-        "docs/methods/interval-odds-spline-plan.md",
-        "validation/regpo_reference/smoke.R",
-        "validation/regpo_reference/expected.json"
+      "status": "native_validated",
+      "covered": [
+        "四种阶数的 I 样条及 M 样条对照，支持等距或指定结点",
+        "精确、左删失、区间删失及右删失的逐人延迟入组拟合，含权重及原始尺度初值",
+        "给定系数的条件似然、观测信息、回归系数 Wald 区间、AIC 和 BIC",
+        "基线及协变量剖面的生存、密度、风险和失败优势，含入组条件预测及三个绘图面板"
       ],
-      "remaining": [
-        "迁移 I 样条及其导数、左截断混合删失似然和系数拟合",
-        "核对观测信息、推断、预测和结点选取"
-      ]
+      "evidence": [
+        "docs/methods/interval-odds-spline.md",
+        "validation/regpo_reference/smoke.R",
+        "validation/regpo_reference/expected.json",
+        "validation/interval_odds_spline/oracle.R",
+        "validation/interval_odds_spline/expected.json"
+      ],
+      "remaining": []
     },
     "flexsurv-parametric-spline": {
       "status": "native_validated",
