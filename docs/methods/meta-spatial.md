@@ -12,8 +12,9 @@ result = meta_spatial(
     groups=["clinic_a"] * 3 + ["clinic_b"] * 3,
     structure="SPEXP",
     rho=0.8,
+    profile=True,
 )
-print(result.tau2, result.fit.inference.confidence_intervals)
+print(result.tau2, result.tau2_interval, result.fit.inference.confidence_intervals)
 ```
 
 ## 接口与估计
@@ -36,13 +37,19 @@ print(result.tau2, result.fit.inference.confidence_intervals)
 
 可通过 `moderators` 加入调节变量，通过 `random_intercepts` 或 `covariance_components` 加入额外的随机截距或已知协方差核。`fixed_variances` 为额外项固定方差。结果的 `random_covariance` 和 `random_correlation` 按观测行排列。其 `fit` 提供固定效应推断、边际协方差和对数似然，可继续用于多层预测及条件删除诊断。删除时需要重新估计的空间距离参数仍待扩展。 [多层回归](meta-multilevel.md) · [预测](meta-prediction.md) · [影响诊断](meta-influence.md)
 
+## 方差与距离的剖面似然区间
+
+设置 `profile=True` 后，`tau2_interval` 和 `rho_interval` 返回空间方差与距离参数的区间，`fit.variance_intervals` 按名称返回空间和额外方差分量的区间。每次固定待求区间的参数，并重新估计其他自由协方差参数。以自由度为 1 的卡方分位数反演似然比，覆盖水平由 `confidence_level` 指定。 [metafor 区间手册](https://wviechtb.github.io/metafor/reference/confint.rma.html)
+
+固定的空间参数及空间方差为零时未识别的距离参数，其区间为 `None`。距离区间沿估计值两侧搜索似然比边界。包含参数域边界的区间可返回 `0` 或 `inf`。例如同一组内只有截距固定效应时，距离参数趋于无穷会使空间项退化为一个随机截距，REML 投影可能使空间方差上限无界。
+
 ## 本地验证
 
 R 4.5.3 和 metafor 5.0-1 的九个人工场景覆盖五种核、ML 与 REML、部分固定和全部固定的空间参数、同位置观测及额外随机截距。对照空间和边际协方差、方差分量、距离参数、固定效应与 Wald 区间，并核对残差及包含性自由度。在本机主要环境中，距离参数的最大绝对偏差低于 `1.2e-6`，协方差抽查元素低于 `5.6e-7`。边界场景中，R 的额外随机截距方差约为 `2.1e-7`，Python 在非负约束下取零。 [用例](../../validation/meta_spatial/cases.json) · [R 对照脚本](../../validation/meta_spatial/oracle.R) · [参考结果](../../validation/meta_spatial/expected.json)
 
-另有五组对照覆盖最大坐标距离、三维曼哈顿距离、跨日期变更线的 WGS84 距离、带重复站点和未用站点的命名矩阵，以及自定义加权 Minkowski 距离。WGS84 参考使用 sp 2.2-3。本机主要环境中，五组的空间协方差元素最大绝对偏差约为 `1.5e-7`，固定效应系数约为 `3.7e-8`，对数似然约为 `4.4e-13`。WGS84 的待估距离参数偏差约为 `2.4e-5` 公里。 [用例](../../validation/meta_spatial_distances/cases.json) · [R 对照脚本](../../validation/meta_spatial_distances/oracle.R) · [参考结果](../../validation/meta_spatial_distances/expected.json)
+另有七组对照覆盖最大坐标距离、三维曼哈顿距离、跨日期变更线的 WGS84 距离、带重复站点和未用站点的命名矩阵，以及自定义加权 Minkowski 距离。WGS84 参考使用 sp 2.2-3。四组使用 `confint.rma.mv` 核对 90% 区间，覆盖联合估计、固定距离、固定空间方差，以及交叉随机截距方差。两个曼哈顿距离场景中，R 报告距离下限低于可搜索范围。本地剖面在零距极限仍在置信集合内，返回下限 0。其余区间端点在本机主要环境中的最大绝对偏差低于 `1.1e-10`。 [用例](../../validation/meta_spatial_distances/cases.json) · [R 对照脚本](../../validation/meta_spatial_distances/oracle.R) · [参考结果](../../validation/meta_spatial_distances/expected.json)
 
-空间方差与距离参数的置信区间、多个空间项的联合拟合仍待验收。
+多个空间项的联合拟合与删除重估仍待验收。
 
 ```sh
 R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 python -m pytest -q -W error \

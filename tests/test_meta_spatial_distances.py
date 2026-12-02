@@ -44,8 +44,9 @@ def _fit_case(case, reference):
     return meta_spatial(
         reference["effects"], sampling, groups=groups,
         moderators=np.column_stack(((groups % 4) / 3, (position + 1) / 5)),
+        random_intercepts={"region": (groups + position) % 5} if case.get("extra") else None,
         method=case["method"], structure=case["structure"], tau2=case.get("tau2"), rho=case.get("rho"),
-        test="t", dfs="contain", confidence_level=.9, **options,
+        test="t", dfs="contain", confidence_level=.9, profile=case.get("profile", False), **options,
     )
 
 
@@ -62,6 +63,8 @@ def _check(case, reference):
         "likelihood": fit.log_likelihood,
         "random_covariance": result.random_covariance[:7, :7],
     }
+    if case.get("extra"):
+        checks["sigma2"] = fit.variance_components["region"]
     for key, actual in checks.items():
         np.testing.assert_allclose(actual, reference[key], rtol=4e-6, atol=2e-7, err_msg=key)
     correlation = result.random_correlation[:6, :6]
@@ -73,6 +76,22 @@ def _check(case, reference):
         scaled_distances = np.sqrt(1 / correlation - 1)
     expected_distances = np.asarray(reference["within_distances"])[:6, :6]
     np.testing.assert_allclose(result.rho * scaled_distances, expected_distances, rtol=5e-12, atol=5e-12)
+    interval = reference.get("intervals") or {}
+    fitted_intervals = {"tau2": result.tau2_interval, "rho": result.rho_interval}
+    if case.get("extra"):
+        fitted_intervals["sigma2"] = fit.variance_intervals["region"]
+    for parameter, actual in fitted_intervals.items():
+        estimate = interval.get(parameter)
+        if not estimate:
+            assert actual is None
+            continue
+        lower, upper = estimate["bounds"]
+        assert estimate["upper_sign"] == ""
+        if estimate["lower_sign"] == "<":
+            assert actual[0] == 0
+            assert 0 < lower
+            lower = 0
+        np.testing.assert_allclose(actual, [lower, upper], rtol=2e-6, atol=5e-8)
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case["id"])
@@ -120,11 +139,27 @@ def test_profiled_range_can_reach_psd_boundary_of_gaussian_manhattan_kernel():
     groups = np.repeat(np.arange(4), 4)
     effects = np.random.default_rng(0).normal(size=len(coordinates))
     fit = meta_spatial(effects, np.repeat(.3, len(effects)), coordinates, groups=groups,
-                       structure="SPGAU", distance="manhattan", tau2=.7)
+                       structure="SPGAU", distance="manhattan", tau2=.7, profile=True)
     # On a unit square, the checkerboard contrast has this eigenvalue.
     boundary = brentq(lambda rho: 1 - 2 * np.exp(-1 / rho**2) + np.exp(-4 / rho**2), .75, 2)
     assert fit.rho == pytest.approx(boundary, abs=1e-7)
+    assert fit.rho_interval == pytest.approx((0, boundary), abs=1e-7)
     assert np.linalg.eigvalsh(fit.random_correlation).min() >= -1e-10
+
+
+def test_profile_intervals_handle_unbounded_limits_and_unidentified_range():
+    homogeneous = meta_spatial([.15] * 4, [.1] * 4, np.arange(4), profile=True)
+    assert homogeneous.tau2 == 0
+    assert homogeneous.tau2_interval == (0, np.inf)
+    assert homogeneous.rho_interval is None
+
+    effects = [-.79, -.81, .25, .24, 1.05, 1.04, .77, .775, -.6, -.58]
+    grouped = meta_spatial(effects, [.07] * 10, [0, 1] * 5,
+                           groups=np.repeat(np.arange(5), 2), profile=True)
+    assert grouped.rho == np.inf
+    lower, upper = grouped.rho_interval
+    assert 0 < lower < 10
+    assert upper == np.inf
 
 
 @pytest.mark.parametrize(("options", "message"), [

@@ -1,7 +1,9 @@
 [
-  {"id": "maximum_fixed", "distance": "maximum", "structure": "SPEXP", "method": "ML", "tau2": 0.7, "rho": 1.1, "seed": 174},
-  {"id": "manhattan_profile", "distance": "manhattan", "structure": "SPEXP", "method": "REML", "seed": 290},
-  {"id": "wgs84_profile", "distance": "gcd", "structure": "SPEXP", "method": "REML", "seed": 672},
-  {"id": "named_matrix", "distance": "matrix", "structure": "SPGAU", "method": "ML", "rho": 1.4, "seed": 873},
+  {"id": "maximum_fixed", "distance": "maximum", "structure": "SPEXP", "method": "ML", "tau2": 0.7, "rho": 1.1, "seed": 174, "profile": true},
+  {"id": "manhattan_profile", "distance": "manhattan", "structure": "SPEXP", "method": "REML", "seed": 290, "profile": true},
+  {"id": "manhattan_with_random_intercept", "distance": "manhattan", "structure": "SPEXP", "method": "REML", "seed": 290, "profile": true, "extra": true},
+  {"id": "wgs84_profile", "distance": "gcd", "structure": "SPEXP", "method": "REML", "seed": 672, "profile": true},
+  {"id": "wgs84_fixed_variance", "distance": "gcd", "structure": "SPEXP", "method": "ML", "seed": 672, "tau2": 0.55, "profile": true},
+  {"id": "named_matrix", "distance": "matrix", "structure": "SPGAU", "method": "ML", "rho": 1.4, "seed": 873, "profile": true},
   {"id": "custom_dist", "distance": "callback", "structure": "SPRAT", "method": "REML", "tau2": 0.7, "rho": 1.1, "seed": 902}
 ]

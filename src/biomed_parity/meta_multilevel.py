@@ -236,27 +236,32 @@ class _VarianceObjective:
                 _, nll = self.fit(trial, initial=estimates, multistart=False)
                 return nll - cutoff
 
-            estimate = estimates[i]
-            lower = 0.0
-            if estimate > 0:
-                try:
-                    outside = difference(0.0) > 0
-                except ValueError:
-                    outside = True
-                if outside:
-                    def lower_difference(value):
-                        return np.inf if value == 0 else difference(value)
-
-                    lower = brentq(lower_difference, 0, estimate, xtol=min(1e-9, 1e-4 * estimate))
-            upper = max(2 * estimate, 1.0)
-            for _ in range(60):
-                if difference(upper) > 0:
-                    break
-                upper *= 2
-            else:
-                raise ValueError("could not bracket the upper variance profile limit")
-            intervals[i] = (lower, brentq(difference, estimate, upper, xtol=1e-9))
+            intervals[i] = _variance_profile_interval(difference, estimates[i])
         return intervals
+
+
+def _variance_profile_interval(difference, estimate, *, allow_unbounded=False):
+    lower = 0.0
+    if estimate > 0:
+        try:
+            outside = difference(0.0) > 0
+        except ValueError:
+            outside = True
+        if outside:
+            def lower_difference(value):
+                return np.inf if value == 0 else difference(value)
+
+            lower = brentq(lower_difference, 0, estimate, xtol=min(1e-9, 1e-4 * estimate))
+    upper = max(2 * estimate, 1.0)
+    for _ in range(60):
+        if difference(upper) > 0:
+            break
+        upper *= 2
+    else:
+        if allow_unbounded:
+            return lower, np.inf
+        raise ValueError("could not bracket the upper variance profile limit")
+    return lower, brentq(difference, estimate, upper, xtol=1e-9)
 
 
 def _degrees_of_freedom(dfs, design, groups):

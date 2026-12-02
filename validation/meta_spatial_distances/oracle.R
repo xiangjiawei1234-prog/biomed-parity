@@ -48,19 +48,38 @@ evaluate <- function(case) {
     rr <- D / scale
     K <- switch(case$structure, SPEXP = exp(-rr), SPGAU = exp(-rr^2), SPRAT = 1 / (1 + rr^2))
     moderator <- cbind((groups %% 4L) / 3, position / 5)
+    region <- (groups + position - 1L) %% 5L
+    marginal <- V + .7 * K * within
+    if (isTRUE(case$extra)) {
+        marginal <- marginal + .85 * outer(region, region, "==")
+        terms <- list(terms, ~ 1 | region)
+    }
     set.seed(case$seed)
     y <- .2 + .35 * moderator[, 1] - .46 * moderator[, 2] +
-        as.vector(t(chol(V + .7 * K * within)) %*% rnorm(length(groups)))
+        as.vector(t(chol(marginal)) %*% rnorm(length(groups)))
     fit <- metafor::rma.mv(y, V, mods = moderator, random = terms, struct = case$structure,
         dist = distance, method = case$method, test = "t", dfs = "contain", level = 90,
         tau2 = if (is.null(case$tau2)) NA_real_ else case$tau2,
         rho = if (is.null(case$rho)) NA_real_ else case$rho,
         control = list(optimizer = "BFGS", reltol = 1e-13, tau2.init = .7, rho.init = scale))
+    intervals <- NULL
+    if (isTRUE(case$profile)) {
+        profile_ci <- function(parameter) {
+            if (!is.null(case[[parameter]])) return(NULL)
+            options <- list(object = fit, level = 90, control = list(
+                tol = 1e-9, vc.max = if (parameter == "rho") scale * 10000 else 100))
+            ci <- do.call(confint, c(options, setNames(list(1L), parameter)))
+            list(bounds = I(unname(ci$random[1L, 2:3])), lower_sign = ci$lb.sign, upper_sign = ci$ub.sign)
+        }
+        intervals <- list(tau2 = profile_ci("tau2"), rho = profile_ci("rho"),
+            sigma2 = if (isTRUE(case$extra)) profile_ci("sigma2") else NULL)
+    }
     block <- seq_len(7L)
     list(effects = I(y), tau2 = fit$tau2, rho = fit$rho, coefficients = I(unname(coef(fit))),
          covariance = unname(vcov(fit)), confint = cbind(fit$ci.lb, fit$ci.ub), dfs = I(unname(fit$ddf)),
          within_distances = unname(D[block, block]), random_covariance = unname(fit$G[block, block]),
-         likelihood = as.numeric(logLik(fit)),
+         likelihood = as.numeric(logLik(fit)), intervals = intervals,
+         sigma2 = if (isTRUE(case$extra)) fit$sigma2 else NULL,
          distance_matrix = if (!is.null(input_matrix)) unname(input_matrix) else NULL,
          distance_levels = if (!is.null(input_matrix)) I(colnames(input_matrix)) else NULL)
 }

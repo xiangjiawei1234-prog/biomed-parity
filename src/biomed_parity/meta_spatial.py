@@ -8,12 +8,14 @@ from typing import Literal
 
 import numpy as np
 from numpy.typing import ArrayLike
-from scipy.optimize import minimize_scalar
+from scipy.optimize import brentq, minimize_scalar
 from scipy.special import expit
+from scipy.stats import chi2
 
 from .meta_multilevel import (
     Array, MetaMultilevelResult, _codes, _covariance, _degrees_of_freedom, _design_matrix,
-    _random_components, _real_array, _require_estimable, _variance_objective_base, meta_multilevel,
+    _random_components, _real_array, _require_estimable, _variance_objective_base,
+    _variance_profile_interval, meta_multilevel,
 )
 
 
@@ -33,6 +35,8 @@ class MetaSpatialResult:
     random_covariance: Array
     random_correlation: Array
     fit: MetaMultilevelResult
+    tau2_interval: tuple[float, float] | None = None
+    rho_interval: tuple[float, float] | None = None
 
 
 def _wrap_longitudes(longitudes):
@@ -152,15 +156,14 @@ class _SpatialGeometry:
             raise ValueError("the spatial correlation matrix must be positive semidefinite")
 
 
-def _profile_range(geometry, objective, projection, extra, fixed):
-    free = np.isnan(fixed)
+def _range_evaluator(geometry, objective, projection, extra):
     projected_extra = (
         np.stack([projection.T.dot(kernel).dot(projection) for kernel in extra])
         if projection is not None and len(extra) else extra
     )
 
-    @lru_cache(maxsize=None)
-    def at_range(log_range):
+    def at_range(log_range, fixed):
+        free = np.isnan(fixed)
         correlation = geometry.correlation(log_range)
         try:
             geometry.require_psd(correlation)
@@ -175,12 +178,24 @@ def _profile_range(geometry, objective, projection, extra, fixed):
         except ValueError:
             return None, np.inf
 
+    return at_range
+
+
+def _range_grid(geometry):
     distances = geometry.log_distances
     range_limits = np.log([np.nextafter(0., 1.), np.finfo(float).max])
-    grid = np.unique(np.clip(np.r_[
+    return np.unique(np.clip(np.r_[
         np.linspace(distances.min() - 4, distances.max() + 18, 25),
         np.quantile(distances, np.linspace(0, 1, 9)),
     ], *range_limits))
+
+
+def _profile_range(geometry, evaluate, fixed, *, check_identifiability=True):
+    @lru_cache(maxsize=None)
+    def at_range(log_range):
+        return evaluate(log_range, fixed)
+
+    grid = _range_grid(geometry)
     values = np.array([at_range(x)[1] for x in grid])
     candidates = [-np.inf, np.inf, *grid]
 
@@ -221,14 +236,66 @@ def _profile_range(geometry, objective, projection, extra, fixed):
     if not np.isfinite(value):
         raise ValueError("spatial covariance optimization did not produce an identifiable positive-definite fit")
     finite_values = [at_range(x)[1] for x in candidates if np.isfinite(at_range(x)[1])]
-    if variances[0] > 0 and len(finite_values) > 1 and max(finite_values) - value <= 1e-10:
+    if (check_identifiability and variances[0] > 0 and len(finite_values) > 1
+            and max(finite_values) - value <= 1e-10):
         raise ValueError("rho is not identifiable in the profiled likelihood")
     # Prefer an exact limit when the difference from a numerical tail is negligible.
     for limit in (-np.inf, np.inf):
         boundary_variances, boundary_value = at_range(limit)
         if boundary_value <= value + 1e-10:
-            return limit, boundary_variances
-    return best, variances
+            return limit, boundary_variances, boundary_value
+    return best, variances, value
+
+
+def _range_profile_interval(geometry, optimum, difference):
+    distances = geometry.log_distances
+    grid = np.unique(np.r_[
+        max(np.log(np.nextafter(0., 1.)), distances.min() - 38),
+        _range_grid(geometry),
+        min(np.log(np.finfo(float).max), distances.max() + 38),
+    ])
+
+    def find_bound(points, boundary):
+        inside = optimum
+        for point in points:
+            if difference(point) > 0:
+                if not np.isfinite(inside):
+                    return float(np.exp(inside))
+                root = brentq(difference, min(inside, point), max(inside, point), xtol=1e-9)
+                return float(np.exp(root))
+            inside = point
+        return boundary
+
+    return find_bound(grid[grid < optimum][::-1], 0.0), find_bound(grid[grid > optimum], np.inf)
+
+
+def _spatial_profile_intervals(geometry, evaluate, fixed, optimum, variances, value, scale, level):
+    cutoff = value + chi2.isf(1 - level, 1) / 2
+    intervals = {}
+    trial = fixed.copy()
+    for i in np.flatnonzero(np.isnan(fixed)):
+
+        def variance_difference(variance):
+            trial[i] = variance
+            if trial[0] == 0:
+                return evaluate(-np.inf, trial)[1] - cutoff
+            try:
+                return _profile_range(geometry, evaluate, trial, check_identifiability=False)[2] - cutoff
+            except ValueError:
+                return np.inf
+
+        intervals[i] = tuple(bound * scale for bound in _variance_profile_interval(
+            variance_difference, variances[i], allow_unbounded=True,
+        ))
+        trial[i] = np.nan
+    rho_interval = None
+    if variances[0] > 0:
+        @lru_cache(maxsize=None)
+        def range_difference(log_range):
+            return evaluate(log_range, fixed)[1] - cutoff
+
+        rho_interval = _range_profile_interval(geometry, optimum, range_difference)
+    return intervals, rho_interval
 
 
 def meta_spatial(
@@ -254,6 +321,7 @@ def meta_spatial(
     dfs: Literal["residual", "contain"] | ArrayLike = "residual",
     confidence_level: float = 0.95,
     tested_coefficients: ArrayLike | None = None,
+    profile: bool = False,
 ) -> MetaSpatialResult:
     """Fit one spatial covariance term from coordinates or a distance matrix.
 
@@ -269,6 +337,8 @@ def meta_spatial(
     leave either as ``None`` to estimate it. A zero range gives independence
     between distinct locations. An infinite range gives a group intercept.
     Named intercepts or additional fixed covariance kernels may coexist.
+    Set ``profile=True`` for likelihood-ratio intervals for estimated spatial
+    parameters, reoptimizing the other free covariance parameters.
     """
     y = _real_array(effects, "effects")
     if y.ndim != 1 or len(y) < 2:
@@ -327,9 +397,10 @@ def meta_spatial(
         if not len(geometry.log_distances):
             raise ValueError("rho is not identifiable without positive within-group distances")
         objective, scale, projection = _variance_objective_base(y, sampling, design / design_scale, method)
-        spatial_fixed = np.nan if tau2 is None else tau2 / scale
-        log_range, variances = _profile_range(
-            geometry, objective, projection, extra, np.r_[spatial_fixed, fixed / scale],
+        range_fixed = np.r_[np.nan if tau2 is None else tau2 / scale, fixed / scale]
+        evaluate_range = _range_evaluator(geometry, objective, projection, extra)
+        log_range, variances, profile_value = _profile_range(
+            geometry, evaluate_range, range_fixed,
         )
         spatial_variance = float(variances[0] * scale)
         fixed_at_fit = dict(zip(names, map(float, variances[1:] * scale), strict=True))
@@ -350,6 +421,7 @@ def meta_spatial(
         confidence_level=confidence_level, tested_coefficients=tested_coefficients,
         random_intercepts=intercepts, covariance_components={**kernels, spatial_name: correlation},
         fixed_variances=fixed_at_fit,
+        profile=profile and not estimated_range,
     )
     if estimated_range:
         fit = replace(
@@ -360,7 +432,18 @@ def meta_spatial(
     fitted_range = np.nan if rho is None and spatial_variance == 0 else float(np.exp(log_range))
     if not estimated_range and rho is not None:
         fitted_range = float(rho)
+    tau2_interval = rho_interval = None
+    if profile:
+        if estimated_range:
+            intervals, rho_interval = _spatial_profile_intervals(
+                geometry, evaluate_range, range_fixed, log_range, variances, profile_value, scale, confidence_level,
+            )
+            tau2_interval = intervals.get(0)
+            component_names = (spatial_name, *names)
+            fit = replace(fit, variance_intervals={component_names[i]: bounds for i, bounds in intervals.items()})
+        else:
+            tau2_interval = fit.variance_intervals.get(spatial_name)
     return MetaSpatialResult(
         structure, spatial_variance, fitted_range, spatial_variance * correlation,
-        correlation if spatial_variance > 0 else np.full_like(correlation, np.nan), fit,
+        correlation if spatial_variance > 0 else np.full_like(correlation, np.nan), fit, tau2_interval, rho_interval,
     )

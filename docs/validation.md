@@ -102,7 +102,7 @@
 | [多结局随机效应协方差](methods/meta-multivariate.md) | metafor 5.0-1 | 12 组，共八种结构，核对随机协方差、额外随机截距、系数、似然和 Wald 推断 |
 | [汇总分析的随机斜率](methods/meta-random-slopes.md) | metafor 5.0-1 | 4 组 GEN/GDIAG，核对交叉协方差、固定整块、系数、对数似然与包含性自由度 |
 | [空间 Meta 回归](methods/meta-spatial.md) | metafor 5.0-1 | 9 组五种空间核，核对距离、空间协方差、额外随机截距与 Wald 推断 |
-| [空间距离度量](methods/meta-spatial.md#本地验证) | metafor 5.0-1，sp 2.2-3 | 5 组最大距离、曼哈顿距离、WGS84、带名称距离矩阵和自定义距离，核对距离、空间协方差、似然与包含性自由度 |
+| [空间距离与参数区间](methods/meta-spatial.md#本地验证) | metafor 5.0-1，sp 2.2-3 | 7 组最大距离、曼哈顿距离、WGS84、带名称距离矩阵和自定义距离，含 4 组空间方差、距离或额外方差分量的剖面似然区间 |
 | [Royston–Parmar 样条分布](methods/royston-parmar.md) | flexsurv 2.3.2 | 10 组分布与 9 组分位数，含三种链接、两种时间尺度与逐行参数 |
 | [Royston–Parmar 样条回归](methods/royston-parmar-regression.md) | flexsurv 2.3.2 | 10 组拟合与 7 组给定系数似然，含三种尺度、区间删失、左截断、权重与 ancillary |
 | [自动选结点](methods/royston-parmar-regression.md#自动选结点) | flexsurv 2.3.2 | 4 组结点、系数及似然，含两种时间尺度、分数权重与不同删失形式 |
