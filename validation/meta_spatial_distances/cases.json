@@ -1,0 +1,7 @@
+[
+  {"id": "maximum_fixed", "distance": "maximum", "structure": "SPEXP", "method": "ML", "tau2": 0.7, "rho": 1.1, "seed": 174},
+  {"id": "manhattan_profile", "distance": "manhattan", "structure": "SPEXP", "method": "REML", "seed": 290},
+  {"id": "wgs84_profile", "distance": "gcd", "structure": "SPEXP", "method": "REML", "seed": 672},
+  {"id": "named_matrix", "distance": "matrix", "structure": "SPGAU", "method": "ML", "rho": 1.4, "seed": 873},
+  {"id": "custom_dist", "distance": "callback", "structure": "SPRAT", "method": "REML", "tau2": 0.7, "rho": 1.1, "seed": 902}
+]

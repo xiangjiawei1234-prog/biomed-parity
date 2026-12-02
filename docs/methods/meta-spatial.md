@@ -1,6 +1,6 @@
 # Meta 回归的空间随机效应
 
-`meta_spatial` 对应 `metafor::rma.mv` 的空间相关结构。在同一分组内，空间随机效应协方差随观测位置间的欧氏距离变化，不同分组的空间项独立。把该空间项和可选的额外随机效应项加到已知抽样协方差 `V` 上，即得边际协方差。 [metafor 空间模型手册](https://wviechtb.github.io/metafor/reference/rma.mv.html)
+`meta_spatial` 对应 `metafor::rma.mv` 的空间相关结构。在同一分组内，空间随机效应协方差由观测位置间的距离决定。不同分组的空间项独立。把该空间项和可选的额外随机效应项加到已知抽样协方差 `V` 上，即得边际协方差。 [metafor 空间模型手册](https://wviechtb.github.io/metafor/reference/rma.mv.html)
 
 ```python
 from biomed_parity.meta_spatial import meta_spatial
@@ -18,7 +18,11 @@ print(result.tau2, result.fit.inference.confidence_intervals)
 
 ## 接口与估计
 
-`coordinates` 支持逐行的一维坐标或两列平面坐标。省略 `groups` 时所有观测属于同一分组。同一分组内同一位置的记录共享空间随机效应。令 `d` 为欧氏距离，令 `u = d / rho`，空间协方差是 `tau2` 乘以下表的相关函数。 [metafor 参数定义](https://wviechtb.github.io/metafor/reference/rma.mv.html)
+`coordinates` 接受一维坐标或每行对应一个效应的多列坐标矩阵。默认 `distance="euclidean"` 使用欧氏距离。`maximum` 取最大坐标差的绝对值，`manhattan` 取坐标差绝对值之和。`gcd` 接受经度、纬度两列十进制度坐标，通过 WGS84 椭球近似计算距离，`rho` 的单位为公里。经度按 360 度取同余，同一极点的经度视作等价。 [metafor 参数定义](https://wviechtb.github.io/metafor/reference/rma.mv.html) · [sp 的距离定义](https://search.r-project.org/CRAN/refmans/sp/html/spDistsN1.html)
+
+预计算距离可通过 `distance_matrix` 传入。矩阵须有限、对称、非负且对角线为零。默认矩阵行列按效应顺序排列。若矩阵按站点排列，传入 `distance_levels` 指定行列共享的站点顺序，并用 `location_ids` 指定每个效应的站点。矩阵可包含本次拟合未使用的站点。`distance` 也可传入函数，接收整个二维坐标数组并返回按效应行列排列的距离矩阵。 [metafor 源码](https://github.com/wviechtb/metafor/blob/master/R/rma.mv.r)
+
+省略 `groups` 时所有观测属于同一分组。同组距离为零的观测共享空间随机效应。计算包含性自由度时，站点按唯一坐标或显式站点 ID 识别。对未命名的逐行距离矩阵，使用相同的矩阵行识别重复站点。令 `u = d / rho`，空间协方差是 `tau2` 乘以下表的相关函数。
 
 | 结构 | 名称 | 相关函数 |
 | --- | --- | --- |
@@ -28,7 +32,7 @@ print(result.tau2, result.fit.inference.confidence_intervals)
 | `SPRAT` | 有理二次 | `1/(1+u**2)` |
 | `SPSPH` | 球形 | `max(1-u, 0)**2 * (1+u/2)` |
 
-`tau2` 是空间方差，`rho` 是与坐标同量纲的距离参数。设为 `None` 的参数由 ML 或 REML 估计。给定距离参数时优化方差。估计距离参数时，在对数尺度搜索方差分量的剖面似然，并比较零和无穷的边界。零距离参数下，同组不同位置的空间效应独立。无穷距离参数下，空间项退化为分组随机截距。估计方差为零时，空间相关系数和待估距离参数返回 `NaN`。当组内无正距离，或空间方差为正且剖面似然在数值上持平时，接口报告距离参数不可识别。对二维线性截断核检查半正定性。
+`tau2` 是空间方差，`rho` 与距离使用同一单位。设为 `None` 的参数由 ML 或 REML 估计。给定距离参数时优化方差。估计距离参数时，在对数尺度搜索方差分量的剖面似然，并比较零和无穷的边界。零距离参数下，同组不同位置的空间效应独立。无穷距离参数下，空间项退化为分组随机截距。估计方差为零时，空间相关系数和待估距离参数返回 `NaN`。当组内无正距离，或空间方差为正且剖面似然在数值上持平时，接口报告距离参数不可识别。Python 要求随机效应相关矩阵半正定。对可能产生不定相关矩阵的距离与核组合逐组检查，并在拟合时搜索半正定范围。
 
 可通过 `moderators` 加入调节变量，通过 `random_intercepts` 或 `covariance_components` 加入额外的随机截距或已知协方差核。`fixed_variances` 为额外项固定方差。结果的 `random_covariance` 和 `random_correlation` 按观测行排列。其 `fit` 提供固定效应推断、边际协方差和对数似然，可继续用于多层预测及条件删除诊断。删除时需要重新估计的空间距离参数仍待扩展。 [多层回归](meta-multilevel.md) · [预测](meta-prediction.md) · [影响诊断](meta-influence.md)
 
@@ -36,8 +40,11 @@ print(result.tau2, result.fit.inference.confidence_intervals)
 
 R 4.5.3 和 metafor 5.0-1 的九个人工场景覆盖五种核、ML 与 REML、部分固定和全部固定的空间参数、同位置观测及额外随机截距。对照空间和边际协方差、方差分量、距离参数、固定效应与 Wald 区间，并核对残差及包含性自由度。在本机主要环境中，距离参数的最大绝对偏差低于 `1.2e-6`，协方差抽查元素低于 `5.6e-7`。边界场景中，R 的额外随机截距方差约为 `2.1e-7`，Python 在非负约束下取零。 [用例](../../validation/meta_spatial/cases.json) · [R 对照脚本](../../validation/meta_spatial/oracle.R) · [参考结果](../../validation/meta_spatial/expected.json)
 
-目前覆盖单个欧氏距离空间项。其他距离度量、预计算距离矩阵以及空间协方差参数的区间仍待验收。
+另有五组对照覆盖最大坐标距离、三维曼哈顿距离、跨日期变更线的 WGS84 距离、带重复站点和未用站点的命名矩阵，以及自定义加权 Minkowski 距离。WGS84 参考使用 sp 2.2-3。本机主要环境中，五组的空间协方差元素最大绝对偏差约为 `1.5e-7`，固定效应系数约为 `3.7e-8`，对数似然约为 `4.4e-13`。WGS84 的待估距离参数偏差约为 `2.4e-5` 公里。 [用例](../../validation/meta_spatial_distances/cases.json) · [R 对照脚本](../../validation/meta_spatial_distances/oracle.R) · [参考结果](../../validation/meta_spatial_distances/expected.json)
+
+空间方差与距离参数的置信区间、多个空间项的联合拟合仍待验收。
 
 ```sh
-R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 python -m pytest -q -W error tests/test_meta_spatial.py
+R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 python -m pytest -q -W error \
+    tests/test_meta_spatial.py tests/test_meta_spatial_distances.py
 ```

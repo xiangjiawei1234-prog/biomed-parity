@@ -1,6 +1,6 @@
 """Spatial random effects for Gaussian meta-regression."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from functools import lru_cache
 from numbers import Real
@@ -18,7 +18,9 @@ from .meta_multilevel import (
 
 
 SpatialStructure = Literal["SPEXP", "SPGAU", "SPLIN", "SPRAT", "SPSPH"]
+SpatialDistance = Literal["euclidean", "maximum", "manhattan", "gcd"]
 _SPATIAL_STRUCTURES = ("SPEXP", "SPGAU", "SPLIN", "SPRAT", "SPSPH")
+_SPATIAL_DISTANCES = ("euclidean", "maximum", "manhattan", "gcd")
 
 
 @dataclass(frozen=True)
@@ -33,17 +35,88 @@ class MetaSpatialResult:
     fit: MetaMultilevelResult
 
 
+def _wrap_longitudes(longitudes):
+    wrapped = np.fmod(longitudes, 360)
+    wrapped[wrapped >= 180] -= 360
+    wrapped[wrapped < -180] += 360
+    return wrapped
+
+
+def _ellipsoid_distances(first, second):
+    """Andoyer–Lambert approximation on WGS84, in kilometers."""
+    mean_latitude = np.deg2rad((first[:, 1] + second[:, 1]) * 0.5)
+    half_latitude = np.deg2rad((first[:, 1] - second[:, 1]) * 0.5)
+    half_longitude = np.deg2rad(_wrap_longitudes(first[:, 0] - second[:, 0]) * 0.5)
+    sin_f, cos_f = np.sin(mean_latitude), np.cos(mean_latitude)
+    sin_g, cos_g = np.sin(half_latitude), np.cos(half_latitude)
+    sin_l, cos_l = np.sin(half_longitude), np.cos(half_longitude)
+    s = np.hypot(sin_g * cos_l, cos_f * sin_l)
+    c = np.hypot(cos_g * cos_l, sin_f * sin_l)
+    angle = np.arctan2(s, c)
+    ratio = np.divide(s * c, angle, out=np.zeros_like(angle), where=angle > 0)
+    latitude_term = np.divide(sin_f * cos_g, c, out=np.zeros_like(c), where=c > 0)
+    longitude_term = np.divide(cos_f * sin_g, s, out=np.zeros_like(s), where=s > 0)
+    correction = (3 * ratio - 1) * latitude_term**2 - (3 * ratio + 1) * longitude_term**2
+    return (2 * 6378.137) * angle * (1 + correction / (2 * 298.257223563))
+
+
+def _distance_matrix_inputs(distance_matrix, location_ids, distance_levels, size):
+    matrix = _real_array(distance_matrix, "distance_matrix")
+    if matrix.ndim != 2 or not len(matrix) or matrix.shape[0] != matrix.shape[1]:
+        raise ValueError("distance_matrix must be square and nonempty")
+    if np.any(matrix < 0) or np.any(np.diag(matrix) != 0):
+        raise ValueError("distance_matrix must be nonnegative with a zero diagonal")
+    if not np.allclose(matrix, matrix.T, rtol=1e-10, atol=0):
+        raise ValueError("distance_matrix must be symmetric")
+    if not np.array_equal(matrix, matrix.T):
+        matrix = np.where(matrix == matrix.T, matrix, 0.5 * matrix + 0.5 * matrix.T)
+    if location_ids is None and distance_levels is None:
+        if len(matrix) != size:
+            raise ValueError("distance_matrix must have one row per effect when location IDs are omitted")
+        return matrix, np.arange(size)
+    try:
+        if isinstance(distance_levels, (str, bytes)) or isinstance(location_ids, (str, bytes)):
+            raise TypeError
+        levels, ids = tuple(distance_levels), tuple(location_ids)
+    except TypeError as exc:
+        raise ValueError("location_ids and distance_levels must be supplied together as sequences") from exc
+    if len(levels) != len(matrix) or len(ids) != size:
+        raise ValueError("provide one distance level per matrix row and one location ID per effect")
+    codes = _codes(levels + ids, len(matrix) + size, "distance levels and location IDs")
+    if len(np.unique(codes[:len(matrix)])) != len(matrix):
+        raise ValueError("distance_levels must be unique")
+    indices = codes[len(matrix):]
+    if np.any(indices >= len(matrix)):
+        raise ValueError("all location_ids must appear in distance_levels")
+    return matrix, indices
+
+
 class _SpatialGeometry:
-    def __init__(self, coordinates, groups, structure):
+    def __init__(self, sites, matrix, groups, structure, distance):
         self.structure = structure
         self.within = groups[:, None] == groups
         rows, cols = np.nonzero(np.tril(self.within, -1))
-        with np.errstate(over="ignore"):
-            differences = coordinates[rows] - coordinates[cols]
-            distances = (np.abs(differences[:, 0]) if coordinates.shape[1] == 1
-                         else np.hypot(differences[:, 0], differences[:, 1]))
+        if matrix is not None:
+            distances = matrix[sites[rows], sites[cols]]
+        elif distance == "gcd":
+            distances = _ellipsoid_distances(sites[rows], sites[cols])
+        else:
+            with np.errstate(over="ignore"):
+                differences = np.abs(sites[rows] - sites[cols])
+                if distance == "maximum":
+                    distances = differences.max(axis=1)
+                elif distance == "manhattan":
+                    distances = differences.sum(axis=1)
+                else:
+                    distances = np.hypot.reduce(differences, axis=1)
         if not np.isfinite(distances).all():
             raise ValueError("within-group distances exceed the supported numerical range")
+        self.psd_blocks = ()
+        # The linear kernel and general distances can yield indefinite correlations.
+        if matrix is not None or distance != "euclidean" or structure == "SPLIN" or sites.shape[1] > 3:
+            ordering = np.argsort(groups, kind="stable")
+            boundaries = np.flatnonzero(np.diff(groups[ordering])) + 1
+            self.psd_blocks = tuple(np.ix_(block, block) for block in np.split(ordering, boundaries))
         positive = distances > 0
         self.rows, self.cols = rows[positive], cols[positive]
         self.log_distances = np.log(distances[positive])
@@ -75,8 +148,7 @@ class _SpatialGeometry:
         return correlation
 
     def require_psd(self, correlation):
-        # The radial linear kernel is not guaranteed to be PSD in two dimensions.
-        if self.structure == "SPLIN" and np.linalg.eigvalsh(correlation)[0] < -1e-10:
+        if any(np.linalg.eigvalsh(correlation[block])[0] < -1e-10 for block in self.psd_blocks):
             raise ValueError("the spatial correlation matrix must be positive semidefinite")
 
 
@@ -111,12 +183,35 @@ def _profile_range(geometry, objective, projection, extra, fixed):
     ], *range_limits))
     values = np.array([at_range(x)[1] for x in grid])
     candidates = [-np.inf, np.inf, *grid]
+
+    def finite_endpoint(valid, invalid):
+        while abs(valid - invalid) > 1e-8:
+            midpoint = (valid + invalid) / 2
+            if np.isfinite(at_range(midpoint)[1]):
+                valid = midpoint
+            else:
+                invalid = midpoint
+        return valid
+
     for i in range(1, len(grid) - 1):
-        if values[i] <= min(values[i - 1], values[i + 1]) and (
+        if np.isfinite(values[i]) and values[i] <= min(values[i - 1], values[i + 1]) and (
             values[i] < max(values[i - 1], values[i + 1]) - 1e-10
         ):
+            lower, upper = grid[i - 1], grid[i + 1]
+            if not np.isfinite(values[i - 1]):
+                lower = finite_endpoint(grid[i], lower)
+                candidates.append(lower)
+            if not np.isfinite(values[i + 1]):
+                upper = finite_endpoint(grid[i], upper)
+                candidates.append(upper)
+
+            def bounded_loss(x):
+                loss = at_range(x)[1]
+                # Keep interpolation finite even if an interior trial is invalid.
+                return loss if np.isfinite(loss) else values[i] + max(1., abs(values[i]))
+
             result = minimize_scalar(
-                lambda x: at_range(x)[1], bounds=(grid[i - 1], grid[i + 1]), method="bounded",
+                bounded_loss, bounds=(lower, upper), method="bounded",
                 options={"xatol": 1e-8},
             )
             if result.success:
@@ -139,9 +234,13 @@ def _profile_range(geometry, objective, projection, extra, fixed):
 def meta_spatial(
     effects: ArrayLike,
     sampling_covariance: ArrayLike,
-    coordinates: ArrayLike,
+    coordinates: ArrayLike | None = None,
     *,
     groups: ArrayLike | None = None,
+    distance: SpatialDistance | Callable[[Array], ArrayLike] = "euclidean",
+    distance_matrix: ArrayLike | None = None,
+    location_ids: ArrayLike | None = None,
+    distance_levels: ArrayLike | None = None,
     structure: SpatialStructure = "SPEXP",
     tau2: float | None = None,
     rho: float | None = None,
@@ -156,10 +255,17 @@ def meta_spatial(
     confidence_level: float = 0.95,
     tested_coefficients: ArrayLike | None = None,
 ) -> MetaSpatialResult:
-    """Fit one spatial covariance term with one- or two-dimensional coordinates.
+    """Fit one spatial covariance term from coordinates or a distance matrix.
 
     Rows in the same group can share spatial effects. The default is one
-    group. Provide ``tau2`` or ``rho`` to fix the variance or range, and
+    group. Geographic coordinates for ``distance="gcd"`` use longitude and
+    latitude in degrees and give distances in kilometers. A precomputed
+    matrix can be aligned to the effect rows or indexed by location IDs
+    using ``distance_levels`` as its shared row and column order.
+    A callable ``distance`` takes the coordinate matrix and returns an
+    effect-aligned distance matrix.
+
+    Provide ``tau2`` or ``rho`` to fix the variance or range, and
     leave either as ``None`` to estimate it. A zero range gives independence
     between distinct locations. An infinite range gives a group intercept.
     Named intercepts or additional fixed covariance kernels may coexist.
@@ -169,6 +275,9 @@ def meta_spatial(
         raise ValueError("effects must be a vector with at least two observations")
     if structure not in _SPATIAL_STRUCTURES:
         raise ValueError("structure must be SPEXP, SPGAU, SPLIN, SPRAT, or SPSPH")
+    custom_distance = callable(distance)
+    if not custom_distance and distance not in _SPATIAL_DISTANCES:
+        raise ValueError("distance must be euclidean, maximum, manhattan, gcd, or a callable")
     if method not in ("ML", "REML"):
         raise ValueError("method must be ML or REML")
     if tau2 is not None and (not isinstance(tau2, Real) or not np.isfinite(tau2) or tau2 < 0):
@@ -178,13 +287,32 @@ def meta_spatial(
     size = len(y)
     design, design_scale = _design_matrix(moderators, size, intercept)
     sampling = _covariance(sampling_covariance, size, "sampling_covariance", vector=True)
-    sites = _real_array(coordinates, "coordinates")
-    if sites.ndim == 1:
-        sites = sites[:, None]
-    if sites.shape not in ((size, 1), (size, 2)):
-        raise ValueError("coordinates must have one row per effect and one or two columns")
+    matrix = None
+    if distance_matrix is not None:
+        if coordinates is not None or distance != "euclidean":
+            raise ValueError("provide either distance_matrix or coordinates with a distance method")
+        matrix, sites = _distance_matrix_inputs(distance_matrix, location_ids, distance_levels, size)
+        location_keys = matrix if location_ids is None else sites
+    else:
+        if coordinates is None:
+            raise ValueError("provide coordinates or distance_matrix")
+        if location_ids is not None or distance_levels is not None:
+            raise ValueError("location_ids and distance_levels require distance_matrix")
+        sites = _real_array(coordinates, "coordinates")
+        if sites.ndim == 1:
+            sites = sites[:, None]
+        if sites.ndim != 2 or len(sites) != size or not sites.shape[1]:
+            raise ValueError("coordinates must have one row per effect and at least one column")
+        if distance == "gcd":
+            if sites.shape[1] != 2 or np.any(np.abs(sites[:, 1]) > 90):
+                raise ValueError("gcd coordinates must be longitude and latitude in degrees, with latitude in [-90, 90]")
+            sites[:, 0] = _wrap_longitudes(sites[:, 0])
+            sites[np.abs(sites[:, 1]) == 90, 0] = 0
+        location_keys = sites
+        if custom_distance:
+            matrix, sites = _distance_matrix_inputs(distance(sites.copy()), None, None, size)
     blocks = np.zeros(size, dtype=np.intp) if groups is None else _codes(groups, size, "groups")
-    geometry = _SpatialGeometry(sites, blocks, structure)
+    geometry = _SpatialGeometry(sites, matrix, blocks, structure, distance)
     names, intercepts, extra, fixed = _random_components(
         size, random_intercepts, covariance_components, fixed_variances,
     )
@@ -213,7 +341,7 @@ def meta_spatial(
         fixed_at_fit[spatial_name] = float(spatial_variance)
     degrees = dfs
     if test != "z" and isinstance(dfs, str) and dfs == "contain":
-        site_codes = np.unique(sites, axis=0, return_inverse=True)[1].reshape(-1)
+        site_codes = np.unique(location_keys, axis=0, return_inverse=True)[1].reshape(-1)
         block_sites = _codes(zip(blocks, site_codes, strict=True), size, "spatial locations")
         degrees = _degrees_of_freedom(dfs, design, [blocks, block_sites, *intercepts.values()])
     kernels = {name: extra[i] for i, name in enumerate(names) if name not in intercepts}
