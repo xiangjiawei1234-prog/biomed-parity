@@ -45,7 +45,20 @@ def outcome_parameter_groups(labels, count, kind):
     return np.asarray(codes, dtype=np.intp)
 
 
-def outcome_fixed_parameters(model, variances, correlations, *, variance_groups=None, correlation_groups=None):
+def _relative_variance_scales(membership, count, scales):
+    if scales is None:
+        return np.ones(len(membership))
+    maxima = np.zeros(count)
+    np.maximum.at(maxima, membership, scales)
+    relative = scales / maxima[membership]
+    if np.any(relative**2 == 0):
+        raise ValueError("tied variances exceed the supported design scale")
+    return relative
+
+
+def outcome_fixed_parameters(
+    model, variances, correlations, *, variance_groups=None, correlation_groups=None, variance_scales=None,
+):
     unstructured = model.structure == "UN"
     count = model.size * (model.size - 1) // 2 if unstructured else int(model.correlated)
     variance = _components(variances, model.scale_count, "variances")
@@ -54,7 +67,16 @@ def outcome_fixed_parameters(model, variances, correlations, *, variance_groups=
         raise ValueError("fixed variances must be nonnegative")
     if variance_groups is not None:
         membership = outcome_parameter_groups(variance_groups, model.scale_count, "variance")
-        variance = _group_fixed_values(variance, membership, len(np.unique(membership)))[membership]
+        group_count = len(np.unique(membership))
+        if variance_scales is None:
+            variance = _group_fixed_values(variance, membership, group_count)[membership]
+        else:
+            relative = _relative_variance_scales(membership, group_count, variance_scales)
+            with np.errstate(over="ignore", under="ignore"):
+                equivalent = (np.sqrt(variance) / relative)**2
+                variance = (np.sqrt(_group_fixed_values(equivalent, membership, group_count)[membership]) * relative)**2
+            if np.any(np.isinf(equivalent)):
+                raise ValueError("fixed tied variances exceed the supported design scale")
     if correlation_groups is not None:
         if np.any(np.abs(correlation) > 1):
             raise InfeasibleOutcomeCorrelation("fixed correlations must be in [-1, 1]")
@@ -64,10 +86,12 @@ def outcome_fixed_parameters(model, variances, correlations, *, variance_groups=
 
 
 def constrain_outcome_structure(
-    model, variances, correlations, scale, *, variance_groups=None, correlation_groups=None, car_at_normalized_lag=False,
+    model, variances, correlations, scale, *, variance_groups=None, correlation_groups=None,
+    variance_scales=None, car_at_normalized_lag=False,
 ):
     variance, correlation = outcome_fixed_parameters(
         model, variances, correlations, variance_groups=variance_groups, correlation_groups=correlation_groups,
+        variance_scales=variance_scales,
     )
     membership = outcome_parameter_groups(variance_groups, model.scale_count, "variance")
     free_groups = membership[np.isnan(variance)]
@@ -81,11 +105,14 @@ def constrain_outcome_structure(
         constrained = _FixedUnstructured(model, standard_deviations, correlation, paired if tied_correlations else None)
     else:
         constrained = _FixedStructure(model, standard_deviations, correlation, car_at_normalized_lag)
-    return _TiedVariances(constrained, free_groups) if tied else constrained
+    if not tied:
+        return constrained
+    offsets = _relative_variance_scales(membership, len(np.unique(membership)), variance_scales)[np.isnan(variance)]
+    return _TiedVariances(constrained, free_groups, offsets**2 if model.linear_variance else offsets)
 
 
 class _TiedVariances:
-    def __init__(self, model, free_groups):
+    def __init__(self, model, free_groups, scaling):
         self.model = model
         self.rows, self.cols = model.rows, model.cols
         self.autoregressive = model.autoregressive
@@ -95,19 +122,22 @@ class _TiedVariances:
         codes = np.r_[free_groups, np.arange(len(model.bounds) - len(free_groups)) + max(free_groups) + 1]
         index = {}
         self.membership = np.array([index.setdefault(code, len(index)) for code in codes])
-        self.representatives = np.unique(self.membership, return_index=True)[1]
+        self.multipliers = np.r_[scaling, np.ones(len(model.bounds) - len(scaling))]
+        self.representatives = np.array([
+            np.flatnonzero((self.membership == i) & (self.multipliers == 1))[0] for i in range(len(index))
+        ])
         self.bounds = [model.bounds[i] for i in self.representatives]
 
     def start(self, scale, correlation):
         return self.model.start(scale, correlation)[self.representatives]
 
     def psd_values(self, parameters):
-        return self.model.psd_values(parameters[self.membership])
+        return self.model.psd_values(parameters[self.membership] * self.multipliers)
 
     def evaluate(self, parameters):
-        covariance, jacobian = self.model.evaluate(parameters[self.membership])
+        covariance, jacobian = self.model.evaluate(parameters[self.membership] * self.multipliers)
         derivatives = np.zeros((len(parameters), *jacobian.shape[1:]))
-        np.add.at(derivatives, self.membership, jacobian)
+        np.add.at(derivatives, self.membership, jacobian * self.multipliers[:, None, None])
         return covariance, derivatives
 
 

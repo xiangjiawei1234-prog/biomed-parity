@@ -95,15 +95,17 @@ def _correlation_interval(difference, estimate, bounds):
 
 def outcome_profile_intervals(
     profile, terms, base_models, models, covariances, correlations, extra_names, extra_scales,
-    extra_constraints, scale, best_value, confidence_level, optimize, *, extra_membership=None,
+    extra_constraints, scale, best_value, confidence_level, optimize, *, extra_membership=None, variance_scales=None,
 ):
     """Invert likelihood-ratio tests using the same optimizer as the original fit."""
     fixed, fitted = {}, {}
+    variance_scales = variance_scales or {}
     for i, (name, term) in enumerate(terms.items()):
         base = base_models[i]
         variance, correlation = outcome_fixed_parameters(
             base, term.variances, term.correlations, variance_groups=getattr(term, "variance_groups", None),
             correlation_groups=getattr(term, "correlation_groups", None),
+            variance_scales=variance_scales.get(name),
         )
         fixed[name] = {"variance": variance / scale, "correlation": correlation}
         v, r = outcome_parameter_estimates(base, covariances[i], correlations[name])
@@ -144,6 +146,7 @@ def outcome_profile_intervals(
                             base_models[model_index], spec["variance"], spec["correlation"], 1.0,
                             variance_groups=getattr(terms[name], "variance_groups", None),
                             correlation_groups=getattr(terms[name], "correlation_groups", None),
+                            variance_scales=variance_scales.get(name),
                             car_at_normalized_lag=kind == "correlation",
                         )
                 except InfeasibleOutcomeCorrelation:

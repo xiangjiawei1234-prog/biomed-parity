@@ -26,6 +26,10 @@ print(result.fit.inference.confidence_intervals)
 
 拟合同时包含分类结局和连续随机斜率时，可将同一组 `MetaRandomSlopeTerm` 交给 `meta_multivariate_terms` 的 `random_slopes`。 [联合拟合](meta-multivariate.md#联合拟合结局项与连续随机斜率)
 
+## 参数等值约束
+
+`variance_groups=[None, "paired", "paired"]` 让两列随机斜率在各自原始预测变量的单位上共用同一个方差。`GEN` 的 `correlation_groups` 按 `correlations` 的顺序分组。给出组内一个固定值即可固定整组，多个固定值取其均值。剖面区间固定整组参数。删除重估使用原始预测列，以便在重新缩放后仍保持组内约束。
+
 两种似然均复用 GLS 与现有的系数推断。使用 `test="t", dfs="contain"` 时，按固定调节项在哪些随机分组内保持常数计算自由度。零方差随机系数的相关系数为 `NaN`。 [多层拟合](meta-multilevel.md) · [多结局协方差](meta-multivariate.md)
 
 `meta_influence(result.fit, cluster=cluster)` 会按删除单元重估自由随机斜率协方差和额外方差。原样本预测列的单位在重拟合和留出诊断中保持一致。删后的协方差矩阵按随机项名保存在 `deleted_parameters` 中，用户可按删除单元索引读取。 [影响诊断](meta-influence.md)
@@ -36,6 +40,9 @@ print(result.fit.inference.confidence_intervals)
 
 三个场景核对五个 90% 剖面似然区间，涵盖固定单个方差、固定相关、交叉随机项和下限为零。区间端点与 metafor 5.2-1 的最大绝对差低于 `7.8e-9`。对角和共享方差在原方差尺度上优化，使零边界有可用于判断收敛的导数。预测列缩放测试同时核对了拟合、区间及删后固定方差。 [参数选择](../../validation/meta_random_slopes/profile-targets.json) · [R 区间基准](../../validation/meta_random_slopes/profile-expected.json)
 
+另三个 metafor 5.2-1 场景对照 `GDIAG` 和 `GEN` 中方差、相关的等值约束，含固定值传播、一个 90% 共享方差区间及四次组删除。两列斜率的输入尺度约为 `2.3` 和 `0.54`。混合拟合入口接收同一个斜率项时，估计和区间也通过对照。固定方差和相关的场景中，Python 按实际估计维度计数，metafor 的参数总数少计两项。 [R 脚本](../../validation/meta_slope_parameter_groups/oracle.R) · [参考结果](../../validation/meta_slope_parameter_groups/expected.json)
+
 ```sh
-R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 .venv/bin/python -m pytest -q -W error tests/test_meta_random_slopes.py
+R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 .venv/bin/python -m pytest -q -W error \
+    tests/test_meta_random_slopes.py tests/test_meta_slope_parameter_groups.py
 ```

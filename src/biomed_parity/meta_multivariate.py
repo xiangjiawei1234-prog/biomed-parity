@@ -111,8 +111,7 @@ class _OutcomeRefit:
         }
         covariances = model.random_covariances
         if self.slope_refit is not None:
-            slope_kernels, covariances = self.slope_refit.reconstruct(covariances)
-            kernels.update(slope_kernels)
+            kernels.update(self.slope_refit.kernels(covariances))
         for name, component in (self.spatial or {}).items():
             parameters = model.spatial_parameters[name]
             log_range = np.log(parameters.rho) if parameters.rho > 0 else -np.inf
@@ -593,7 +592,7 @@ def meta_multivariate_terms(
         if test != "z" and isinstance(dfs, str) and dfs == "contain":
             contained.extend((study, _codes(zip(study, outcome, strict=True), size, "study outcomes")))
 
-    slope_terms, slope_designs, slope_models, slope_components = {}, {}, [], []
+    slope_terms, source_slopes, slope_designs, slope_models, slope_components = {}, {}, {}, [], []
     covariances, random_kernels = {}, {}
     slope_refit = None
     fitted_sampling = sampling
@@ -605,9 +604,10 @@ def meta_multivariate_terms(
 
         fitted_sampling = sampling.copy()
         for name, raw_term in random_slopes.items():
-            term, z, column_scale, model = _prepare_slope_term(name, raw_term, size)
+            term, z, column_scale, model, source = _prepare_slope_term(name, raw_term, size)
             within = term.groups[:, None] == term.groups
             slope_terms[name] = term
+            source_slopes[name] = source
             contained.append(term.groups)
             if model is None:
                 if isinstance(profile, Mapping) and name in profile:
@@ -620,7 +620,7 @@ def meta_multivariate_terms(
                 slope_designs[name] = (z, column_scale)
                 slope_models.append(model)
                 slope_components.append(_slope_components(z, within, model))
-        slope_refit = _SlopeRefit(slope_terms, slope_designs, original_fixed)
+        slope_refit = _SlopeRefit(source_slopes, slope_designs, original_fixed)
 
     components = np.concatenate((*outcome_components, *slope_components, extra))
     objective, scale, projection = _variance_objective_base(y, fitted_sampling, design / design_scale, method)
@@ -660,8 +660,11 @@ def meta_multivariate_terms(
         configured.append(adapted)
     free_slopes = {name: slope_terms[name] for name in slope_designs}
     configured.extend(
-        constrain_outcome_structure(model, term.variances, term.correlations, scale)
-        for model, term in zip(slope_models, free_slopes.values(), strict=True)
+        constrain_outcome_structure(
+            model, term.variances, term.correlations, scale, variance_groups=term.variance_groups,
+            correlation_groups=term.correlation_groups, variance_scales=slope_designs[name][1],
+        )
+        for model, (name, term) in zip(slope_models, free_slopes.items(), strict=True)
     )
     scaled_fixed = fixed / scale
     fitted, scales, best_value, fitted_spatial = _fit_structured_covariances(
@@ -676,11 +679,12 @@ def meta_multivariate_terms(
         outcome = layout.outcomes
         random_kernels[name] = layout.within() * covariances[name][outcome[:, None], outcome]
     if slope_refit is not None:
-        covariances.update({
-            name: covariance * scale for name, covariance in zip(free_slopes, fitted[outcome_count:], strict=True)
-        })
-        slope_kernels, covariances = slope_refit.reconstruct(covariances)
-        random_kernels.update(slope_kernels)
+        for name, covariance in zip(free_slopes, fitted[outcome_count:], strict=True):
+            z, column_scale = slope_designs[name]
+            code = free_slopes[name].groups
+            normalized = covariance * scale
+            random_kernels[name] = _grouped_covariance(z, normalized, code[:, None] == code)
+            covariances[name] = normalized / column_scale[:, None] / column_scale
     spatial_parameters = {}
     for (name, component), position in zip(spatial.items(), fitted_spatial, strict=True):
         covariance, _ = component.evaluate(position, gradient=False)
@@ -734,6 +738,7 @@ def meta_multivariate_terms(
             scaled_fixed, scale, best_value, fit.confidence_level,
             partial(profile_loss, spatial=tuple(spatial.values())),
             extra_membership=membership,
+            variance_scales={name: column_scale for name, (_, column_scale) in slope_designs.items()},
         )
         if spatial:
             intervals.update(joint_spatial_intervals(

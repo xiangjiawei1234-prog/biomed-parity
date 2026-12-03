@@ -102,7 +102,7 @@ R 4.5.3、metafor 5.0-1 的十二组人工场景覆盖八种结构、两种似�
 
 另两个 `UN` 场景核对方差与相关同时共享、固定相关传播、一个相关区间和四次联合删除。 [R 脚本](../../validation/meta_outcome_variance_groups/oracle.R) · [参考结果](../../validation/meta_outcome_variance_groups/expected.json)
 
-估计参数无法识别时会报错，包括无结构模型缺少可用于识别相关的结局对、待估离散自回归的有效观测只有偶数滞后，以及无结构结局项与同分组的自由随机截距重合。随机斜率内部的等值约束和稀疏计算仍在迁移范围内。
+估计参数无法识别时会报错，包括无结构模型缺少可用于识别相关的结局对、待估离散自回归的有效观测只有偶数滞后，以及无结构结局项与同分组的自由随机截距重合。稀疏求解仍在迁移范围内。
 
 ```sh
 R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 python -m pytest -q -W error \

@@ -76,7 +76,7 @@ R 4.5.3 和 metafor 5.0-1 的九个人工场景覆盖五种核、ML 与 REML、�
 
 其中两个场景另核对 20 次逐组删除重估，覆盖交叉随机截距的联合估计和已知空间方差下的距离估计。
 
-混合拟合新增四组 metafor 5.2-1 对照，覆盖 `UN/SPEXP`、`GEN/SPEXP`、`SPGAU/SPEXP`、部分固定参数和带索引的预计算距离。另核对两个 90% 区间，分别针对方差和距离。测试还覆盖四次逐组删除重估以及五种核的解析导数。稀疏求解和跨参数等值约束仍在迁移范围内。 [用例](../../validation/meta_mixed_spatial/cases.json) · [R 对照脚本](../../validation/meta_mixed_spatial/oracle.R) · [参考结果](../../validation/meta_mixed_spatial/expected.json)
+混合拟合新增四组 metafor 5.2-1 对照，覆盖 `UN/SPEXP`、`GEN/SPEXP`、`SPGAU/SPEXP`、部分固定参数和带索引的预计算距离。另核对两个 90% 区间，分别针对方差和距离。测试还覆盖四次逐组删除重估以及五种核的解析导数。稀疏求解仍在迁移范围内。 [用例](../../validation/meta_mixed_spatial/cases.json) · [R 对照脚本](../../validation/meta_mixed_spatial/oracle.R) · [参考结果](../../validation/meta_mixed_spatial/expected.json)
 
 ```sh
 R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 python -m pytest -q -W error \
