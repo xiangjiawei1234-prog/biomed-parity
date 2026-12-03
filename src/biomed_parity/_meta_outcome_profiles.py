@@ -95,7 +95,7 @@ def _correlation_interval(difference, estimate, bounds):
 
 def outcome_profile_intervals(
     profile, terms, base_models, models, covariances, correlations, extra_names, extra_scales,
-    extra_constraints, scale, best_value, confidence_level, optimize,
+    extra_constraints, scale, best_value, confidence_level, optimize, *, extra_membership=None,
 ):
     """Invert likelihood-ratio tests using the same optimizer as the original fit."""
     fixed, fitted = {}, {}
@@ -105,19 +105,24 @@ def outcome_profile_intervals(
         fixed[name] = {"variance": variance / scale, "correlation": correlation}
         v, r = outcome_parameter_estimates(base, covariances[i], correlations[name])
         fitted[name] = {"variance": v, "correlation": r}
-    for i, name in enumerate(extra_names):
+    indices = range(len(extra_names)) if extra_membership is None else extra_membership
+    extra_index = dict(zip(extra_names, indices, strict=True))
+    for name, i in extra_index.items():
         fixed[name] = {"variance": extra_constraints[i:i + 1]}
         fitted[name] = {"variance": extra_scales[i:i + 1]}
     selected = _select_profile_parameters(profile, fitted, fixed)
     cutoff_delta = chi2.isf(1 - confidence_level, 1) / 2
     cutoff = best_value + cutoff_delta
     intervals, extra_intervals = {}, {}
+    shared_intervals = {}
     index = {name: i for i, name in enumerate(terms)}
-    extra_index = {name: i for i, name in enumerate(extra_names)}
     for name, targets in selected.items():
         for kind, position in targets:
             estimate = float(fitted[name][kind][position])
             is_extra = name in extra_index
+            if is_extra and extra_index[name] in shared_intervals:
+                extra_intervals[name] = shared_intervals[extra_index[name]]
+                continue
             model_index = None if is_extra else index[name]
             trial_models = list(models)
             trial_extra = extra_constraints.copy()
@@ -152,7 +157,7 @@ def outcome_profile_intervals(
                     with np.errstate(over="ignore", under="ignore", divide="ignore"):
                         estimate, lower, upper = np.exp(np.log([estimate, lower, upper]) / base.car_unit)
             if is_extra:
-                extra_intervals[name] = (lower, upper)
+                extra_intervals[name] = shared_intervals[extra_index[name]] = (lower, upper)
             else:
                 intervals.setdefault(name, {})[(kind, position)] = MetaOutcomeInterval(
                     float(estimate), float(lower), float(upper),

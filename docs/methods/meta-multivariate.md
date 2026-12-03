@@ -74,6 +74,8 @@ print(result.random_covariances)
 
 在同一个入口传入 `spatial_terms` 可纳入一个或多个按距离构造的随机效应。空间参数与结局协方差、斜率及截距一起估计，并可同时请求不同类型参数的剖面区间。 [混合空间项](meta-spatial.md#混合空间项)
 
+`variance_groups` 可把附加的随机截距和已知协方差核约束为共用一个方差。要在混合模型中选择该方差的区间，使用原项名和 `("variance", 0)`。 [共享方差](meta-multilevel.md#共享方差)
+
 ## 删除重估
 
 `meta_influence(result.fit, cluster=cluster)` 对每个删除单元重新拟合结局项和其他自由方差。`deleted_parameters` 按名称返回矩阵，第一轴为删除顺序，后两轴沿用原始结局顺序。删除后消失的结局可使其独立方差归零。离散自回归保留原结局间隔。保留数据只含偶数滞后时，沿用原拟合的相关符号。完全固定的协方差可直接用于条件诊断。 [影响诊断](meta-influence.md)

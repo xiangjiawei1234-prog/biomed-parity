@@ -16,7 +16,7 @@ from ._meta_outcome_profiles import (
 )
 from ._meta_spatial_joint import _JointSpatial, joint_spatial_intervals
 from .meta_multilevel import (
-    Array, MetaMultilevelResult, _codes, _covariance, _degrees_of_freedom, _design_matrix, _real_array,
+    Array, MetaMultilevelResult, _codes, _covariance, _degrees_of_freedom, _design_matrix, _group_variance_components, _real_array,
     _random_components, _require_estimable, _variance_objective_base, meta_multilevel,
 )
 from .meta_spatial import MetaSpatialParameters, MetaSpatialTerm
@@ -77,6 +77,7 @@ class _OutcomeRefit:
     fixed_variances: dict[str, float]
     slope_refit: "_SlopeRefit | None" = None
     spatial: dict[str, _JointSpatial] | None = None
+    variance_groups: dict[str, str] | None = None
 
     def __call__(self, fit, effects, keep):
         inputs = fit._fit_inputs
@@ -98,7 +99,8 @@ class _OutcomeRefit:
                 name: kernel[subset] for name, kernel in inputs.kernels.items()
                 if name not in terms and name not in slopes and name not in spatial
             },
-            fixed_variances=self.fixed_variances, method=fit.method, test=inputs.test, dfs=inputs.dfs,
+            fixed_variances=self.fixed_variances, variance_groups=self.variance_groups,
+            method=fit.method, test=inputs.test, dfs=inputs.dfs,
             confidence_level=fit.confidence_level, tested_coefficients=fit._tested,
         )
         kernels = {
@@ -432,6 +434,7 @@ def meta_multivariate(
     random_intercepts: Mapping[str, ArrayLike] | None = None,
     covariance_components: Mapping[str, ArrayLike] | None = None,
     fixed_variances: Mapping[str, float] | None = None,
+    variance_groups: Mapping[str, str] | None = None,
     method: Literal["ML", "REML"] = "REML",
     test: Literal["z", "t", "knha", "adhoc"] = "z",
     dfs: Literal["residual", "contain"] | ArrayLike = "residual",
@@ -460,7 +463,8 @@ def meta_multivariate(
         effects, sampling_covariance,
         {term_name: MetaOutcomeTerm(studies, outcomes, structure, outcome_levels, variances, correlations)},
         moderators=moderators, intercept=intercept, random_intercepts=random_intercepts,
-        covariance_components=covariance_components, fixed_variances=fixed_variances, method=method,
+        covariance_components=covariance_components, fixed_variances=fixed_variances, variance_groups=variance_groups,
+        method=method,
         test=test, dfs=dfs, confidence_level=confidence_level, tested_coefficients=tested_coefficients,
         profile=selected,
     )
@@ -483,6 +487,7 @@ def meta_multivariate_terms(
     random_intercepts: Mapping[str, ArrayLike] | None = None,
     covariance_components: Mapping[str, ArrayLike] | None = None,
     fixed_variances: Mapping[str, float] | None = None,
+    variance_groups: Mapping[str, str] | None = None,
     method: Literal["ML", "REML"] = "REML",
     test: Literal["z", "t", "knha", "adhoc"] = "z",
     dfs: Literal["residual", "contain"] | ArrayLike = "residual",
@@ -501,6 +506,8 @@ def meta_multivariate_terms(
     ``spatial_terms`` adds named distance-based covariance matrices, with
     fitted variance and range in ``spatial_parameters``. Pass an empty
     ``outcome_terms`` mapping for models containing slopes or spatial terms alone.
+    ``variance_groups`` can tie scalar random-intercept and known-kernel
+    variance parameters by name, as in ``meta_multilevel``.
     ``profile=True`` calculates likelihood-ratio intervals for all estimated
     parameters. A mapping such as ``{"study": [("variance", 0)]}`` selects
     parameters by term name, kind and zero-based index. A spatial term
@@ -526,7 +533,10 @@ def meta_multivariate_terms(
     size = len(y)
     design, design_scale = _design_matrix(moderators, size, intercept)
     sampling = _covariance(sampling_covariance, size, "sampling_covariance", vector=True)
-    names, groups, extra, fixed = _random_components(size, random_intercepts, covariance_components, fixed_variances)
+    names, groups, individual_extra, individual_fixed = _random_components(
+        size, random_intercepts, covariance_components, fixed_variances,
+    )
+    extra, fixed, membership = _group_variance_components(names, individual_extra, individual_fixed, variance_groups)
     if any(not isinstance(name, str) or not name or name in names for name in outcome_terms):
         raise ValueError("outcome-term names must be nonempty and unique across variance terms")
     if any(not isinstance(name, str) or not name or name in names or name in outcome_terms for name in random_slopes):
@@ -563,7 +573,7 @@ def meta_multivariate_terms(
     covariances, random_kernels = {}, {}
     slope_refit = None
     fitted_sampling = sampling
-    original_fixed = {name: float(value) for name, value in zip(names, fixed, strict=True) if np.isfinite(value)}
+    original_fixed = {name: float(value) for name, value in zip(names, individual_fixed, strict=True) if np.isfinite(value)}
     if random_slopes:
         from .meta_random_slopes import (
             _SlopeRefit, _grouped_covariance, _prepare_slope_term, _slope_components, _unscale_slope_intervals,
@@ -648,8 +658,8 @@ def meta_multivariate_terms(
     degrees = dfs
     if test != "z" and isinstance(dfs, str) and dfs == "contain":
         degrees = _degrees_of_freedom(dfs, design, contained)
-    kernels = {name: extra[i] for i, name in enumerate(names) if name not in groups}
-    variances = dict(zip(names, map(float, scales * scale), strict=True))
+    kernels = {name: individual_extra[i] for i, name in enumerate(names) if name not in groups}
+    variances = dict(zip(names, map(float, scales[membership] * scale), strict=True))
     fit = meta_multilevel(
         y, sampling, moderators=moderators, intercept=intercept, method=method, test=test, dfs=degrees,
         confidence_level=confidence_level, tested_coefficients=tested_coefficients,
@@ -669,6 +679,7 @@ def meta_multivariate_terms(
         }
         refit = _OutcomeRefit(
             layouts, structures, constraints, autoregressive, original_fixed, slope_refit, spatial,
+            None if variance_groups is None else dict(variance_groups),
         )
     fit = replace(
         fit, variance_components=variances,
@@ -691,6 +702,7 @@ def meta_multivariate_terms(
             static_profile, profile_terms, [*models, *slope_models], configured, fitted, profile_correlations, names, scales,
             scaled_fixed, scale, best_value, fit.confidence_level,
             partial(profile_loss, spatial=tuple(spatial.values())),
+            extra_membership=membership,
         )
         if spatial:
             intervals.update(joint_spatial_intervals(

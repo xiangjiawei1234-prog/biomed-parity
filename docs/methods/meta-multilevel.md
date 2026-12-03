@@ -41,13 +41,13 @@ print(robust.inference.degrees_of_freedom, robust.omnibus)
 
 ## 共享方差
 
-`variance_groups={"study": "shared", "center": "shared"}` 让两个命名项共用方差。分组可以包含随机截距和已知协方差核。求解器把同组核相加，并按一个参数计数。返回的估计与区间仍按原项名读取。若同组任一项有固定值，使用组内已提供固定值的均值。删除后重估沿用同一分组。 [metafor `vccon` 源码](https://github.com/cran/metafor/blob/5.2-1/R/rma.mv.r)
+`variance_groups={"study": "shared", "center": "shared"}` 让两个命名项共用方差。分组可以包含随机截距和已知协方差核。求解器把同组核相加，并按一个参数计数。返回的估计与区间仍按原项名读取。若同组任一项有固定值，使用组内已提供固定值的均值。删除后重估沿用同一分组。`meta_multivariate_terms` 可同时估计结构化结局、斜率或空间项。 [metafor `vccon` 源码](https://github.com/cran/metafor/blob/5.2-1/R/rma.mv.r) · [多结局模型](meta-multivariate.md)
 
 ## 本地验证
 
 八个合成方案包括嵌套和交叉随机效应、相关抽样误差、部分固定方差、已知分组相关、边界方差和无截距 GLS。参考环境为 R 4.5.3、metafor 5.0-1、clubSandwich 0.7.0。对照固定效应、模型与边际协方差、似然、异质性、方差区间及稳健推断。交叉方案的最大方差绝对差约为 `7.53e-7`，两端对数似然差约为 `4.1e-11`。使用相对容差 `1.5e-5`，其余方案为 `3e-6`，绝对容差 `4e-8`。另用闭式独立效应模型、等大小聚类和重排行验证。 [共同输入](../../validation/meta_multilevel/cases.json) · [R 快照](../../validation/meta_multilevel/expected.json)
 
-三个 metafor 5.2-1 对照核对待估共享方差、一项固定全组及组内固定值取均值。共享方差的 90% 区间用 R 固定同组两个方差并重新拟合，从似然比反解。另复核四次整组删除的系数和方差。 [R 对照脚本](../../validation/meta_variance_groups/oracle.R) · [参考结果](../../validation/meta_variance_groups/expected.json)
+四个 metafor 5.2-1 对照核对待估共享方差、一项固定全组及组内固定值取均值。其中一个同时估计 HCS 结局协方差。两个 90% 区间用 R 固定同组两个方差并重新拟合，从似然比反解。另复核八次整组删除的系数和方差。HCS 参考从预先指定的正定协方差开始搜索，并检查拟合协方差的半正定性。 [R 对照脚本](../../validation/meta_variance_groups/oracle.R) · [参考结果](../../validation/meta_variance_groups/expected.json)
 
 ```sh
 R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 .venv/bin/python -m pytest -q -W error \

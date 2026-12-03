@@ -8,6 +8,7 @@ import pytest
 
 from biomed_parity.meta_influence import meta_influence
 from biomed_parity.meta_multilevel import meta_multilevel
+from biomed_parity.meta_multivariate import MetaOutcomeTerm, meta_multivariate_terms
 
 
 FIXTURES = Path(__file__).resolve().parents[1] / "validation" / "meta_variance_groups"
@@ -62,6 +63,35 @@ def test_variance_groups_match_r_snapshot(case):
     _check(case, EXPECTED)
 
 
+def _check_joint(reference):
+    groups, design, sampling = _inputs()
+    outcome = np.tile(np.arange(1, 4), 30)
+    result = meta_multivariate_terms(
+        reference["joint_effects"], sampling, {"outcomes": MetaOutcomeTerm(groups["study"], outcome, "HCS")},
+        moderators=design, random_intercepts=groups, variance_groups={"study": "paired", "centre": "paired"},
+        test="t", dfs="contain", confidence_level=.9, profile={"study": [("variance", 0)], "centre": [("variance", 0)]},
+    )
+    fit = result.fit
+    ref = reference["joint"]
+    assert fit._estimated_variances + len(fit.coefficients) == ref["parameters"]
+    np.testing.assert_allclose(result.random_covariances["outcomes"], ref["outcome_covariance"], atol=6e-6, rtol=0)
+    np.testing.assert_allclose(list(fit.variance_components.values()), ref["variance"], atol=6e-6, rtol=0)
+    np.testing.assert_allclose(fit.coefficients, ref["coefficients"], atol=6e-6, rtol=0)
+    np.testing.assert_allclose(fit.inference.covariance, ref["covariance"], atol=6e-6, rtol=0)
+    assert fit.log_likelihood == pytest.approx(ref["likelihood"], rel=0, abs=2e-8)
+    np.testing.assert_allclose(fit.variance_intervals["study"], ref["interval"], atol=4e-7, rtol=0)
+    assert fit.variance_intervals["study"] == fit.variance_intervals["centre"]
+    diag = meta_influence(fit, cluster=groups["study"] % 4)
+    assert not diag.failed_cases
+    np.testing.assert_allclose(diag.deleted_coefficients, [x["coefficients"] for x in ref["deletions"]], atol=6e-6)
+    np.testing.assert_allclose(diag.deleted_variances, [x["variance"] for x in ref["deletions"]], atol=6e-6)
+    np.testing.assert_array_equal(diag.deleted_variances[:, 0], diag.deleted_variances[:, 1])
+
+
+def test_variance_groups_share_parameters_with_outcome_terms():
+    _check_joint(EXPECTED)
+
+
 def test_variance_groups_allow_identical_covariance_components():
     effects = [-.8, .4, .9, -1.2, .4, 1.7]
     sampling = [.15] * len(effects)
@@ -85,3 +115,4 @@ def test_variance_groups_match_live_r():
     reference = json.loads(output)
     for case in reference["results"]:
         _check(case, reference)
+    _check_joint(reference)
