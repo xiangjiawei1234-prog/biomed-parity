@@ -70,6 +70,8 @@ R 4.5.3、metafor 5.0-1 的十二组人工场景覆盖八种结构、两种似�
 
 估计参数无法识别时会报错，包括无结构模型缺少可用于识别相关的结局对、待估离散自回归的有效观测只有偶数滞后，以及无结构结局项与同分组的自由随机截距重合。结局项和空间项或随机斜率的混合拟合、多结局协方差参数区间、删除重估与稀疏计算仍待覆盖。 [空间模型](meta-spatial.md) · [随机斜率](meta-random-slopes.md)
 
+多结局区间迁移已建立 R 参考。三组双项模型提供六个 90% 剖面似然区间，覆盖共同方差、不等间隔相关、部分固定的无结构相关及异质方差。区间端点由 `confint.rma.mv` 重新拟合其他自由参数后得到。 [参数选择](../../validation/meta_multivariate_terms/profile-targets.json) · [R 区间结果](../../validation/meta_multivariate_terms/profile-expected.json)
+
 ```sh
 R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 python -m pytest -q -W error \
     tests/test_meta_multivariate.py tests/test_meta_multivariate_terms.py

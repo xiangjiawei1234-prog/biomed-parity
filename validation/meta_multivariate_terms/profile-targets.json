@@ -1,0 +1,5 @@
+{
+  "crossed_cs_car": [["tau2",1],["phi",1]],
+  "fixed_variance_and_pairs_un_har": [["rho",2],["gamma2",1]],
+  "fixed_scale_cs_and_rate_car": [["rho",1],["gamma2",1]]
+}

@@ -1,6 +1,11 @@
 args <- commandArgs(trailingOnly = TRUE)
-if (length(args) != 1L) stop("Usage: Rscript oracle.R cases.json")
+if (!length(args) || length(args) > 2L) stop("Usage: Rscript oracle.R cases.json [profile-targets.json]")
 cases <- jsonlite::read_json(args[[1L]], simplifyVector = FALSE)
+targets <- if (length(args) == 2L) jsonlite::read_json(args[[2L]], simplifyVector = FALSE) else NULL
+if (!is.null(targets)) {
+    cases <- Filter(function(case) case$id %in% names(targets), cases)
+    if (length(cases) != length(targets)) stop("Unknown case in profile targets")
+}
 
 fixed <- function(values) {
     if (is.null(values)) return(NA_real_)
@@ -45,6 +50,17 @@ evaluate <- function(case) {
         tau2 = fixed(case$tau2), rho = fixed(case$rho), gamma2 = fixed(case$gamma2), phi = fixed(case$phi),
         test = "t", dfs = "contain", level = 90,
         control = list(optimizer = "BFGS", reltol = 1e-13, maxit = 1200L))
+    if (!is.null(targets)) {
+        intervals <- lapply(targets[[case$id]], function(target) {
+            name <- target[[1L]]
+            i <- target[[2L]]
+            inputs <- list(object = fit, level = 90, control = list(tol = 1e-7))
+            interval <- do.call(stats::confint, c(inputs, setNames(list(i), name)))
+            list(parameter = paste0(name, ".", i), estimate = interval$random[1L, 1L],
+                 bounds = I(unname(interval$random[1L, 2:3])), lower_sign = interval$lb.sign, upper_sign = interval$ub.sign)
+        })
+        return(list(intervals = intervals))
+    }
     entries <- rbind(c(1, 1), c(1, 2), c(1, 4), c(1, 14), c(5, 6), c(11, 34), c(14, 70))
     list(effects = I(y), first = unname(as.matrix(fit$G)), second = unname(as.matrix(fit$H)),
          coefficients = I(unname(coef(fit))), covariance = unname(vcov(fit)),

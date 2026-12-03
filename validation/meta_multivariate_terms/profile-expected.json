@@ -1,0 +1,60 @@
+{
+  "r_version": "4.5.3",
+  "package_version": "5.2.1",
+  "results": {
+    "crossed_cs_car": {
+      "intervals": [
+        {
+          "parameter": "tau2.1",
+          "estimate": 0.591274319713623,
+          "bounds": [0.412878106177228, 0.90621927756061],
+          "lower_sign": "",
+          "upper_sign": ""
+        },
+        {
+          "parameter": "phi.1",
+          "estimate": 0.752394051919147,
+          "bounds": [0.56726040838949, 0.873101162508411],
+          "lower_sign": "",
+          "upper_sign": ""
+        }
+      ]
+    },
+    "fixed_variance_and_pairs_un_har": {
+      "intervals": [
+        {
+          "parameter": "rho.2",
+          "estimate": -0.433408333816393,
+          "bounds": [-0.649587588871178, -0.0935803939151465],
+          "lower_sign": "",
+          "upper_sign": ""
+        },
+        {
+          "parameter": "gamma2.1",
+          "estimate": 0.956232974832278,
+          "bounds": [0.528277919418811, 1.83756685195741],
+          "lower_sign": "",
+          "upper_sign": ""
+        }
+      ]
+    },
+    "fixed_scale_cs_and_rate_car": {
+      "intervals": [
+        {
+          "parameter": "rho.1",
+          "estimate": 0.574214618563952,
+          "bounds": [0.364123193713625, 0.720537501028362],
+          "lower_sign": "",
+          "upper_sign": ""
+        },
+        {
+          "parameter": "gamma2.1",
+          "estimate": 0.678597199282367,
+          "bounds": [0.467490545756065, 1.00773862057352],
+          "lower_sign": "",
+          "upper_sign": ""
+        }
+      ]
+    }
+  }
+}
