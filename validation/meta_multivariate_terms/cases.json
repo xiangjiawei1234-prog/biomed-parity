@@ -1,0 +1,11 @@
+[
+  {"id":"crossed_un_har", "structures":["UN","HAR"], "method":"REML", "seed":141, "extra":true},
+  {"id":"crossed_cs_car", "structures":["CS","CAR"], "method":"ML", "seed":329},
+  {"id":"crossed_id_diag", "structures":["ID","DIAG"], "method":"REML", "seed":537},
+  {"id":"fixed_variance_and_pairs_un_har", "structures":["UN","HAR"], "method":"REML", "seed":141,
+   "tau2":[null,0.72,null], "rho":[0.35,null,0.25], "gamma2":[null,0.46,null], "phi":0.52},
+  {"id":"fixed_scale_cs_and_rate_car", "structures":["CS","CAR"], "method":"ML", "seed":329,
+   "tau2":0.6, "phi":0.7},
+  {"id":"all_outcome_parameters_fixed", "structures":["ID","DIAG"], "method":"REML", "seed":537,
+   "tau2":0.6, "gamma2":[0.33,0.45,0.82]}
+]

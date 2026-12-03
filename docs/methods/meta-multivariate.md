@@ -31,18 +31,46 @@ print(result.fit.coefficients, result.random_covariance)
 | `HAR` | 各结局各有方差，滞后 `d` 的相关为 `ρ**d` |
 | `CAR` | 共同方差，相关随实际时点距离指数衰减 |
 
-结局默认按首次出现顺序排列。对等间距时点用 `outcome_levels` 指定 `AR` 或 `HAR` 的时点顺序。`CAR` 的结局标签为数值时点，相关按两时点的绝对差计算。`UN` 用下三角矩阵保证 `G` 半正定，复合对称结构的相关下限为 `-1/(J-1)`，其中 `J` 为结局数。估计后通过广义最小二乘计算固定效应。`result.fit` 提供系数、系数协方差、Wald 区间、异质性与联合检验、对数似然及边际协方差。`result.random_covariance` 和 `result.random_correlation` 按 `outcome_levels` 返回。方差为零时，对应的相关系数为 NaN。
+结局默认按首次出现顺序排列。对等间距时点用 `outcome_levels` 指定 `AR` 或 `HAR` 的时点顺序。`CAR` 的结局标签为数值时点，相关按两时点的绝对差计算。`UN` 在全自由拟合时用下三角矩阵参数化 `G`。复合对称结构的相关下限为 `-1/(J-1)`，其中 `J` 为结局数。估计后通过广义最小二乘计算固定效应。`result.fit` 提供系数、系数协方差、Wald 区间、异质性与联合检验、对数似然及边际协方差。`result.random_covariance` 和 `result.random_correlation` 按 `outcome_levels` 返回。方差为零时，对应的相关系数为 NaN。
 
 `method` 接受 `REML` 或 `ML`。`test` 支持正态 Wald、t、Knapp–Hartung 和带下限的调整。`dfs="contain"` 检查每一列设计在研究、研究内结局及额外随机截距分组内的变化。现有多层预测和影响诊断接口可接收 `result.fit`。以 `reestimate=False` 进行删除诊断时，保持原拟合的随机效应协方差。
 
 `random_intercepts` 可加入按中心、地区或其他分组变化的独立随机截距。`covariance_components` 可传入其他已知半正定协方差核，每项各有非负方差倍数。用 `fixed_variances` 固定指定名称的额外项方差，其余额外项方差和 `G` 联合估计。额外项方差从 `result.fit.variance_components` 读取。新设计的总异质性随行变化时，传入 `heterogeneity`，包括相应的 `G` 对角元素及额外项贡献。
 
+## 联合拟合与固定参数
+
+`meta_multivariate_terms` 接受名称到 `MetaOutcomeTerm` 的映射。每项可使用自己的分组、结局顺序和协方差结构，同一行的不同随机效应贡献相加。每项的结局协方差和相关矩阵分别由 `random_covariances` 和 `random_correlations` 按名称返回。两个结局项对应 R 的 `tau2/rho` 与 `gamma2/phi`。 [metafor 模型与固定参数](https://wviechtb.github.io/metafor/reference/rma.mv.html#fixing-variancecorrelation-components)
+
+用 `variances` 和 `correlations` 固定项内参数，可在 `meta_multivariate` 或 `MetaOutcomeTerm` 中指定。`None` 和 `NaN` 条目由模型估计。共享方差或共享相关各用一个值，异质方差按结局顺序输入。对 `CAR`，固定的相关是相距一个原始时间单位的相关。`UN` 的相关向量按下三角逐列输入，四结局时顺序为 `21, 31, 41, 32, 42, 43`。部分固定的 `UN` 在估计自由参数时对相关矩阵施加半正定约束。完全相关的结局共享同一个带符号的随机变量，零方差结局的相关结果为 NaN。
+
+```python
+import numpy as np
+from biomed_parity.meta_multivariate import MetaOutcomeTerm, meta_multivariate_terms
+
+study = np.repeat(np.arange(6), 2)
+visit = np.tile([0, 1], 6)
+center = (study + visit) % 3
+result = meta_multivariate_terms(
+    [0.15, 0.35, 0.95, 1.10, 0.30, 0.81, -0.20, 0.22, 0.64, 1.02, 0.08, -0.25],
+    np.full(12, 0.04),
+    {
+        "study": MetaOutcomeTerm(study, visit, "UN", variances=[0.12, None], correlations=0.35),
+        "center": MetaOutcomeTerm(center, visit, "CS", variances=0.04),
+    },
+    moderators=visit,
+)
+print(result.random_covariances)
+```
+
 ## 验证与范围
 
 R 4.5.3、metafor 5.0-1 的十二组人工场景覆盖八种结构、两种似然、缺结局、同研究同结局重复汇报、已知非对角 `V`、负自相关、非等间隔时点、包含性自由度及可估计或固定的额外随机截距。对照包括 `G`、系数与系数协方差、置信区间、联合统计量和似然。核对中 `G` 最大绝对偏差低于 `2.3e-6`，对数似然最大绝对偏差低于 `1.5e-10`。单结局特例另与原生随机截距拟合比较。 [对照用例](../../validation/meta_multivariate/cases.json) · [R 参考脚本](../../validation/meta_multivariate/oracle.R) · [参考输出](../../validation/meta_multivariate/expected.json)
 
-估计参数无法识别时会报错，包括研究内缺少某个结局对的无结构模型、仅观测到偶数滞后的离散自回归模型，以及无结构结局项与同一研究的额外自由随机截距重合。实现采用稠密矩阵。空间相关、随机斜率、第二个结局协方差项、部分固定的 `G`、协方差参数区间和删除后重估 `G` 仍待迁移。
+另有六组使用 metafor 5.2-1 的交叉双项对照，覆盖 `UN/HAR`、`CS/CAR` 与 `ID/DIAG`，包括联合估计、部分固定和全部固定。核对两项协方差、边际协方差元素、Wald 推断和对数似然。在本机主要环境中，协方差最大绝对偏差约为 `1.7e-6`，对数似然低于 `1e-10`。Python 单元测试另核对四结局相关输入顺序、完全相关和不相容约束。 [用例](../../validation/meta_multivariate_terms/cases.json) · [R 脚本](../../validation/meta_multivariate_terms/oracle.R) · [参考结果](../../validation/meta_multivariate_terms/expected.json)
+
+估计参数无法识别时会报错，包括无结构模型缺少可用于识别相关的结局对、待估离散自回归的有效观测只有偶数滞后，以及无结构结局项与同分组的自由随机截距重合。结局项和空间项或随机斜率的混合拟合、多结局协方差参数区间、删除重估与稀疏计算仍待覆盖。 [空间模型](meta-spatial.md) · [随机斜率](meta-random-slopes.md)
 
 ```sh
-R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 python -m pytest -q -W error tests/test_meta_multivariate.py
+R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 python -m pytest -q -W error \
+    tests/test_meta_multivariate.py tests/test_meta_multivariate_terms.py
 ```
