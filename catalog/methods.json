@@ -494,7 +494,7 @@
         "PyMARE",
         "statsmodels.stats.meta_analysis"
       ],
-      "gap": "本地验证中，pimeta 1.0.0 复现所测嵌套或交叉拟合及单系数 CR2，其已安装接口缺少所测固定方差、已知相关矩阵、多层方差剖面区间和 HTZ 联合检验。仓库已原生对照这些路径及八种多结局结构、五种空间协方差核、内置及自定义距离和空间参数剖面区间。部分固定的多结局结构及多个相关随机项仍待核验。",
+      "gap": "本地验证中，pimeta 1.1.10 复现所测嵌套或交叉拟合、固定截距方差和单系数 CR2，并可生成 sigma2 剖面曲线。所测接口仍缺少已知相关矩阵 R、sigma2 剖面区间、HTZ 联合检验、曼哈顿距离、球形空间核和指定两种随机协方差结构的组合。仓库已原生对照前五项并覆盖八种多结局结构、五种空间核及其参数区间与删除重估。多结构联合及部分固定的多结局协方差仍待验收。",
       "validation_targets": [
         "给定非对角 V 的多层 REML",
         "结构化和嵌套随机效应、方差分量和预测区间",
@@ -530,8 +530,8 @@
           "url": "https://wviechtb.github.io/metafor/reference/robust.html"
         },
         {
-          "label": "pimeta 功能说明",
-          "url": "https://pypi.org/project/pimeta/"
+          "label": "pimeta 1.1.10 功能说明",
+          "url": "https://pypi.org/project/pimeta/1.1.10/"
         },
         {
           "label": "PyMARE API",

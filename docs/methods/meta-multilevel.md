@@ -49,6 +49,6 @@ R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 .venv/bin/python -m pytest -q -W err
 
 ## Python 候选对照
 
-在同一嵌套和交叉样例中，`pimeta` 1.0.0 已通过固定效应与方差分量对照。嵌套 CR2 标准误与 R 的最大绝对差约为 `1.99e-9`。本次安装的 `rma_mv` 签名缺少固定方差和已知随机项相关矩阵参数。`confint` 仅返回固定效应区间，`profile_rma` 拒绝多层结果对象，`robust` 的返回字段涵盖单系数推断。需方差剖面区间、固定方差、已知相关核或 CR2 联合检验的工作流可使用本实现。 [pimeta 1.0.0](https://pypi.org/project/pimeta/1.0.0/) · [可执行候选审计](../../validation/meta_multilevel/audit_pimeta.py) · [本地审计输出](../../validation/meta_multilevel/pimeta-1.0.0.json)
+在嵌套和交叉样例中，`pimeta` 1.1.10 复现了固定效应、方差分量与单系数 CR2。嵌套 CR2 标准误的最大绝对差约为 `2.1e-9`。固定外层方差的 ML 场景中，系数和方差分量的最大绝对差低于 `7e-10`。`profile_rmamv` 可生成 `sigma2` 剖面曲线。该版的测试调用仍缺少 `sigma2` 区间入口、已知相关矩阵 `R`、HTZ 联合检验、曼哈顿空间距离、球形空间核以及指定两种不同随机协方差结构的接口。 [pimeta 1.1.10](https://pypi.org/project/pimeta/1.1.10/) · [可执行候选审计](../../validation/meta_multilevel/audit_pimeta.py) · [版本 1.1.10 审计结果](../../validation/meta_multilevel/pimeta-1.1.10.json) · [版本 1.0.0 历史结果](../../validation/meta_multilevel/pimeta-1.0.0.json)
 
 下一阶段的包级覆盖包括估计随机项间的相关参数、稀疏矩阵与大样本优化、预测区间、约束矩阵和影响诊断。
