@@ -131,7 +131,7 @@ def meta_influence(
     original marginal covariance fixed. An inestimable deletion returns
     NaN diagnostics while preserving the case and observation alignment.
     Re-estimated structure parameters are available in ``deleted_parameters``.
-    Outcome covariance matrices have one leading axis in case order.
+    Structured covariance matrices have one leading axis in case order.
     """
     if not isinstance(fit, MetaMultilevelResult):
         raise ValueError("fit must be a MetaMultilevelResult")
@@ -168,7 +168,8 @@ def meta_influence(
             )
             omitted_x = design[omitted]
             error = effects[omitted] - np.einsum("ij,j->i", omitted_x, beta)
-            covariance = marginal[np.ix_(omitted, omitted)] + np.einsum("ij,jk,lk->il", omitted_x, coef_cov, omitted_x)
+            weighted_x = np.einsum("ij,jk->ik", omitted_x, coef_cov)
+            covariance = marginal[np.ix_(omitted, omitted)] + np.einsum("ik,jk->ij", weighted_x, omitted_x)
             factor = cho_factor(covariance, lower=True)
         except (ValueError, ArithmeticError, np.linalg.LinAlgError):
             failure.append(label)

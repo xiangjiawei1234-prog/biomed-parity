@@ -6,6 +6,7 @@ import subprocess
 import numpy as np
 import pytest
 
+from biomed_parity.meta_influence import meta_influence
 from biomed_parity.meta_multilevel import meta_multilevel
 from biomed_parity.meta_random_slopes import MetaRandomSlopeTerm, meta_random_slopes
 
@@ -13,6 +14,8 @@ from biomed_parity.meta_random_slopes import MetaRandomSlopeTerm, meta_random_sl
 REFERENCE = Path(__file__).resolve().parents[1] / "validation" / "meta_random_slopes"
 CASES = json.loads((REFERENCE / "cases.json").read_text())
 EXPECTED = json.loads((REFERENCE / "expected.json").read_text())["results"]
+INFLUENCE_TARGETS = REFERENCE / "influence-targets.json"
+INFLUENCE_EXPECTED = json.loads((REFERENCE / "influence-expected.json").read_text())["results"]
 
 
 def _inputs():
@@ -95,6 +98,46 @@ def test_random_slopes_match_live_r():
         _check(case, expected[case["id"]])
 
 
+def _check_influence(case, reference):
+    _, _, _, _, site, _ = _inputs()
+    result = meta_influence(_fit(case).fit, cluster=site)
+    assert result.labels == tuple(reference["labels"])
+    assert not result.failed_cases
+    checks = {
+        "cook": result.cooks_distance, "dfbetas": result.dfbetas, "studentized": result.studentized_residuals,
+        "se": result.residual_standard_errors, "chi_squared": result.cluster_chi_squared,
+    }
+    for name, values in checks.items():
+        np.testing.assert_allclose(values, reference[name], atol=2e-6, rtol=3e-6)
+    for name, covariance in result.deleted_parameters.items():
+        expected = [case["covariances"][name] for case in reference["deleted"]]
+        np.testing.assert_allclose(covariance, expected, atol=2e-6, rtol=0)
+    np.testing.assert_allclose(
+        result.deleted_coefficients, [case["coefficients"] for case in reference["deleted"]], atol=2e-6,
+    )
+    np.testing.assert_allclose(
+        result.deleted_variances, [case["sigma2"] for case in reference["deleted"]], atol=2e-6,
+    )
+
+
+@pytest.mark.parametrize("case", [case for case in CASES if case["id"] in INFLUENCE_EXPECTED],
+                         ids=lambda case: case["id"])
+def test_random_slope_deletions_match_r_snapshot(case):
+    _check_influence(case, INFLUENCE_EXPECTED[case["id"]])
+
+
+@pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="live R parity is opt-in")
+def test_random_slope_deletions_match_live_r():
+    run = subprocess.run(
+        ["Rscript", "--vanilla", str(REFERENCE / "oracle.R"), str(REFERENCE / "cases.json"), str(INFLUENCE_TARGETS)],
+        check=True, capture_output=True, text=True, timeout=120,
+    )
+    expected = json.loads(run.stdout)["results"]
+    for case in CASES:
+        if case["id"] in expected:
+            _check_influence(case, expected[case["id"]])
+
+
 def test_scaling_the_random_design_does_not_change_marginal_covariance():
     y, v, study, _, _, x = _inputs()
     base = meta_random_slopes(y, v, {"study": MetaRandomSlopeTerm(study, x[:, 0])}, moderators=x)
@@ -102,6 +145,15 @@ def test_scaling_the_random_design_does_not_change_marginal_covariance():
     np.testing.assert_allclose(transformed.fit.marginal_covariance, base.fit.marginal_covariance, atol=4e-8, rtol=0)
     np.testing.assert_allclose(transformed.random_covariances["study"] * [1, 250] * np.array([[1], [250]]),
                                base.random_covariances["study"], atol=4e-8, rtol=0)
+    site = study % 4
+    diagnostics = meta_influence(base.fit, cluster=site)
+    rescaled = meta_influence(transformed.fit, cluster=site)
+    assert not diagnostics.failed_cases and not rescaled.failed_cases
+    np.testing.assert_allclose(diagnostics.cooks_distance, rescaled.cooks_distance, atol=1e-7)
+    np.testing.assert_allclose(
+        rescaled.deleted_parameters["study"] * np.outer([1, 250], [1, 250]),
+        diagnostics.deleted_parameters["study"], atol=4e-8, rtol=0,
+    )
 
 
 def test_random_intercept_special_case_and_aliased_terms():

@@ -1,5 +1,7 @@
 args <- commandArgs(trailingOnly = TRUE)
 cases <- jsonlite::read_json(args[[1L]])
+targets <- if (length(args) > 1L) unlist(jsonlite::read_json(args[[2L]])) else NULL
+if (!is.null(targets)) cases <- Filter(function(case) case$id %in% targets, cases)
 vec <- function(x) unname(as.numeric(x))
 
 reference <- function(case) {
@@ -33,6 +35,24 @@ reference <- function(case) {
         options$rho <- -.32
     }
     f <- do.call(metafor::rma.mv, options)
+    if (!is.null(targets)) {
+        labels <- unique(d$site)
+        studentized <- suppressWarnings(stats::rstudent(f, cluster = d$site))
+        order <- match(labels, studentized$cluster$slab)
+        deleted <- lapply(labels, function(label) {
+            refit <- do.call(metafor::rma.mv, c(options, list(subset = d$site != label)))
+            covariances <- list(study = unname(refit$G))
+            if (length(case$structure) > 1L) covariances$centre <- unname(refit$H)
+            list(coefficients = I(vec(coef(refit))), covariances = covariances, sigma2 = I(vec(refit$sigma2)))
+        })
+        return(list(
+            labels = I(labels), deleted = deleted,
+            cook = I(vec(stats::cooks.distance(f, cluster = d$site)[order])),
+            dfbetas = unname(as.matrix(stats::dfbetas(f, cluster = d$site))[order, , drop = FALSE]),
+            studentized = I(vec(studentized$obs$z)), se = I(vec(studentized$obs$se)),
+            chi_squared = I(vec(studentized$cluster$X2[order]))
+        ))
+    }
     g <- list(study = unname(f$G))
     if (length(case$structure) > 1L) g$centre <- unname(f$H)
     sigma2 <- if (case$id == "gdiag_no_intercept") NULL else setNames(as.list(f$sigma2),

@@ -17,6 +17,8 @@ print(meta_hatvalues(fit))
 
 多结局回归可传入单项或多项结构的 `fit`。删除重估的结局协方差按项名保存到 `deleted_parameters`，每个矩阵序列与删除单元顺序一致。矩阵保留原始结局顺序，以便在留出行的设计上计算诊断。 [多结局模型](meta-multivariate.md#删除重估) · [R 删除对照](../../validation/meta_multivariate_terms/influence-expected.json)
 
+随机斜率的 `fit` 也支持删除重估。删后的 `GEN` 和 `GDIAG` 协方差按随机项名存储，矩阵单位沿用原随机设计列。 [随机斜率](meta-random-slopes.md) · [R 删除对照](../../validation/meta_random_slopes/influence-expected.json)
+
 删除残差使用留出单元观测值减去其删除后预测。标准化分母同时纳入留出单元的边际方差和预测均值的不确定性。每个删除单元还返回基于联合预测协方差的卡方统计量，自由度为该单元的效应量数。删除后模型无法估计时，保留其位置并将相关结果记为缺失。`failed_cases` 指出这些单元。杠杆函数默认输出帽子矩阵对角线，`matrix=True` 输出完整矩阵。
 
 R 4.5.3 与 metafor 5.0-1 的四组多层方案覆盖逐效应删除、按研究删除、固定或重新估计的方差分量、Knapp–Hartung 协方差、选择 Cook 系数，以及删除后设计降秩的情形。另有两个空间方案共 20 次逐组删除，含固定空间方差和联合重估交叉随机截距方差。对照重估的参数、Cook 距离、DFBETAS、删除残差和联合卡方统计量。 [多层验证](../../validation/meta_influence/expected.json) · [空间验证](../../validation/meta_spatial_distances/expected.json)

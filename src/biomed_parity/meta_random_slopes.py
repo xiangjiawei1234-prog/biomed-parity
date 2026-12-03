@@ -34,6 +34,36 @@ class MetaRandomSlopesResult:
     fit: MetaMultilevelResult
 
 
+@dataclass(frozen=True)
+class _SlopeRefit:
+    terms: dict[str, MetaRandomSlopeTerm]
+    scaled_designs: dict[str, tuple[Array, Array]]
+    fixed_variances: dict[str, float]
+
+    def __call__(self, fit, effects, keep):
+        inputs = fit._fit_inputs
+        subset = np.ix_(keep, keep)
+        terms = {
+            name: replace(term, groups=term.groups[keep], predictors=term.predictors[keep])
+            for name, term in self.terms.items()
+        }
+        model = meta_random_slopes(
+            effects[keep], inputs.sampling[subset], terms,
+            moderators=fit._design[keep, int(inputs.intercept):], intercept=inputs.intercept,
+            random_intercepts={name: labels[keep] for name, labels in inputs.groups.items()},
+            covariance_components={name: kernel[subset] for name, kernel in inputs.kernels.items() if name not in terms},
+            fixed_variances=self.fixed_variances, method=fit.method, test=inputs.test, dfs=inputs.dfs,
+            confidence_level=fit.confidence_level, tested_coefficients=fit._tested,
+        )
+        covariances, kernels = model.random_covariances.copy(), {}
+        for name, (design, scale) in self.scaled_designs.items():
+            covariance = covariances[name]
+            groups = self.terms[name].groups
+            kernels[name] = _grouped_covariance(design, covariance, groups[:, None] == groups)
+            covariances[name] = covariance / scale[:, None] / scale
+        return model.fit, kernels, covariances
+
+
 def _slope_components(design, within, model):
     result = []
     for i, j in zip(model.rows, model.cols, strict=True):
@@ -84,6 +114,7 @@ def meta_random_slopes(
         raise ValueError("random-slope names must be nonempty and unique across variance terms")
 
     term_inputs, slope_groups = {}, []
+    refit_terms, scaled_designs = {}, {}
     free_terms, models, slopes = [], [], []
     random_covariances, random_kernels = {}, {}
     for name, term in random_slopes.items():
@@ -98,15 +129,19 @@ def meta_random_slopes(
         term_inputs[name] = (z, z_scale, within)
         if term.covariance is None:
             model = _Structure("UN" if term.structure == "GEN" else "DIAG", range(z.shape[1]))
+            scaled = z / z_scale
             free_terms.append(name)
             models.append(model)
-            slopes.append(_slope_components(z / z_scale, within, model))
+            slopes.append(_slope_components(scaled, within, model))
+            refit_terms[name] = replace(term, groups=code, predictors=scaled[:, int(term.intercept):])
+            scaled_designs[name] = (scaled, z_scale)
         else:
             covariance = _covariance(term.covariance, z.shape[1], f"{name} covariance")
             if term.structure == "GDIAG" and np.any(covariance != np.diag(covariance.diagonal())):
                 raise ValueError("a fixed GDIAG covariance must be diagonal")
             random_covariances[name] = covariance
             random_kernels[name] = _grouped_covariance(z, covariance, within)
+            refit_terms[name] = replace(term, groups=code, predictors=z[:, int(term.intercept):], covariance=covariance)
 
     extra_variances = fixed
     if models:
@@ -137,11 +172,16 @@ def meta_random_slopes(
         random_intercepts=groups, covariance_components={**kernels, **random_kernels},
         fixed_variances={**variances, **dict.fromkeys(random_kernels, 1.0)},
     )
+    refit = None
+    if models:
+        refit = _SlopeRefit(refit_terms, scaled_designs, {
+            name: float(value) for name, value in zip(names, fixed, strict=True) if np.isfinite(value)
+        })
     fit = replace(
         fit,
         variance_components={name: fit.variance_components[name] for name in names},
         _estimated_variances=sum(len(model.bounds) for model in models) + int(np.isnan(fixed).sum()),
-        _fit_inputs=replace(fit._fit_inputs, reestimation_supported=not models),
+        _fit_inputs=replace(fit._fit_inputs, structured_refit=refit),
     )
     covariances = {name: random_covariances[name] for name in random_slopes}
     return MetaRandomSlopesResult(covariances, {name: _covariance_correlation(g) for name, g in covariances.items()}, fit)

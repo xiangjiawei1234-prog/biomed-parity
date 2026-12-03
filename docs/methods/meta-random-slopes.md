@@ -22,7 +22,11 @@ print(result.fit.inference.confidence_intervals)
 
 两种似然均复用 GLS 与现有的系数推断。使用 `test="t", dfs="contain"` 时，按固定调节项在哪些随机分组内保持常数计算自由度。零方差随机系数的相关系数为 `NaN`。 [多层拟合](meta-multilevel.md) · [多结局协方差](meta-multivariate.md)
 
+`meta_influence(result.fit, cluster=cluster)` 会按删除单元重估自由随机斜率协方差和额外方差。原样本预测列的单位在重拟合和留出诊断中保持一致。删后的协方差矩阵按随机项名保存在 `deleted_parameters` 中，用户可按删除单元索引读取。 [影响诊断](meta-influence.md)
+
 四组 metafor 5.0-1 的直接对照覆盖相关随机截距与斜率、无随机截距的两个斜率、交叉 `GEN` 与 `GDIAG` 项、整块固定的协方差、抽样协方差中的跨研究相关及包含性自由度。随机协方差、固定效应系数及对数似然的最大绝对差分别为 `1.12e-7`、`6.40e-9` 和 `3.68e-12`。 [R 脚本](../../validation/meta_random_slopes/oracle.R) · [参考输出](../../validation/meta_random_slopes/expected.json)
+
+三组 metafor 5.2-1 模型核对十二次按站点删除，覆盖联合估计两个斜率项、自由随机截距和整块固定的协方差。Cook 距离、DFBETAS 和学生化删除残差在本机主环境中的最大绝对偏差约为 `4.1e-7`。另验证预测列缩放对边际协方差和删除诊断的影响。 [删除对照](../../validation/meta_random_slopes/influence-expected.json)
 
 ```sh
 R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 .venv/bin/python -m pytest -q -W error tests/test_meta_random_slopes.py
