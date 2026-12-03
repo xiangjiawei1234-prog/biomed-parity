@@ -28,6 +28,8 @@ print(result.fit.inference.confidence_intervals)
 
 三组 metafor 5.2-1 模型核对十二次按站点删除，覆盖联合估计两个斜率项、自由随机截距和整块固定的协方差。Cook 距离、DFBETAS 和学生化删除残差在本机主环境中的最大绝对偏差约为 `4.1e-7`。另验证预测列缩放对边际协方差和删除诊断的影响。 [删除对照](../../validation/meta_random_slopes/influence-expected.json)
 
+随机斜率的部分固定参数和区间已建立 R 基准。三个场景提供五个 90% 剖面似然区间，覆盖固定单个方差、固定相关、交叉随机项以及区间下限为零。Python 端的这些区间仍待迁移。 [参数选择](../../validation/meta_random_slopes/profile-targets.json) · [R 区间基准](../../validation/meta_random_slopes/profile-expected.json)
+
 ```sh
 R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 .venv/bin/python -m pytest -q -W error tests/test_meta_random_slopes.py
 ```

@@ -1,0 +1,5 @@
+{
+  "gen_with_scalar": {"tau2":[0.11,null], "intervals":[["tau2",2],["rho",1]]},
+  "crossed": {"rho":-0.2, "gamma2":[0.04,null], "intervals":[["tau2",1],["gamma2",2]]},
+  "gdiag_no_intercept": {"tau2":[0.11,null], "intervals":[["tau2",2]]}
+}

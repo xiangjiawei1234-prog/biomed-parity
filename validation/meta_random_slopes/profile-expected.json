@@ -1,0 +1,71 @@
+{
+  "R": "4.5.3",
+  "metafor": "5.2.1",
+  "results": {
+    "gen_with_scalar": {
+      "first": [
+        [0.11, 0.0625621261949996],
+        [0.0625621261949996, 0.118137050997169]
+      ],
+      "second": {},
+      "intervals": [
+        {
+          "parameter": "tau2.2",
+          "estimate": 0.118137050997169,
+          "endpoints": [0.0591507078715863, 0.250701871804645],
+          "lower_sign": "",
+          "upper_sign": ""
+        },
+        {
+          "parameter": "rho.1",
+          "estimate": 0.548810099115875,
+          "endpoints": [0.0893825578877852, 0.824758710393299],
+          "lower_sign": "",
+          "upper_sign": ""
+        }
+      ]
+    },
+    "gdiag_no_intercept": {
+      "first": [
+        [0.11, 0],
+        [0, 0.00417364953474371]
+      ],
+      "second": {},
+      "intervals": [
+        {
+          "parameter": "tau2.2",
+          "estimate": 0.00417364953474371,
+          "endpoints": [0, 0.0221886879796576],
+          "lower_sign": "",
+          "upper_sign": ""
+        }
+      ]
+    },
+    "crossed": {
+      "first": [
+        [0.191608656678931, -0.0336549988823962],
+        [-0.0336549988823961, 0.147782851960602]
+      ],
+      "second": [
+        [0.04, 0],
+        [0, 0.012027233255524]
+      ],
+      "intervals": [
+        {
+          "parameter": "tau2.1",
+          "estimate": 0.191608656678931,
+          "endpoints": [0.0874569759911636, 0.456913224643691],
+          "lower_sign": "",
+          "upper_sign": ""
+        },
+        {
+          "parameter": "gamma2.2",
+          "estimate": 0.012027233255524,
+          "endpoints": [0, 0.0672073622083361],
+          "lower_sign": "",
+          "upper_sign": ""
+        }
+      ]
+    }
+  }
+}

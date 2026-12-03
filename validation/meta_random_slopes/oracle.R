@@ -1,7 +1,14 @@
 args <- commandArgs(trailingOnly = TRUE)
+if (!length(args) || length(args) > 3L || (length(args) == 3L && args[[3L]] != "--profiles")) {
+    stop("Usage: Rscript oracle.R cases.json [targets.json [--profiles]]")
+}
 cases <- jsonlite::read_json(args[[1L]])
-targets <- if (length(args) > 1L) unlist(jsonlite::read_json(args[[2L]])) else NULL
-if (!is.null(targets)) cases <- Filter(function(case) case$id %in% targets, cases)
+targets <- if (length(args) > 1L) jsonlite::read_json(args[[2L]]) else NULL
+profiles <- length(args) == 3L
+if (!is.null(targets)) {
+    selected <- if (profiles) names(targets) else unlist(targets)
+    cases <- Filter(function(case) case$id %in% selected, cases)
+}
 vec <- function(x) unname(as.numeric(x))
 
 reference <- function(case) {
@@ -34,7 +41,27 @@ reference <- function(case) {
         options$tau2 <- c(.08, .045)
         options$rho <- -.32
     }
+    if (profiles) {
+        spec <- targets[[case$id]]
+        for (parameter in intersect(names(spec), c("tau2", "rho", "gamma2", "phi"))) {
+            options[[parameter]] <- vapply(as.list(spec[[parameter]]), function(value) {
+                if (is.null(value)) NA_real_ else value
+            }, numeric(1L))
+        }
+    }
     f <- do.call(metafor::rma.mv, options)
+    if (profiles) {
+        intervals <- lapply(spec$intervals, function(target) {
+            parameter <- target[[1L]]
+            index <- target[[2L]]
+            ans <- do.call(stats::confint, c(
+                list(object = f, level = 90, control = list(tol = 1e-7)),
+                setNames(list(index), parameter)))
+            list(parameter = paste(parameter, index, sep = "."), estimate = ans$random[1L, 1L],
+                 endpoints = I(unname(ans$random[1L, 2:3])), lower_sign = ans$lb.sign, upper_sign = ans$ub.sign)
+        })
+        return(list(first = unname(f$G), second = unname(f$H), intervals = intervals))
+    }
     if (!is.null(targets)) {
         labels <- unique(d$site)
         studentized <- suppressWarnings(stats::rstudent(f, cluster = d$site))
