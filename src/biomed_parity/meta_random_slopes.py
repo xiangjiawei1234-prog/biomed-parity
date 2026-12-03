@@ -48,13 +48,25 @@ class _SlopeRefit:
     scaled_designs: dict[str, tuple[Array, Array]]
     fixed_variances: dict[str, float]
 
-    def __call__(self, fit, effects, keep):
-        inputs = fit._fit_inputs
-        subset = np.ix_(keep, keep)
-        terms = {
+    def subset(self, keep):
+        return {
             name: replace(term, groups=term.groups[keep], predictors=term.predictors[keep])
             for name, term in self.terms.items()
         }
+
+    def reconstruct(self, covariances):
+        covariances, kernels = covariances.copy(), {}
+        for name, (design, scale) in self.scaled_designs.items():
+            covariance = covariances[name]
+            groups = self.terms[name].groups
+            kernels[name] = _grouped_covariance(design, covariance, groups[:, None] == groups)
+            covariances[name] = covariance / scale[:, None] / scale
+        return kernels, covariances
+
+    def __call__(self, fit, effects, keep):
+        inputs = fit._fit_inputs
+        subset = np.ix_(keep, keep)
+        terms = self.subset(keep)
         model = meta_random_slopes(
             effects[keep], inputs.sampling[subset], terms,
             moderators=fit._design[keep, int(inputs.intercept):], intercept=inputs.intercept,
@@ -63,13 +75,51 @@ class _SlopeRefit:
             fixed_variances=self.fixed_variances, method=fit.method, test=inputs.test, dfs=inputs.dfs,
             confidence_level=fit.confidence_level, tested_coefficients=fit._tested,
         )
-        covariances, kernels = model.random_covariances.copy(), {}
-        for name, (design, scale) in self.scaled_designs.items():
-            covariance = covariances[name]
-            groups = self.terms[name].groups
-            kernels[name] = _grouped_covariance(design, covariance, groups[:, None] == groups)
-            covariances[name] = covariance / scale[:, None] / scale
+        kernels, covariances = self.reconstruct(model.random_covariances)
         return model.fit, kernels, covariances
+
+
+def _prepare_slope_term(name, term, size):
+    if not isinstance(term, MetaRandomSlopeTerm) or term.structure not in ("GEN", "GDIAG"):
+        raise ValueError("each random-slope term must specify GEN or GDIAG")
+    if not isinstance(term.intercept, (bool, np.bool_)):
+        raise ValueError("a random-slope term's intercept must be Boolean")
+    code = _codes(term.groups, size, name)
+    design, scale = _design_matrix(term.predictors, size, term.intercept)
+    intercept = int(term.intercept)
+    if term.covariance is not None:
+        if term.variances is not None or term.correlations is not None:
+            raise ValueError("specify a covariance matrix or individual random-slope parameters")
+        covariance = _covariance(term.covariance, design.shape[1], f"{name} covariance")
+        if term.structure == "GDIAG" and np.any(covariance != np.diag(covariance.diagonal())):
+            raise ValueError("a fixed GDIAG covariance must be diagonal")
+        return replace(term, groups=code, predictors=design[:, intercept:], covariance=covariance), design, scale, None
+
+    model = _Structure("UN" if term.structure == "GEN" else "DIAG", range(design.shape[1]))
+    variance, correlation = outcome_fixed_parameters(model, term.variances, term.correlations)
+    if np.any(variance < 0):
+        raise ValueError("fixed variances must be nonnegative")
+    scaled = design / scale
+    with np.errstate(over="ignore", under="ignore"):
+        scaled_variance = (np.sqrt(variance) * scale)**2
+    if np.any(np.isinf(scaled_variance)) or np.any((variance > 0) & (scaled_variance == 0)):
+        raise ValueError("fixed random-slope variances exceed the supported design scale")
+    term = replace(
+        term, groups=code, predictors=scaled[:, intercept:], variances=scaled_variance, correlations=correlation,
+    )
+    return term, scaled, scale, model
+
+
+def _unscale_slope_intervals(intervals, designs):
+    for name, (_, scale) in designs.items():
+        entries = intervals.get(name, {})
+        for (kind, index), interval in entries.items():
+            if kind == "variance":
+                column = scale[index]
+                entries[kind, index] = MetaOutcomeInterval(
+                    interval.estimate / column / column, interval.lower / column / column,
+                    interval.upper / column / column,
+                )
 
 
 def _slope_components(design, within, model):
@@ -133,44 +183,22 @@ def meta_random_slopes(
     free_terms, base_models, slopes = [], [], []
     random_covariances, random_kernels = {}, {}
     for name, term in random_slopes.items():
-        if not isinstance(term, MetaRandomSlopeTerm) or term.structure not in ("GEN", "GDIAG"):
-            raise ValueError("each random-slope term must specify GEN or GDIAG")
-        if not isinstance(term.intercept, (bool, np.bool_)):
-            raise ValueError("a random-slope term's intercept must be Boolean")
-        code = _codes(term.groups, n, name)
-        z, z_scale = _design_matrix(term.predictors, n, term.intercept)
+        term, z, z_scale, model = _prepare_slope_term(name, term, n)
+        code = term.groups
         within = code[:, None] == code
         slope_groups.append(code)
         term_inputs[name] = (z, z_scale, within)
-        if term.covariance is None:
-            model = _Structure("UN" if term.structure == "GEN" else "DIAG", range(z.shape[1]))
-            scaled = z / z_scale
-            variance, correlation = outcome_fixed_parameters(model, term.variances, term.correlations)
-            if np.any(variance < 0):
-                raise ValueError("fixed variances must be nonnegative")
-            with np.errstate(over="ignore", under="ignore"):
-                scaled_variance = (np.sqrt(variance) * z_scale)**2
-            if np.any(np.isinf(scaled_variance)) or np.any((variance > 0) & (scaled_variance == 0)):
-                raise ValueError("fixed random-slope variances exceed the supported design scale")
+        refit_terms[name] = term
+        if model is not None:
             free_terms.append(name)
             base_models.append(model)
-            slopes.append(_slope_components(scaled, within, model))
-            refit_terms[name] = replace(
-                term, groups=code, predictors=scaled[:, int(term.intercept):],
-                variances=scaled_variance, correlations=correlation,
-            )
-            scaled_designs[name] = (scaled, z_scale)
+            slopes.append(_slope_components(z, within, model))
+            scaled_designs[name] = (z, z_scale)
         else:
-            if term.variances is not None or term.correlations is not None:
-                raise ValueError("specify a covariance matrix or individual random-slope parameters")
             if isinstance(profile, Mapping) and name in profile:
                 raise ValueError(f"{name} has a fixed covariance matrix")
-            covariance = _covariance(term.covariance, z.shape[1], f"{name} covariance")
-            if term.structure == "GDIAG" and np.any(covariance != np.diag(covariance.diagonal())):
-                raise ValueError("a fixed GDIAG covariance must be diagonal")
-            random_covariances[name] = covariance
-            random_kernels[name] = _grouped_covariance(z, covariance, within)
-            refit_terms[name] = replace(term, groups=code, predictors=z[:, int(term.intercept):], covariance=covariance)
+            random_covariances[name] = term.covariance
+            random_kernels[name] = _grouped_covariance(z, term.covariance, within)
 
     extra_variances = fixed
     models = []
@@ -191,8 +219,7 @@ def meta_random_slopes(
             raise ValueError("random-slope covariance optimization did not converge")
         extra_variances = fitted_extra * scale
         for name, covariance in zip(free_terms, fitted, strict=True):
-            z, column_scale, within = term_inputs[name]
-            scaled = z / column_scale
+            scaled, column_scale, within = term_inputs[name]
             random_kernels[name] = _grouped_covariance(scaled, covariance * scale, within)
             random_covariances[name] = covariance * scale / column_scale[:, None] / column_scale
 
@@ -231,15 +258,7 @@ def meta_random_slopes(
             scaled_fixed, scale, best_value, fit.confidence_level,
             partial(_profile_structured_loss, objective, components),
         )
-        for name, entries in intervals.items():
-            column_scale = scaled_designs[name][1]
-            for (kind, index), interval in entries.items():
-                if kind == "variance":
-                    column = column_scale[index]
-                    entries[(kind, index)] = MetaOutcomeInterval(
-                        interval.estimate / column / column, interval.lower / column / column,
-                        interval.upper / column / column,
-                    )
+        _unscale_slope_intervals(intervals, scaled_designs)
         fit = replace(fit, variance_intervals=extra_intervals)
     return MetaRandomSlopesResult(covariances, correlations, fit, intervals)
 

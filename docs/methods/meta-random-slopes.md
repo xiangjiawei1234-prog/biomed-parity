@@ -24,6 +24,8 @@ print(result.fit.inference.confidence_intervals)
 
 通过 `variances` 和 `correlations` 可固定单个参数，`None` 或 `NaN` 表示待估。方差按随机设计列顺序输入，含截距时第一个元素对应随机截距。`GEN` 的成对相关按下三角逐列排列。`profile=True` 返回所有可估参数的剖面似然区间，也可按示例中的零起点索引选择。每次固定目标参数并重新拟合其余自由参数。方差的固定值、估计和区间端点均使用原始设计单位。 [metafor 区间说明](https://wviechtb.github.io/metafor/reference/confint.rma.html)
 
+拟合同时包含分类结局和连续随机斜率时，可将同一组 `MetaRandomSlopeTerm` 交给 `meta_multivariate_terms` 的 `random_slopes`。 [联合拟合](meta-multivariate.md#联合拟合结局项与连续随机斜率)
+
 两种似然均复用 GLS 与现有的系数推断。使用 `test="t", dfs="contain"` 时，按固定调节项在哪些随机分组内保持常数计算自由度。零方差随机系数的相关系数为 `NaN`。 [多层拟合](meta-multilevel.md) · [多结局协方差](meta-multivariate.md)
 
 `meta_influence(result.fit, cluster=cluster)` 会按删除单元重估自由随机斜率协方差和额外方差。原样本预测列的单位在重拟合和留出诊断中保持一致。删后的协方差矩阵按随机项名保存在 `deleted_parameters` 中，用户可按删除单元索引读取。 [影响诊断](meta-influence.md)

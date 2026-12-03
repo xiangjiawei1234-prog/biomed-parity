@@ -68,6 +68,10 @@ print(result.random_covariances)
 
 可用 `profile={"study": [("correlation", 0)], "center": [("variance", 0)]}` 选择多个项中的参数。单个协方差项入口使用 `profile=[("correlation", 0)]`。索引从零开始，与固定参数向量的顺序相同。`parameter_intervals` 的每条结果含 `estimate`、`lower` 和 `upper`。多项回归按项名再按 `(类型, 索引)` 读取。额外随机截距及已知协方差核的区间通过 `fit.variance_intervals` 读取，定向选择时其索引为零。`CAR` 的估计值和区间使用一个原始时间单位的相关。
 
+## 联合拟合结局项与连续随机斜率
+
+通过 `meta_multivariate_terms(..., random_slopes={"center": MetaRandomSlopeTerm(center, dose)})` 在同一模型中添加按中心分组的随机截距和剂量斜率。结局项、斜率项及其他随机效应共享同一条似然，原有部分固定参数、整块固定的斜率协方差、定向剖面区间和删除重估均可使用。估计的矩阵与区间按项名读取。结局矩阵沿用结局顺序，斜率矩阵与区间沿用随机设计的原始单位。 [随机斜率](meta-random-slopes.md) · [metafor 联合结构](https://wviechtb.github.io/metafor/reference/rma.mv.html)
+
 ## 删除重估
 
 `meta_influence(result.fit, cluster=cluster)` 对每个删除单元重新拟合结局项和其他自由方差。`deleted_parameters` 按名称返回矩阵，第一轴为删除顺序，后两轴沿用原始结局顺序。删除后消失的结局可使其独立方差归零。离散自回归保留原结局间隔。保留数据只含偶数滞后时，沿用原拟合的相关符号。完全固定的协方差可直接用于条件诊断。 [影响诊断](meta-influence.md)
@@ -82,9 +86,11 @@ R 4.5.3、metafor 5.0-1 的十二组人工场景覆盖八种结构、两种似�
 
 三组双项模型还核对了十次删除，包括删除研究批次、完整结局和完整随访时点。删除完整结局时，使用保留结局上相应的原有约束重新拟合 R 参考，再将协方差扩回原维度。该构造保留原有的固定相关。 [删除范围](../../validation/meta_multivariate_terms/influence-targets.json) · [R 删除结果](../../validation/meta_multivariate_terms/influence-expected.json)
 
-估计参数无法识别时会报错，包括无结构模型缺少可用于识别相关的结局对、待估离散自回归的有效观测只有偶数滞后，以及无结构结局项与同分组的自由随机截距重合。结局项和空间项或随机斜率的混合拟合与稀疏计算仍待覆盖。 [空间模型](meta-spatial.md) · [随机斜率](meta-random-slopes.md)
+结局项与随机斜率的三组联合模型覆盖 `UN/GDIAG`、部分固定的 `UN/GEN` 和已知斜率协方差下的 `HCS`。本机与 metafor 5.2-1 的拟合协方差最大绝对差约为 `4.9e-6`，对数似然约为 `1.3e-10`。另核对一个斜率方差区间和四次联合删除重估。 [用例](../../validation/meta_outcomes_and_slopes/cases.json) · [R 脚本](../../validation/meta_outcomes_and_slopes/oracle.R) · [参考结果](../../validation/meta_outcomes_and_slopes/expected.json)
+
+估计参数无法识别时会报错，包括无结构模型缺少可用于识别相关的结局对、待估离散自回归的有效观测只有偶数滞后，以及无结构结局项与同分组的自由随机截距重合。含空间项的混合拟合与稀疏计算仍待覆盖。 [空间模型](meta-spatial.md)
 
 ```sh
 R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 python -m pytest -q -W error \
-    tests/test_meta_multivariate.py tests/test_meta_multivariate_terms.py
+    tests/test_meta_multivariate.py tests/test_meta_multivariate_terms.py tests/test_meta_outcomes_and_slopes.py
 ```

@@ -4,7 +4,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from functools import partial
 from numbers import Real
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
@@ -18,6 +18,9 @@ from .meta_multilevel import (
     Array, MetaMultilevelResult, _codes, _covariance, _degrees_of_freedom, _design_matrix, _real_array,
     _random_components, _require_estimable, _variance_objective, meta_multilevel,
 )
+
+if TYPE_CHECKING:
+    from .meta_random_slopes import MetaRandomSlopeTerm, _SlopeRefit
 
 OutcomeStructure = Literal["UN", "CS", "HCS", "ID", "DIAG", "AR", "HAR", "CAR"]
 _OUTCOME_STRUCTURES = ("UN", "CS", "HCS", "ID", "DIAG", "AR", "HAR", "CAR")
@@ -69,6 +72,7 @@ class _OutcomeRefit:
     constraints: dict[str, tuple[Array, Array]]
     autoregressive_correlations: dict[str, float]
     fixed_variances: dict[str, float]
+    slope_refit: "_SlopeRefit | None" = None
 
     def __call__(self, fit, effects, keep):
         inputs = fit._fit_inputs
@@ -80,11 +84,15 @@ class _OutcomeRefit:
                 original_correlation=self.autoregressive_correlations.get(name, 0.0),
             ) for name, layout in self.layouts.items()
         }
+        slopes = self.slope_refit.subset(keep) if self.slope_refit is not None else {}
         model = meta_multivariate_terms(
-            effects[keep], inputs.sampling[subset], terms,
+            effects[keep], inputs.sampling[subset], terms, random_slopes=slopes,
             moderators=fit._design[keep, int(inputs.intercept):], intercept=inputs.intercept,
             random_intercepts={name: labels[keep] for name, labels in inputs.groups.items()},
-            covariance_components={name: kernel[subset] for name, kernel in inputs.kernels.items() if name not in terms},
+            covariance_components={
+                name: kernel[subset] for name, kernel in inputs.kernels.items()
+                if name not in terms and name not in slopes
+            },
             fixed_variances=self.fixed_variances, method=fit.method, test=inputs.test, dfs=inputs.dfs,
             confidence_level=fit.confidence_level, tested_coefficients=fit._tested,
         )
@@ -92,12 +100,16 @@ class _OutcomeRefit:
             name: layout.within() * model.random_covariances[name][layout.outcomes[:, None], layout.outcomes]
             for name, layout in self.layouts.items()
         }
-        return model.fit, kernels, model.random_covariances
+        covariances = model.random_covariances
+        if self.slope_refit is not None:
+            slope_kernels, covariances = self.slope_refit.reconstruct(covariances)
+            kernels.update(slope_kernels)
+        return model.fit, kernels, covariances
 
 
 @dataclass(frozen=True)
 class MetaMultivariateTermsResult:
-    """Named outcome covariance matrices and the shared fixed-effect fit."""
+    """Named outcome and slope covariance matrices and the shared fixed-effect fit."""
 
     outcome_levels: dict[str, tuple[str | Real, ...]]
     structures: dict[str, str]
@@ -395,6 +407,7 @@ def meta_multivariate_terms(
     sampling_covariance: ArrayLike,
     outcome_terms: Mapping[str, MetaOutcomeTerm],
     *,
+    random_slopes: Mapping[str, "MetaRandomSlopeTerm"] | None = None,
     moderators: ArrayLike | None = None,
     intercept: bool = True,
     random_intercepts: Mapping[str, ArrayLike] | None = None,
@@ -407,12 +420,14 @@ def meta_multivariate_terms(
     tested_coefficients: ArrayLike | None = None,
     profile: bool | Mapping[str, Sequence[OutcomeParameter]] = False,
 ) -> MetaMultivariateTermsResult:
-    """Fit independent named outcome vectors in a shared Gaussian model.
+    """Fit independent outcome vectors and optional slopes in a shared model.
 
     Each term contributes covariance for outcome pairs within the same
     group. Group and outcome labels can differ between terms. Fixed
     heterogeneous variances follow the outcome order. Fixed UN correlations
     use column-wise order below the diagonal.
+    Named ``random_slopes`` add grouped random coefficients to the same
+    likelihood. Their covariance parameters use their original design units.
     ``profile=True`` calculates likelihood-ratio intervals for all estimated
     parameters. A mapping such as ``{"study": [("variance", 0)]}`` selects
     parameters by term name, kind and zero-based index.
@@ -424,12 +439,18 @@ def meta_multivariate_terms(
         raise ValueError("method must be ML or REML")
     if not isinstance(outcome_terms, Mapping) or not outcome_terms:
         raise ValueError("outcome_terms must contain at least one named term")
+    if random_slopes is None:
+        random_slopes = {}
+    if not isinstance(random_slopes, Mapping):
+        raise ValueError("random_slopes must be a mapping of named terms")
     size = len(y)
     design, design_scale = _design_matrix(moderators, size, intercept)
     sampling = _covariance(sampling_covariance, size, "sampling_covariance", vector=True)
     names, groups, extra, fixed = _random_components(size, random_intercepts, covariance_components, fixed_variances)
     if any(not isinstance(name, str) or not name or name in names for name in outcome_terms):
         raise ValueError("outcome-term names must be nonempty and unique across variance terms")
+    if any(not isinstance(name, str) or not name or name in names or name in outcome_terms for name in random_slopes):
+        raise ValueError("random-slope names must be nonempty and unique across variance terms")
 
     layouts, models, outcome_components = {}, [], []
     contained = list(groups.values())
@@ -455,8 +476,37 @@ def meta_multivariate_terms(
         if test != "z" and isinstance(dfs, str) and dfs == "contain":
             contained.extend((study, _codes(zip(study, outcome, strict=True), size, "study outcomes")))
 
-    components = np.concatenate((*outcome_components, extra))
-    objective, scale = _variance_objective(y, sampling, components, design / design_scale, method)
+    slope_terms, slope_designs, slope_models, slope_components = {}, {}, [], []
+    covariances, random_kernels = {}, {}
+    slope_refit = None
+    fitted_sampling = sampling
+    original_fixed = {name: float(value) for name, value in zip(names, fixed, strict=True) if np.isfinite(value)}
+    if random_slopes:
+        from .meta_random_slopes import (
+            _SlopeRefit, _grouped_covariance, _prepare_slope_term, _slope_components, _unscale_slope_intervals,
+        )
+
+        fitted_sampling = sampling.copy()
+        for name, raw_term in random_slopes.items():
+            term, z, column_scale, model = _prepare_slope_term(name, raw_term, size)
+            within = term.groups[:, None] == term.groups
+            slope_terms[name] = term
+            contained.append(term.groups)
+            if model is None:
+                if isinstance(profile, Mapping) and name in profile:
+                    raise ValueError(f"{name} has a fixed covariance matrix")
+                covariances[name] = term.covariance
+                kernel = _grouped_covariance(z, term.covariance, within)
+                fitted_sampling += kernel
+                random_kernels[name] = kernel
+            else:
+                slope_designs[name] = (z, column_scale)
+                slope_models.append(model)
+                slope_components.append(_slope_components(z, within, model))
+        slope_refit = _SlopeRefit(slope_terms, slope_designs, original_fixed)
+
+    components = np.concatenate((*outcome_components, *slope_components, extra))
+    objective, scale = _variance_objective(y, fitted_sampling, components, design / design_scale, method)
     configured, constraints = [], {}
     for model, (name, term) in zip(models, outcome_terms.items(), strict=True):
         variance, correlation = outcome_fixed_parameters(model, term.variances, term.correlations)
@@ -477,16 +527,27 @@ def meta_multivariate_terms(
                     raise ValueError("the AR correlation sign is not identifiable without an observed odd lag")
                 adapted.bounds[-1] = (-1., 0.) if term.original_correlation < 0 else (0., 1.)
         configured.append(adapted)
+    free_slopes = {name: slope_terms[name] for name in slope_designs}
+    configured.extend(
+        constrain_outcome_structure(model, term.variances, term.correlations, scale)
+        for model, term in zip(slope_models, free_slopes.values(), strict=True)
+    )
     scaled_fixed = fixed / scale
     fitted, scales, best_value = _fit_structured_covariances(objective, components, configured, scaled_fixed)
     if fitted is None:
         raise ValueError("outcome covariance optimization did not converge")
 
-    covariances, random_kernels = {}, {}
-    for (name, layout), covariance in zip(layouts.items(), fitted, strict=True):
+    outcome_count = len(layouts)
+    for (name, layout), covariance in zip(layouts.items(), fitted[:outcome_count], strict=True):
         covariances[name] = covariance * scale
         outcome = layout.outcomes
         random_kernels[name] = layout.within() * covariances[name][outcome[:, None], outcome]
+    if slope_refit is not None:
+        covariances.update({
+            name: covariance * scale for name, covariance in zip(free_slopes, fitted[outcome_count:], strict=True)
+        })
+        slope_kernels, covariances = slope_refit.reconstruct(covariances)
+        random_kernels.update(slope_kernels)
     degrees = dfs
     if test != "z" and isinstance(dfs, str) and dfs == "contain":
         degrees = _degrees_of_freedom(dfs, design, contained)
@@ -498,6 +559,10 @@ def meta_multivariate_terms(
         random_intercepts=groups, covariance_components={**kernels, **random_kernels},
         fixed_variances={**variances, **dict.fromkeys(random_kernels, 1.0)},
     )
+    structures = {
+        name: term.structure for name, term in (*outcome_terms.items(), *random_slopes.items())
+    }
+    covariances = {name: covariances[name] for name in structures}
     correlations = {name: _covariance_correlation(value) for name, value in covariances.items()}
     refit = None
     if not any(isinstance(term, _ReducedOutcomeTerm) for term in outcome_terms.values()):
@@ -506,8 +571,7 @@ def meta_multivariate_terms(
             for name, model in zip(layouts, models, strict=True) if model.autoregressive
         }
         refit = _OutcomeRefit(
-            layouts, {name: term.structure for name, term in outcome_terms.items()}, constraints, autoregressive,
-            {name: float(value) for name, value in zip(names, fixed, strict=True) if np.isfinite(value)},
+            layouts, structures, constraints, autoregressive, original_fixed, slope_refit,
         )
     fit = replace(
         fit, variance_components=variances,
@@ -516,14 +580,20 @@ def meta_multivariate_terms(
     )
     intervals = None
     if not isinstance(profile, (bool, np.bool_)) or profile:
+        profile_terms = {**outcome_terms, **free_slopes}
+        profile_correlations = {
+            name: _covariance_correlation(value) for name, value in zip(profile_terms, fitted, strict=True)
+        }
         intervals, extra_intervals = outcome_profile_intervals(
-            profile, outcome_terms, models, configured, fitted, correlations, names, scales,
+            profile, profile_terms, [*models, *slope_models], configured, fitted, profile_correlations, names, scales,
             scaled_fixed, scale, best_value, fit.confidence_level,
             partial(_profile_structured_loss, objective, components),
         )
+        if slope_refit is not None:
+            _unscale_slope_intervals(intervals, slope_designs)
         fit = replace(fit, variance_intervals=extra_intervals)
     return MetaMultivariateTermsResult(
         {name: layout.levels for name, layout in layouts.items()},
-        {name: term.structure for name, term in outcome_terms.items()}, covariances,
+        structures, covariances,
         correlations, fit, intervals,
     )

@@ -1,0 +1,5 @@
+[
+  {"id":"un_gdiag","outcomes":"UN","slopes":"GDIAG","method":"REML","seed":118,"profile":true,"influence":true},
+  {"id":"un_gen_partial","outcomes":"UN","slopes":"GEN","method":"ML","seed":163,"partial":true},
+  {"id":"hcs_known_slopes","outcomes":"HCS","slopes":"GEN","method":"REML","seed":209,"known":true}
+]
