@@ -39,16 +39,23 @@ print(robust.inference.degrees_of_freedom, robust.omnibus)
 
 `meta_cluster_robust` 支持 CR0、CR1 和 CR2。CR0 和 CR1 按聚类数减去系数数计算自由度。CR2 使用块对角边际协方差作为工作模型，返回 Satterthwaite 单系数检验和近似 Hotelling T² 联合检验。聚类变量需能划分独立组；CR2 会拒绝在组间有实质相关性的边际协方差。 [metafor 稳健推断](https://wviechtb.github.io/metafor/reference/robust.html) · [clubSandwich Meta 分析示例](https://jepusto.github.io/clubSandwich/articles/meta-analysis-with-CRVE.html)
 
+## 共享方差
+
+`variance_groups={"study": "shared", "center": "shared"}` 让两个命名项共用方差。分组可以包含随机截距和已知协方差核。求解器把同组核相加，并按一个参数计数。返回的估计与区间仍按原项名读取。若同组任一项有固定值，使用组内已提供固定值的均值。删除后重估沿用同一分组。 [metafor `vccon` 源码](https://github.com/cran/metafor/blob/5.2-1/R/rma.mv.r)
+
 ## 本地验证
 
 八个合成方案包括嵌套和交叉随机效应、相关抽样误差、部分固定方差、已知分组相关、边界方差和无截距 GLS。参考环境为 R 4.5.3、metafor 5.0-1、clubSandwich 0.7.0。对照固定效应、模型与边际协方差、似然、异质性、方差区间及稳健推断。交叉方案的最大方差绝对差约为 `7.53e-7`，两端对数似然差约为 `4.1e-11`。使用相对容差 `1.5e-5`，其余方案为 `3e-6`，绝对容差 `4e-8`。另用闭式独立效应模型、等大小聚类和重排行验证。 [共同输入](../../validation/meta_multilevel/cases.json) · [R 快照](../../validation/meta_multilevel/expected.json)
 
+三个 metafor 5.2-1 对照核对待估共享方差、一项固定全组及组内固定值取均值。共享方差的 90% 区间用 R 固定同组两个方差并重新拟合，从似然比反解。另复核四次整组删除的系数和方差。 [R 对照脚本](../../validation/meta_variance_groups/oracle.R) · [参考结果](../../validation/meta_variance_groups/expected.json)
+
 ```sh
-R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 .venv/bin/python -m pytest -q -W error tests/test_meta_multilevel.py
+R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 .venv/bin/python -m pytest -q -W error \
+    tests/test_meta_multilevel.py tests/test_meta_variance_groups.py
 ```
 
 ## Python 候选对照
 
 在嵌套和交叉样例中，`pimeta` 1.1.10 复现了固定效应、方差分量与单系数 CR2。嵌套 CR2 标准误的最大绝对差约为 `2.1e-9`。固定外层方差的 ML 场景中，系数和方差分量的最大绝对差低于 `7e-10`。`profile_rmamv` 可生成 `sigma2` 剖面曲线。该版的测试调用仍缺少 `sigma2` 区间入口、已知相关矩阵 `R`、HTZ 联合检验、曼哈顿空间距离、球形空间核以及指定两种不同随机协方差结构的接口。 [pimeta 1.1.10](https://pypi.org/project/pimeta/1.1.10/) · [可执行候选审计](../../validation/meta_multilevel/audit_pimeta.py) · [版本 1.1.10 审计结果](../../validation/meta_multilevel/pimeta-1.1.10.json) · [版本 1.0.0 历史结果](../../validation/meta_multilevel/pimeta-1.0.0.json)
 
-下一阶段的包级覆盖包括估计随机项间的相关参数、稀疏矩阵与大样本优化、预测区间、约束矩阵和影响诊断。
+结构化结局协方差的等值约束和稀疏求解仍在迁移范围内。 [开发顺序](../development.md)

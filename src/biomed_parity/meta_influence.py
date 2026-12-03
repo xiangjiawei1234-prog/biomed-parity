@@ -87,7 +87,8 @@ def _delete(fit, inputs, effects, keep, reestimate):
                 moderators=fit._design[keep, int(inputs.intercept):], intercept=inputs.intercept,
                 random_intercepts={name: labels[keep] for name, labels in inputs.groups.items()},
                 covariance_components={name: kernel[subset] for name, kernel in inputs.kernels.items()},
-                fixed_variances=inputs.fixed_variances, method=fit.method, test=inputs.test, dfs=inputs.dfs,
+                fixed_variances=inputs.fixed_variances, variance_groups=inputs.variance_groups,
+                method=fit.method, test=inputs.test, dfs=inputs.dfs,
             )
             kernels, parameters = {}, {}
         else:

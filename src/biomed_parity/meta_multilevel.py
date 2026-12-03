@@ -47,6 +47,7 @@ class _MetaFitInputs:
         ["MetaMultilevelResult", Array, NDArray[np.bool_]],
         tuple["MetaMultilevelResult", dict[str, Array], dict[str, float | Array]],
     ] | None = field(default=None, repr=False)
+    variance_groups: dict[str, str] | None = None
 
 
 @dataclass(frozen=True)
@@ -389,6 +390,33 @@ def _random_components(size, random_intercepts, covariance_components, fixed_var
     return names, groups, components, fixed
 
 
+def _group_variance_components(names, components, fixed, variance_groups):
+    if variance_groups is None:
+        return components, fixed, np.arange(len(names))
+    if not isinstance(variance_groups, Mapping) or set(variance_groups) - set(names):
+        raise ValueError("variance_groups names must match a specified variance component")
+    if any(not isinstance(label, str) or not label for label in variance_groups.values()):
+        raise ValueError("variance group labels must be nonempty strings")
+    index = {}
+    membership = []
+    for name in names:
+        key = (name in variance_groups, variance_groups.get(name, name))
+        membership.append(index.setdefault(key, len(index)))
+    membership = np.asarray(membership, dtype=np.intp)
+    if len(index) == len(names):
+        return components, fixed, membership
+    merged = np.zeros((len(index), *components.shape[1:]))
+    for target, kernel in zip(membership, components, strict=True):
+        merged[target] += kernel
+    combined_fixed = np.full(len(merged), np.nan)
+    for i in range(len(merged)):
+        anchors = fixed[(membership == i) & np.isfinite(fixed)]
+        if len(anchors):
+            maximum = anchors.max()
+            combined_fixed[i] = maximum * np.mean(anchors / maximum) if maximum else 0.0
+    return merged, combined_fixed, membership
+
+
 def meta_multilevel(
     effects: ArrayLike,
     sampling_covariance: ArrayLike,
@@ -398,6 +426,7 @@ def meta_multilevel(
     random_intercepts: Mapping[str, ArrayLike] | None = None,
     covariance_components: Mapping[str, ArrayLike] | None = None,
     fixed_variances: Mapping[str, float] | None = None,
+    variance_groups: Mapping[str, str] | None = None,
     method: Literal["REML", "ML"] = "REML",
     test: Literal["z", "t", "knha", "adhoc"] = "z",
     dfs: Literal["residual", "contain"] | ArrayLike = "residual",
@@ -413,6 +442,8 @@ def meta_multilevel(
     correlation structures. Variance components not in fixed_variances are
     estimated on the nonnegative scale. Set profile for likelihood-ratio
     intervals for each estimated variance component.
+    Components with the same ``variance_groups`` label share a parameter.
+    Fixed values supplied for any members fix that parameter at their mean.
     """
     y = _real_array(effects, "effects")
     if y.ndim != 1 or len(y) < 2:
@@ -438,8 +469,11 @@ def meta_multilevel(
         tested = tested.astype(np.intp)
 
     sampling = _covariance(sampling_covariance, size, "sampling_covariance", vector=True)
-    names, groups, components, fixed = _random_components(
+    names, groups, individual_components, individual_fixed = _random_components(
         size, random_intercepts, covariance_components, fixed_variances
+    )
+    components, fixed, membership = _group_variance_components(
+        names, individual_components, individual_fixed, variance_groups,
     )
 
     objective, scale = _variance_objective(y, sampling, components, x_scaled, method)
@@ -479,22 +513,22 @@ def meta_multilevel(
     heterogeneity = MetaWaldTest(qe, size - count, None, float(chi2.sf(qe, size - count)))
     intervals = None
     if profile:
+        shared_intervals = objective.confidence_intervals(fitted, fixed / scale, nll, confidence_level)
         intervals = {
-            names[i]: (scale * low, scale * high)
-            for i, (low, high) in objective.confidence_intervals(
-                fitted, fixed / scale, nll, confidence_level
-            ).items()
+            name: tuple(scale * bound for bound in shared_intervals[i])
+            for name, i in zip(names, membership, strict=True) if i in shared_intervals
         }
     log_likelihood = -nll - 0.5 * len(objective.y) * (np.log(2 * np.pi) + np.log(scale))
     random_variance = (fitted * scale) @ np.diagonal(components, axis1=1, axis2=2)
     fit_inputs = _MetaFitInputs(
         sampling, groups,
-        {name: components[i].copy() for i, name in enumerate(names) if name not in groups},
-        {name: float(fixed[i]) for i, name in enumerate(names) if not free[i]},
+        {name: individual_components[i].copy() for i, name in enumerate(names) if name not in groups},
+        {name: float(value) for name, value in zip(names, individual_fixed, strict=True) if np.isfinite(value)},
         intercept, test, dfs if isinstance(dfs, str) or degrees is None else degrees,
+        variance_groups=None if variance_groups is None else dict(variance_groups),
     )
     return MetaMultilevelResult(
-        beta, inference, dict(zip(names, map(float, fitted * scale), strict=True)), intervals,
+        beta, inference, dict(zip(names, map(float, fitted[membership] * scale), strict=True)), intervals,
         marginal_scaled * scale, residual, float(log_likelihood), heterogeneity, omnibus,
         method, float(confidence_level), design, tested, random_variance, int(free.sum()), fit_inputs,
     )
