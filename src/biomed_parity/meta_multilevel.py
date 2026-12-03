@@ -9,6 +9,7 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 from scipy.linalg import cho_factor, cho_solve, eigh, qr, solve_triangular
 from scipy.optimize import brentq, minimize
+from scipy.sparse import issparse, spmatrix
 from scipy.stats import chi2, f, norm, t
 
 
@@ -35,9 +36,9 @@ class MetaWaldTest:
 
 @dataclass(frozen=True)
 class _MetaFitInputs:
-    sampling: Array
+    sampling: Array | spmatrix
     groups: dict[str, NDArray[np.intp]]
-    kernels: dict[str, Array]
+    kernels: dict[str, Array | spmatrix]
     fixed_variances: dict[str, float]
     intercept: bool
     test: str
@@ -58,7 +59,7 @@ class MetaMultilevelResult:
     inference: MetaCoefficientTests
     variance_components: dict[str, float]
     variance_intervals: dict[str, tuple[float, float]] | None
-    marginal_covariance: Array
+    marginal_covariance: Array | spmatrix
     residuals: Array
     log_likelihood: float
     heterogeneity: MetaWaldTest
@@ -160,48 +161,8 @@ def _gls(y, design, decomposition):
     return beta, y_w - np.einsum("ij,j->i", x_w, beta), basis, r
 
 
-@dataclass(frozen=True)
-class _VarianceObjective:
-    y: Array
-    sampling: Array
-    components: Array
-    design: Array | None
-
-    def with_components(self, components, projection):
-        if projection is not None:
-            components = np.stack([
-                projection.T.dot(kernel).dot(projection) for kernel in components
-            ]) if len(components) else self.components
-        return replace(self, components=components)
-
-    def covariance(self, variances):
-        return self.sampling + np.einsum("i,ijk->jk", variances, self.components)
-
-    def evaluate(self, variances, *, gradient):
-        value, score_matrix = self.evaluate_covariance(self.covariance(variances), gradient=gradient)
-        if score_matrix is None:
-            return value, np.zeros_like(variances)
-        score = np.einsum("jk,ijk->i", score_matrix, self.components)
-        return value, score
-
-    def evaluate_covariance(self, covariance, *, gradient):
-        try:
-            factor = cho_factor(covariance, lower=True, check_finite=False)
-        except np.linalg.LinAlgError:
-            return np.inf, None
-        lower = factor[0]
-        residual = (
-            solve_triangular(lower, self.y, lower=True, check_finite=False)
-            if self.design is None else _gls(self.y, self.design, factor)[1]
-        )
-        nll = float(np.log(lower.diagonal()).sum() + 0.5 * (residual @ residual))
-        if not gradient:
-            return nll, None
-        precision = cho_solve(factor, np.eye(len(self.y)), check_finite=False)
-        score_residual = solve_triangular(
-            lower, residual, lower=True, trans="T", check_finite=False,
-        )
-        return nll, 0.5 * (precision - np.outer(score_residual, score_residual))
+class _VarianceOptimizer:
+    """Common nonnegative variance fitting and likelihood-ratio profiling."""
 
     def fit(self, fixed, *, initial=None, multistart=True):
         free = np.isnan(fixed)
@@ -209,7 +170,7 @@ class _VarianceObjective:
             return fixed.copy(), self.evaluate(fixed, gradient=False)[0]
 
         point = fixed.copy()
-        component_scale = np.trace(self.components[free], axis1=1, axis2=2) / len(self.y)
+        component_scale = self.component_scales()[free]
 
         def objective(position):
             point[free] = position / component_scale
@@ -256,6 +217,52 @@ class _VarianceObjective:
             intervals[i] = _variance_profile_interval(difference, estimates[i])
         return intervals
 
+
+@dataclass(frozen=True)
+class _VarianceObjective(_VarianceOptimizer):
+    y: Array
+    sampling: Array
+    components: Array
+    design: Array | None
+
+    def with_components(self, components, projection):
+        if projection is not None:
+            components = np.stack([
+                projection.T.dot(kernel).dot(projection) for kernel in components
+            ]) if len(components) else self.components
+        return replace(self, components=components)
+
+    def covariance(self, variances):
+        return self.sampling + np.einsum("i,ijk->jk", variances, self.components)
+
+    def evaluate(self, variances, *, gradient):
+        value, score_matrix = self.evaluate_covariance(self.covariance(variances), gradient=gradient)
+        if score_matrix is None:
+            return value, np.zeros_like(variances)
+        score = np.einsum("jk,ijk->i", score_matrix, self.components)
+        return value, score
+
+    def evaluate_covariance(self, covariance, *, gradient):
+        try:
+            factor = cho_factor(covariance, lower=True, check_finite=False)
+        except np.linalg.LinAlgError:
+            return np.inf, None
+        lower = factor[0]
+        residual = (
+            solve_triangular(lower, self.y, lower=True, check_finite=False)
+            if self.design is None else _gls(self.y, self.design, factor)[1]
+        )
+        nll = float(np.log(lower.diagonal()).sum() + 0.5 * (residual @ residual))
+        if not gradient:
+            return nll, None
+        precision = cho_solve(factor, np.eye(len(self.y)), check_finite=False)
+        score_residual = solve_triangular(
+            lower, residual, lower=True, trans="T", check_finite=False,
+        )
+        return nll, 0.5 * (precision - np.outer(score_residual, score_residual))
+
+    def component_scales(self):
+        return np.trace(self.components, axis1=1, axis2=2) / len(self.y)
 
 def _variance_profile_interval(difference, estimate, *, allow_unbounded=False):
     lower = 0.0
@@ -367,16 +374,13 @@ def _require_estimable(projected, components):
         raise ValueError("estimated variance components are not identifiable under this design")
 
 
-def _random_components(size, random_intercepts, covariance_components, fixed_variances):
+def _random_component_inputs(size, random_intercepts, covariance_components, fixed_variances):
     intercept_terms = random_intercepts or {}
     extra = covariance_components or {}
     names = tuple(intercept_terms) + tuple(extra)
     if len(set(names)) != len(names) or any(not isinstance(name, str) or not name for name in names):
         raise ValueError("variance components must have unique nonempty string names")
     groups = {name: _codes(value, size, name) for name, value in intercept_terms.items()}
-    kernels = [(code[:, None] == code).astype(float) for code in groups.values()]
-    kernels.extend(_covariance(value, size, name) for name, value in extra.items())
-    components = np.asarray(kernels, dtype=float).reshape((-1, size, size))
     fixed_variances = fixed_variances or {}
     if set(fixed_variances) - set(names):
         raise ValueError("fixed_variances names must match a specified variance component")
@@ -387,12 +391,20 @@ def _random_components(size, random_intercepts, covariance_components, fixed_var
             if not isinstance(value, Real) or not np.isfinite(value) or value < 0:
                 raise ValueError("fixed variances must be finite and nonnegative")
             fixed[i] = value
+    return names, groups, extra, fixed
+
+
+def _random_components(size, random_intercepts, covariance_components, fixed_variances):
+    names, groups, extra, fixed = _random_component_inputs(size, random_intercepts, covariance_components, fixed_variances)
+    kernels = [(code[:, None] == code).astype(float) for code in groups.values()]
+    kernels.extend(_covariance(value, size, name) for name, value in extra.items())
+    components = np.asarray(kernels, dtype=float).reshape((-1, size, size))
     return names, groups, components, fixed
 
 
-def _group_variance_components(names, components, fixed, variance_groups):
+def _variance_group_membership(names, variance_groups):
     if variance_groups is None:
-        return components, fixed, np.arange(len(names))
+        return np.arange(len(names)), len(names)
     if not isinstance(variance_groups, Mapping) or set(variance_groups) - set(names):
         raise ValueError("variance_groups names must match a specified variance component")
     if any(not isinstance(label, str) or not label for label in variance_groups.values()):
@@ -402,13 +414,17 @@ def _group_variance_components(names, components, fixed, variance_groups):
     for name in names:
         key = (name in variance_groups, variance_groups.get(name, name))
         membership.append(index.setdefault(key, len(index)))
-    membership = np.asarray(membership, dtype=np.intp)
-    if len(index) == len(names):
+    return np.asarray(membership, dtype=np.intp), len(index)
+
+
+def _group_variance_components(names, components, fixed, variance_groups):
+    membership, group_count = _variance_group_membership(names, variance_groups)
+    if group_count == len(names):
         return components, fixed, membership
-    merged = np.zeros((len(index), *components.shape[1:]))
+    merged = np.zeros((group_count, *components.shape[1:]))
     for target, kernel in zip(membership, components, strict=True):
         merged[target] += kernel
-    return merged, _group_fixed_values(fixed, membership, len(index)), membership
+    return merged, _group_fixed_values(fixed, membership, group_count), membership
 
 
 def _group_fixed_values(fixed, membership, count):
@@ -437,6 +453,7 @@ def meta_multilevel(
     confidence_level: float = 0.95,
     tested_coefficients: ArrayLike | None = None,
     profile: bool = False,
+    sparse: bool = False,
 ) -> MetaMultilevelResult:
     """Fit Gaussian meta-regression with a full known sampling covariance.
 
@@ -448,6 +465,8 @@ def meta_multilevel(
     intervals for each estimated variance component.
     Components with the same ``variance_groups`` label share a parameter.
     Fixed values supplied for any members fix that parameter at their mean.
+    Set ``sparse=True`` or provide a SciPy sparse covariance to keep the
+    input kernels and fitted marginal covariance in sparse form.
     """
     y = _real_array(effects, "effects")
     if y.ndim != 1 or len(y) < 2:
@@ -456,6 +475,8 @@ def meta_multilevel(
         raise ValueError("method must be REML or ML and test must be z, t, knha, or adhoc")
     if not isinstance(confidence_level, Real) or not 0 < confidence_level < 1:
         raise ValueError("confidence_level must be between 0 and 1")
+    if not isinstance(sparse, (bool, np.bool_)):
+        raise ValueError("sparse must be Boolean")
 
     size = len(y)
     design, column_scale = _design_matrix(moderators, size, intercept)
@@ -472,36 +493,62 @@ def meta_multilevel(
             raise ValueError("tested_coefficients must contain unique zero-based coefficient indices")
         tested = tested.astype(np.intp)
 
-    sampling = _covariance(sampling_covariance, size, "sampling_covariance", vector=True)
-    names, groups, individual_components, individual_fixed = _random_components(
-        size, random_intercepts, covariance_components, fixed_variances
-    )
-    components, fixed, membership = _group_variance_components(
-        names, individual_components, individual_fixed, variance_groups,
-    )
+    sparse = sparse or issparse(sampling_covariance) or any(issparse(value) for value in (covariance_components or {}).values())
+    if sparse:
+        from ._meta_sparse import SparseVarianceObjective, _sparse_factor, sparse_covariance, sparse_gls, sparse_group_kernel
 
-    objective, scale = _variance_objective(y, sampling, components, x_scaled, method)
+        sampling = sparse_covariance(sampling_covariance, size, "sampling_covariance", vector=True)
+        names, groups, extra, individual_fixed = _random_component_inputs(
+            size, random_intercepts, covariance_components, fixed_variances,
+        )
+        individual_components = [sparse_group_kernel(code) for code in groups.values()]
+        individual_components.extend(sparse_covariance(value, size, name) for name, value in extra.items())
+        membership, group_count = _variance_group_membership(names, variance_groups)
+        merged = [None] * group_count
+        for index, kernel in zip(membership, individual_components, strict=True):
+            merged[index] = kernel if merged[index] is None else merged[index] + kernel
+        components = tuple(merged)
+        fixed = _group_fixed_values(individual_fixed, membership, group_count)
+        objective = SparseVarianceObjective(y, sampling, components, x_scaled, method)
+        scale = objective.scale
+        objective.require_estimable(fixed)
+    else:
+        sampling = _covariance(sampling_covariance, size, "sampling_covariance", vector=True)
+        names, groups, individual_components, individual_fixed = _random_components(
+            size, random_intercepts, covariance_components, fixed_variances,
+        )
+        components, fixed, membership = _group_variance_components(
+            names, individual_components, individual_fixed, variance_groups,
+        )
+        objective, scale = _variance_objective(y, sampling, components, x_scaled, method)
+        free = np.isnan(fixed)
+        _require_estimable(objective.components[free], components[free])
     y_scaled = y / np.sqrt(scale)
     known = sampling / scale
-    free = np.isnan(fixed)
-    _require_estimable(objective.components[free], components[free])
 
     fitted, nll = objective.fit(fixed / scale)
     if not np.isfinite(nll):
         raise ValueError("model covariance must be positive definite")
-    marginal_scaled = known + np.einsum("i,ijk->jk", fitted, components)
+    marginal_scaled = objective.covariance(fitted) if sparse else known + np.einsum("i,ijk->jk", fitted, components)
     try:
-        decomposition = cho_factor(marginal_scaled, lower=True, check_finite=False)
+        if sparse:
+            decomposition, _ = _sparse_factor(marginal_scaled)
+            beta_scaled, information, res_scaled, weighted_res, _ = sparse_gls(decomposition, y_scaled, x_scaled)
+            covariance = cho_solve(information, np.eye(count), check_finite=False)
+            covariance *= scale / column_scale[:, None] / column_scale
+            rss = float(res_scaled.dot(weighted_res))
+        else:
+            decomposition = cho_factor(marginal_scaled, lower=True, check_finite=False)
+            beta_scaled, res_scaled, _, r = _gls(y_scaled, x_scaled, decomposition)
+            inverse_r = solve_triangular(r, np.eye(count), check_finite=False)
+            inverse_r *= np.sqrt(scale) / column_scale[:, None]
+            covariance = inverse_r @ inverse_r.T
+            rss = float(res_scaled @ res_scaled)
     except np.linalg.LinAlgError as exc:
         raise ValueError("fitted marginal covariance must be positive definite") from exc
-    beta_scaled, res_scaled, _, r = _gls(y_scaled, x_scaled, decomposition)
     beta = beta_scaled * np.sqrt(scale) / column_scale
     residual = y - design @ beta
-    inverse_r = solve_triangular(r, np.eye(count), check_finite=False)
-    inverse_r *= np.sqrt(scale) / column_scale[:, None]
-    covariance = inverse_r @ inverse_r.T
     if test in ("knha", "adhoc"):
-        rss = float(res_scaled @ res_scaled)
         adjustment = 0.0 if rss <= np.finfo(float).eps else rss / (size - count)
         covariance *= max(1.0, adjustment) if test == "adhoc" else adjustment
     degrees = None if test == "z" else _degrees_of_freedom(dfs, design, groups.values())
@@ -509,9 +556,14 @@ def meta_multilevel(
     omnibus = _wald(beta, covariance, tested, None if degrees is None else float(degrees[tested].min()))
 
     try:
-        fixed_decomp = cho_factor(known, lower=True, check_finite=False)
-        fixed_residual = _gls(y_scaled, x_scaled, fixed_decomp)[1]
-        qe = float(fixed_residual @ fixed_residual)
+        if sparse:
+            fixed_decomp, _ = _sparse_factor(known)
+            _, _, fixed_residual, weighted, _ = sparse_gls(fixed_decomp, y_scaled, x_scaled)
+            qe = max(float(fixed_residual.dot(weighted)), 0.0)
+        else:
+            fixed_decomp = cho_factor(known, lower=True, check_finite=False)
+            fixed_residual = _gls(y_scaled, x_scaled, fixed_decomp)[1]
+            qe = float(fixed_residual @ fixed_residual)
     except np.linalg.LinAlgError:
         qe = np.nan
     heterogeneity = MetaWaldTest(qe, size - count, None, float(chi2.sf(qe, size - count)))
@@ -522,8 +574,11 @@ def meta_multilevel(
             name: tuple(scale * bound for bound in shared_intervals[i])
             for name, i in zip(names, membership, strict=True) if i in shared_intervals
         }
-    log_likelihood = -nll - 0.5 * len(objective.y) * (np.log(2 * np.pi) + np.log(scale))
-    random_variance = (fitted * scale) @ np.diagonal(components, axis1=1, axis2=2)
+    likelihood_size = size - count if method == "REML" else size
+    log_likelihood = -nll - 0.5 * likelihood_size * (np.log(2 * np.pi) + np.log(scale))
+    diagonals = (np.array([kernel.diagonal() for kernel in components]).reshape(-1, size) if sparse
+                 else np.diagonal(components, axis1=1, axis2=2))
+    random_variance = (fitted * scale) @ diagonals
     fit_inputs = _MetaFitInputs(
         sampling, groups,
         {name: individual_components[i].copy() for i, name in enumerate(names) if name not in groups},
@@ -534,29 +589,45 @@ def meta_multilevel(
     return MetaMultilevelResult(
         beta, inference, dict(zip(names, map(float, fitted[membership] * scale), strict=True)), intervals,
         marginal_scaled * scale, residual, float(log_likelihood), heterogeneity, omnibus,
-        method, float(confidence_level), design, tested, random_variance, int(free.sum()), fit_inputs,
+        method, float(confidence_level), design, tested, random_variance, int(np.isnan(fixed).sum()), fit_inputs,
     )
 
 
 def _whitened_clusters(fit, codes):
     covariance = fit.marginal_covariance
-    off_cluster = codes[:, None] != codes
-    if np.any(np.abs(covariance[off_cluster]) > 1e-10 * np.max(np.abs(covariance))):
+    sparse = issparse(covariance)
+    if sparse:
+        cells = covariance.tocoo()
+        off_block = cells.data[codes[cells.row] != codes[cells.col]]
+        maximum = np.max(np.abs(cells.data), initial=0)
+    else:
+        off_block = covariance[codes[:, None] != codes]
+        maximum = np.max(np.abs(covariance))
+    if np.any(np.abs(off_block) > 1e-10 * maximum):
         raise ValueError("CR2 requires marginal covariance block-diagonal by cluster")
-    factor = cho_factor(covariance, lower=True, check_finite=False)[0]
-    y = solve_triangular(factor, fit.residuals, lower=True, check_finite=False)
-    x = solve_triangular(factor, fit._design, lower=True, check_finite=False)
+    groups = int(codes.max()) + 1
+    clusters = [np.flatnonzero(codes == group) for group in range(groups)]
+    if sparse:
+        factors = [cho_factor(covariance[np.ix_(rows, rows)].toarray(), lower=True, check_finite=False)[0]
+                   for rows in clusters]
+        y, x = np.empty_like(fit.residuals), np.empty_like(fit._design)
+        for rows, factor in zip(clusters, factors, strict=True):
+            y[rows] = solve_triangular(factor, fit.residuals[rows], lower=True, check_finite=False)
+            x[rows] = solve_triangular(factor, fit._design[rows], lower=True, check_finite=False)
+    else:
+        factor = cho_factor(covariance, lower=True, check_finite=False)[0]
+        y = solve_triangular(factor, fit.residuals, lower=True, check_finite=False)
+        x = solve_triangular(factor, fit._design, lower=True, check_finite=False)
+        factors = [factor[np.ix_(rows, rows)] for rows in clusters]
     basis, upper = qr(x, mode="economic", check_finite=False)
     bread = solve_triangular(upper, basis.T, check_finite=False)
     n, p = x.shape
-    groups = int(codes.max()) + 1
     influences = np.zeros((n, groups, p))
     scores = np.empty((groups, p))
-    for group in range(groups):
-        keep = codes == group
+    for group, (keep, local) in enumerate(zip(clusters, factors, strict=True)):
         rows = basis[keep]
         complement = np.eye(len(rows)) - rows.dot(rows.T)
-        local_factor = np.tril(factor[np.ix_(keep, keep)])
+        local_factor = np.tril(local)
         gram = local_factor.T.dot(local_factor)
         # In the original observation space clubSandwich uses a symmetric
         # adjustment. Its transformation to whitened space is S^(-1/2) G,
@@ -579,7 +650,7 @@ def _satterthwaite(influences):
     dfs = np.empty(p)
     for i in range(p):
         rows = influences[:, :, i]
-        gram = rows.T @ rows
+        gram = rows.T.dot(rows)
         squared_sum = np.sum(gram**2)
         dfs[i] = np.trace(gram)**2 / squared_sum if squared_sum > 0 else np.nan
     return dfs
@@ -593,11 +664,11 @@ def _hotelling_test(fit, covariance, influences, target):
     normalized = solve_triangular(
         lower, selected.reshape((-1, count)).T, lower=True, check_finite=False,
     ).T.reshape(selected.shape)
-    grams = [normalized[:, :, i].T @ normalized[:, :, i] for i in range(count)]
+    grams = [normalized[:, :, i].T.dot(normalized[:, :, i]) for i in range(count)]
     variance = 0.0
     for i in range(count):
         for j in range(i + 1):
-            cross = normalized[:, :, i].T @ normalized[:, :, j]
+            cross = normalized[:, :, i].T.dot(normalized[:, :, j])
             covariance_term = np.sum(grams[i] * grams[j] + cross * cross.T)
             variance += covariance_term if i == j else 2 * covariance_term
     if variance <= 0:
@@ -638,8 +709,14 @@ def meta_cluster_robust(
         denominator_df = cluster_count - p
         if denominator_df <= 0:
             raise ValueError("number of clusters must exceed the number of coefficients for CR0/CR1")
-        decomposition = cho_factor(fit.marginal_covariance, lower=True, check_finite=False)
-        weighted = cho_solve(decomposition, fit._design, check_finite=False)
+        if issparse(fit.marginal_covariance):
+            from ._meta_sparse import _sparse_factor
+
+            decomposition, _ = _sparse_factor(fit.marginal_covariance)
+            weighted = decomposition.solve(fit._design)
+        else:
+            decomposition = cho_factor(fit.marginal_covariance, lower=True, check_finite=False)
+            weighted = cho_solve(decomposition, fit._design, check_finite=False)
         bread = fit.inference.covariance @ weighted.T
         scores = np.zeros((cluster_count, p))
         np.add.at(scores, codes, bread.T * fit.residuals[:, None])

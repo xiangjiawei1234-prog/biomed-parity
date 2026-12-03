@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 from scipy.linalg import cho_factor, cho_solve, solve_triangular
+from scipy.sparse import issparse
 
 from .meta_multilevel import MetaMultilevelResult, _codes, _gls, meta_multilevel
 
@@ -42,11 +43,18 @@ def meta_hatvalues(fit: MetaMultilevelResult, *, matrix: bool = False) -> NDArra
     if not isinstance(matrix, (bool, np.bool_)):
         raise ValueError("matrix must be boolean")
     design = fit._design / np.max(abs(fit._design), axis=0)
-    decomposition = cho_factor(fit.marginal_covariance, lower=True)
-    weighted_design = cho_solve(decomposition, design)
-    unweighted = design @ _inverse_information(design, decomposition)
+    if issparse(fit.marginal_covariance):
+        from ._meta_sparse import _sparse_factor, sparse_gls
+
+        factor, _ = _sparse_factor(fit.marginal_covariance)
+        _, information, _, _, weighted_design = sparse_gls(factor, np.zeros(len(design)), design)
+        unweighted = cho_solve(information, design.T, check_finite=False).T
+    else:
+        decomposition = cho_factor(fit.marginal_covariance, lower=True)
+        weighted_design = cho_solve(decomposition, design)
+        unweighted = design @ _inverse_information(design, decomposition)
     if matrix:
-        return unweighted @ weighted_design.T
+        return unweighted.dot(weighted_design.T)
     return np.einsum("ij,ij->i", unweighted, weighted_design)
 
 
@@ -58,11 +66,19 @@ def _fixed_gls(effects, design, covariance, test):
     scaled = design / scale
     if np.linalg.matrix_rank(scaled) < p:
         raise ValueError("deletion leaves a rank-deficient meta-regression")
-    beta, residual, _, upper = _gls(effects, scaled, cho_factor(covariance, lower=True))
-    inverse = solve_triangular(upper, np.eye(p), check_finite=False) / scale[:, None]
-    fixed_covariance = inverse @ inverse.T
-    if test in ("knha", "adhoc"):
+    if issparse(covariance):
+        from ._meta_sparse import _sparse_factor, sparse_gls
+
+        factor, _ = _sparse_factor(covariance)
+        beta, information, residual, weighted_residual, _ = sparse_gls(factor, effects, scaled)
+        fixed_covariance = cho_solve(information, np.eye(p), check_finite=False) / scale[:, None] / scale
+        rss = float(residual.dot(weighted_residual))
+    else:
+        beta, residual, _, upper = _gls(effects, scaled, cho_factor(covariance, lower=True))
+        inverse = solve_triangular(upper, np.eye(p), check_finite=False) / scale[:, None]
+        fixed_covariance = inverse @ inverse.T
         rss = float(residual @ residual)
+    if test in ("knha", "adhoc"):
         adjust = 0.0 if rss <= np.finfo(float).eps else rss / (n - p)
         fixed_covariance *= max(adjust, 1.0) if test == "adhoc" else adjust
     return beta / scale, fixed_covariance
@@ -70,8 +86,14 @@ def _fixed_gls(effects, design, covariance, test):
 
 def _marginal_covariance(inputs, variances, updated_kernels):
     covariance = inputs.sampling.copy()
-    for name, labels in inputs.groups.items():
-        covariance += variances[name] * (labels[:, None] == labels)
+    if issparse(covariance):
+        from ._meta_sparse import sparse_group_kernel
+
+        for name, labels in inputs.groups.items():
+            covariance += variances[name] * sparse_group_kernel(labels)
+    else:
+        for name, labels in inputs.groups.items():
+            covariance += variances[name] * (labels[:, None] == labels)
     for name, kernel in inputs.kernels.items():
         variance = variances[name] if name in variances else inputs.fixed_variances[name]
         covariance += variance * updated_kernels.get(name, kernel)
@@ -171,7 +193,10 @@ def meta_influence(
             omitted_x = design[omitted]
             error = effects[omitted] - np.einsum("ij,j->i", omitted_x, beta)
             weighted_x = np.einsum("ij,jk->ik", omitted_x, coef_cov)
-            covariance = marginal[np.ix_(omitted, omitted)] + np.einsum("ik,jk->ij", weighted_x, omitted_x)
+            block = marginal[np.ix_(omitted, omitted)]
+            if issparse(block):
+                block = block.toarray()
+            covariance = block + np.einsum("ik,jk->ij", weighted_x, omitted_x)
             factor = cho_factor(covariance, lower=True)
         except (ValueError, ArithmeticError, np.linalg.LinAlgError):
             failure.append(label)
