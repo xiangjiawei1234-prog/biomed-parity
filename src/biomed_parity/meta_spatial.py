@@ -26,6 +26,29 @@ _SPATIAL_DISTANCES = ("euclidean", "maximum", "manhattan", "gcd")
 
 
 @dataclass(frozen=True)
+class MetaSpatialTerm:
+    """One grouped spatial term in a joint meta-regression."""
+
+    coordinates: ArrayLike | None = None
+    groups: ArrayLike | None = None
+    structure: SpatialStructure = "SPEXP"
+    distance: SpatialDistance | Callable[[Array], ArrayLike] = "euclidean"
+    distance_matrix: ArrayLike | None = None
+    location_ids: ArrayLike | None = None
+    distance_levels: ArrayLike | None = None
+    tau2: float | None = None
+    rho: float | None = None
+
+
+@dataclass(frozen=True)
+class MetaSpatialParameters:
+    """Spatial variance and range in the original distance units."""
+
+    tau2: float
+    rho: float
+
+
+@dataclass(frozen=True)
 class MetaSpatialResult:
     """Fitted spatial variance, range and row-aligned covariance matrices."""
 
@@ -128,25 +151,35 @@ class _SpatialGeometry:
         self.coincident[self.rows, self.cols] = 0
         self.coincident[self.cols, self.rows] = 0
 
+    def _correlation_entries(self, log_range, *, gradient):
+        log_ratio = self.log_distances - log_range
+        with np.errstate(over="ignore", under="ignore"):
+            if self.structure == "SPRAT":
+                values = expit(-2 * log_ratio)
+                derivative = 2 * values * expit(2 * log_ratio) if gradient else None
+            elif self.structure in ("SPEXP", "SPGAU"):
+                power = 1 if self.structure == "SPEXP" else 2
+                powered = power * log_ratio
+                attenuation = np.exp(powered)
+                values = np.exp(-attenuation)
+                derivative = power * np.exp(powered - attenuation) if gradient else None
+            else:
+                ratio = np.exp(np.minimum(log_ratio, 0))
+                values = -np.expm1(np.minimum(log_ratio, 0))
+                derivative = np.where(log_ratio <= 0, ratio, 0) if gradient else None
+                if self.structure == "SPSPH":
+                    if gradient:
+                        derivative *= 1.5 * values * (1 + ratio)
+                    values = values**2 * (1 + ratio / 2)
+        return values, derivative
+
     def correlation(self, log_range):
         if log_range == np.inf:
             return self.within.astype(float)
         correlation = self.coincident.copy()
         if log_range == -np.inf:
             return correlation
-        log_ratio = self.log_distances - log_range
-        with np.errstate(over="ignore", under="ignore"):
-            if self.structure == "SPRAT":
-                values = expit(-2 * log_ratio)
-            elif self.structure == "SPEXP":
-                values = np.exp(-np.exp(log_ratio))
-            elif self.structure == "SPGAU":
-                values = np.exp(-np.exp(2 * log_ratio))
-            else:
-                ratio = np.exp(np.minimum(log_ratio, 0))
-                values = -np.expm1(np.minimum(log_ratio, 0))
-                if self.structure == "SPSPH":
-                    values = values**2 * (1 + ratio / 2)
+        values, _ = self._correlation_entries(log_range, gradient=False)
         correlation[self.rows, self.cols] = values
         correlation[self.cols, self.rows] = values
         return correlation
@@ -154,6 +187,52 @@ class _SpatialGeometry:
     def require_psd(self, correlation):
         if any(np.linalg.eigvalsh(correlation[block])[0] < -1e-10 for block in self.psd_blocks):
             raise ValueError("the spatial correlation matrix must be positive semidefinite")
+
+
+def _prepare_spatial_term(term, size):
+    structure, distance = term.structure, term.distance
+    tau2, rho = term.tau2, term.rho
+    if structure not in _SPATIAL_STRUCTURES:
+        raise ValueError("structure must be SPEXP, SPGAU, SPLIN, SPRAT, or SPSPH")
+    custom_distance = callable(distance)
+    if not custom_distance and distance not in _SPATIAL_DISTANCES:
+        raise ValueError("distance must be euclidean, maximum, manhattan, gcd, or a callable")
+    if tau2 is not None and (not isinstance(tau2, Real) or not np.isfinite(tau2) or tau2 < 0):
+        raise ValueError("tau2 must be finite and nonnegative")
+    if rho is not None and (not isinstance(rho, Real) or np.isnan(rho) or rho < 0):
+        raise ValueError("rho must be nonnegative or positive infinity")
+    matrix = coordinates = None
+    if term.distance_matrix is not None:
+        if term.coordinates is not None or distance != "euclidean":
+            raise ValueError("provide either distance_matrix or coordinates with a distance method")
+        matrix, sites = _distance_matrix_inputs(term.distance_matrix, term.location_ids, term.distance_levels, size)
+        location_keys = matrix if term.location_ids is None else sites
+    else:
+        if term.coordinates is None:
+            raise ValueError("provide coordinates or distance_matrix")
+        if term.location_ids is not None or term.distance_levels is not None:
+            raise ValueError("location_ids and distance_levels require distance_matrix")
+        sites = _real_array(term.coordinates, "coordinates")
+        if sites.ndim == 1:
+            sites = sites[:, None]
+        if sites.ndim != 2 or len(sites) != size or not sites.shape[1]:
+            raise ValueError("coordinates must have one row per effect and at least one column")
+        if distance == "gcd":
+            if sites.shape[1] != 2 or np.any(np.abs(sites[:, 1]) > 90):
+                raise ValueError("gcd coordinates must be longitude and latitude in degrees, with latitude in [-90, 90]")
+            sites[:, 0] = _wrap_longitudes(sites[:, 0])
+            sites[np.abs(sites[:, 1]) == 90, 0] = 0
+        location_keys = coordinates = sites
+        if custom_distance:
+            matrix, sites = _distance_matrix_inputs(distance(sites.copy()), None, None, size)
+    blocks = np.zeros(size, dtype=np.intp) if term.groups is None else _codes(term.groups, size, "groups")
+    geometry = _SpatialGeometry(sites, matrix, blocks, structure, distance)
+    normalized = replace(
+        term, groups=blocks, coordinates=coordinates, distance_matrix=matrix if coordinates is None else None,
+        location_ids=sites if term.location_ids is not None else None,
+        distance_levels=np.arange(len(matrix)) if term.location_ids is not None else None,
+    )
+    return geometry, normalized, location_keys, matrix
 
 
 @dataclass(frozen=True)
@@ -387,47 +466,15 @@ def meta_spatial(
     y = _real_array(effects, "effects")
     if y.ndim != 1 or len(y) < 2:
         raise ValueError("effects must be a vector with at least two observations")
-    if structure not in _SPATIAL_STRUCTURES:
-        raise ValueError("structure must be SPEXP, SPGAU, SPLIN, SPRAT, or SPSPH")
-    custom_distance = callable(distance)
-    if not custom_distance and distance not in _SPATIAL_DISTANCES:
-        raise ValueError("distance must be euclidean, maximum, manhattan, gcd, or a callable")
     if method not in ("ML", "REML"):
         raise ValueError("method must be ML or REML")
-    if tau2 is not None and (not isinstance(tau2, Real) or not np.isfinite(tau2) or tau2 < 0):
-        raise ValueError("tau2 must be finite and nonnegative")
-    if rho is not None and (not isinstance(rho, Real) or np.isnan(rho) or rho < 0):
-        raise ValueError("rho must be nonnegative or positive infinity")
     size = len(y)
     design, design_scale = _design_matrix(moderators, size, intercept)
     sampling = _covariance(sampling_covariance, size, "sampling_covariance", vector=True)
-    matrix = coordinate_data = None
-    if distance_matrix is not None:
-        if coordinates is not None or distance != "euclidean":
-            raise ValueError("provide either distance_matrix or coordinates with a distance method")
-        matrix, sites = _distance_matrix_inputs(distance_matrix, location_ids, distance_levels, size)
-        location_keys = matrix if location_ids is None else sites
-    else:
-        if coordinates is None:
-            raise ValueError("provide coordinates or distance_matrix")
-        if location_ids is not None or distance_levels is not None:
-            raise ValueError("location_ids and distance_levels require distance_matrix")
-        sites = _real_array(coordinates, "coordinates")
-        if sites.ndim == 1:
-            sites = sites[:, None]
-        if sites.ndim != 2 or len(sites) != size or not sites.shape[1]:
-            raise ValueError("coordinates must have one row per effect and at least one column")
-        if distance == "gcd":
-            if sites.shape[1] != 2 or np.any(np.abs(sites[:, 1]) > 90):
-                raise ValueError("gcd coordinates must be longitude and latitude in degrees, with latitude in [-90, 90]")
-            sites[:, 0] = _wrap_longitudes(sites[:, 0])
-            sites[np.abs(sites[:, 1]) == 90, 0] = 0
-        location_keys = sites
-        coordinate_data = sites
-        if custom_distance:
-            matrix, sites = _distance_matrix_inputs(distance(sites.copy()), None, None, size)
-    blocks = np.zeros(size, dtype=np.intp) if groups is None else _codes(groups, size, "groups")
-    geometry = _SpatialGeometry(sites, matrix, blocks, structure, distance)
+    geometry, term, location_keys, matrix = _prepare_spatial_term(MetaSpatialTerm(
+        coordinates, groups, structure, distance, distance_matrix, location_ids, distance_levels, tau2, rho,
+    ), size)
+    blocks = term.groups
     names, intercepts, extra, fixed = _random_components(
         size, random_intercepts, covariance_components, fixed_variances,
     )
@@ -471,7 +518,7 @@ def meta_spatial(
     )
     if estimated_range:
         refit = _SpatialRefit(
-            structure, blocks, coordinate_data, distance, matrix, sites if location_ids is not None else None,
+            structure, blocks, term.coordinates, distance, matrix, term.location_ids,
             spatial_name, tau2, original_fixed,
         )
         fit = replace(

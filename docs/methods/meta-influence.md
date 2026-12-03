@@ -15,6 +15,8 @@ print(meta_hatvalues(fit))
 
 空间回归传入 `meta_spatial(...).fit`。若距离参数待估，每次删除都会重新拟合该参数，成功得到的估计放在 `deleted_parameters["rho"]` 中。计算 DFBETAS 和删除残差时，将新参数应用到原样本几何。自定义距离函数在每次重估时接收保留行的坐标。 [空间 Meta 回归](meta-spatial.md)
 
+`meta_multivariate_terms` 的混合空间项按项名返回两列删除估计，顺序为 `tau2`、`rho`。诊断在原始观测的距离几何上计算。自定义距离函数生成的整块矩阵按保留行和列取子集。 [混合空间项](meta-spatial.md#混合空间项)
+
 多结局回归可传入单项或多项结构的 `fit`。删除重估的结局协方差按项名保存到 `deleted_parameters`，每个矩阵序列与删除单元顺序一致。矩阵保留原始结局顺序，以便在留出行的设计上计算诊断。 [多结局模型](meta-multivariate.md#删除重估) · [R 删除对照](../../validation/meta_multivariate_terms/influence-expected.json)
 
 随机斜率的 `fit` 也支持删除重估。删后的 `GEN` 和 `GDIAG` 协方差按随机项名存储，矩阵单位沿用原随机设计列。 [随机斜率](meta-random-slopes.md) · [R 删除对照](../../validation/meta_random_slopes/influence-expected.json)

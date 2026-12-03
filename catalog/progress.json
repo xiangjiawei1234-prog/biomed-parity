@@ -229,7 +229,8 @@
         "多结局协方差项与连续随机斜率的混合拟合、区间和删除重估",
         "五种空间协方差、四种内置空间距离、站点距离矩阵和自定义距离、固定或估计空间方差与距离、额外独立随机截距",
         "空间方差、距离和额外方差分量的剖面似然区间，兼顾固定参数与边界",
-        "空间项及额外随机截距的删除重估，含删后距离、Cook 距离、DFBETAS 与删除残差"
+        "空间项及额外随机截距的删除重估，含删后距离、Cook 距离、DFBETAS 与删除残差",
+        "空间项与结局协方差或随机斜率的混合拟合、多个空间项的联合估计、剖面区间与删除重估"
       ],
       "evidence": [
         "docs/methods/meta-reml.md",
@@ -248,10 +249,11 @@
         "validation/meta_random_slopes/profile-expected.json",
         "validation/meta_outcomes_and_slopes/expected.json",
         "docs/methods/meta-spatial.md",
-        "validation/meta_spatial_distances/expected.json"
+        "validation/meta_spatial_distances/expected.json",
+        "validation/meta_mixed_spatial/expected.json"
       ],
       "remaining": [
-        "空间项与结局协方差或随机斜率的联合拟合，多个空间项，跨参数等值约束与稀疏拟合"
+        "跨参数等值约束与稀疏拟合"
       ]
     },
     "survey-complex-design": {

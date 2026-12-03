@@ -1,0 +1,6 @@
+[
+  {"id": "outcome_and_spatial", "pair": ["UN", "SPEXP"], "seed": 119, "method": "REML", "influence": true},
+  {"id": "slope_and_spatial", "pair": ["GEN", "SPEXP"], "seed": 120, "method": "ML", "tau2": 0.7, "profile": "range"},
+  {"id": "two_spatial_terms", "pair": ["SPGAU", "SPEXP"], "seed": 121, "method": "REML"},
+  {"id": "fixed_range", "pair": ["SPGAU", "SPEXP"], "seed": 121, "method": "REML", "rho": 0.85, "profile": "variance"}
+]

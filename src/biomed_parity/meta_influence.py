@@ -132,6 +132,7 @@ def meta_influence(
     NaN diagnostics while preserving the case and observation alignment.
     Re-estimated structure parameters are available in ``deleted_parameters``.
     Structured covariance matrices have one leading axis in case order.
+    Joint spatial terms have two columns in spatial variance and range order.
     """
     if not isinstance(fit, MetaMultilevelResult):
         raise ValueError("fit must be a MetaMultilevelResult")

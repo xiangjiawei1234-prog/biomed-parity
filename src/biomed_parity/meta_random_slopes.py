@@ -214,7 +214,7 @@ def meta_random_slopes(
             for model, term in zip(base_models, profile_terms.values(), strict=True)
         ]
         scaled_fixed = fixed / scale
-        fitted, fitted_extra, best_value = _fit_structured_covariances(objective, components, models, scaled_fixed)
+        fitted, fitted_extra, best_value, _ = _fit_structured_covariances(objective, components, models, scaled_fixed)
         if fitted is None:
             raise ValueError("random-slope covariance optimization did not converge")
         extra_variances = fitted_extra * scale

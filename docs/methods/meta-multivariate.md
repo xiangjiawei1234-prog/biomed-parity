@@ -72,6 +72,8 @@ print(result.random_covariances)
 
 通过 `meta_multivariate_terms(..., random_slopes={"center": MetaRandomSlopeTerm(center, dose)})` 在同一模型中添加按中心分组的随机截距和剂量斜率。结局项、斜率项及其他随机效应共享同一条似然，原有部分固定参数、整块固定的斜率协方差、定向剖面区间和删除重估均可使用。估计的矩阵与区间按项名读取。结局矩阵沿用结局顺序，斜率矩阵与区间沿用随机设计的原始单位。 [随机斜率](meta-random-slopes.md) · [metafor 联合结构](https://wviechtb.github.io/metafor/reference/rma.mv.html)
 
+在同一个入口传入 `spatial_terms` 可纳入一个或多个按距离构造的随机效应。空间参数与结局协方差、斜率及截距一起估计，并可同时请求不同类型参数的剖面区间。 [混合空间项](meta-spatial.md#混合空间项)
+
 ## 删除重估
 
 `meta_influence(result.fit, cluster=cluster)` 对每个删除单元重新拟合结局项和其他自由方差。`deleted_parameters` 按名称返回矩阵，第一轴为删除顺序，后两轴沿用原始结局顺序。删除后消失的结局可使其独立方差归零。离散自回归保留原结局间隔。保留数据只含偶数滞后时，沿用原拟合的相关符号。完全固定的协方差可直接用于条件诊断。 [影响诊断](meta-influence.md)
@@ -88,7 +90,7 @@ R 4.5.3、metafor 5.0-1 的十二组人工场景覆盖八种结构、两种似�
 
 结局项与随机斜率的三组联合模型覆盖 `UN/GDIAG`、部分固定的 `UN/GEN` 和已知斜率协方差下的 `HCS`。本机与 metafor 5.2-1 的拟合协方差最大绝对差约为 `4.9e-6`，对数似然约为 `1.3e-10`。另核对一个斜率方差区间和四次联合删除重估。 [用例](../../validation/meta_outcomes_and_slopes/cases.json) · [R 脚本](../../validation/meta_outcomes_and_slopes/oracle.R) · [参考结果](../../validation/meta_outcomes_and_slopes/expected.json)
 
-估计参数无法识别时会报错，包括无结构模型缺少可用于识别相关的结局对、待估离散自回归的有效观测只有偶数滞后，以及无结构结局项与同分组的自由随机截距重合。含空间项的混合拟合与稀疏计算仍待覆盖。 [空间模型](meta-spatial.md)
+估计参数无法识别时会报错，包括无结构模型缺少可用于识别相关的结局对、待估离散自回归的有效观测只有偶数滞后，以及无结构结局项与同分组的自由随机截距重合。跨参数等值约束和稀疏计算仍在迁移范围内。
 
 ```sh
 R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 python -m pytest -q -W error \

@@ -9,7 +9,7 @@
 
 上述实时对照在 macOS arm64 上运行，主要环境为 Python 3.12.7、NumPy 2.1.3、SciPy 1.14.1 和 R 4.5.3，Python 警告按错误处理。两个版本均构建了 wheel 和源码包。`0.5.0` 另从 PyPI 安装验证并运行了 README 示例。[0.5.0 CI](https://github.com/xiangjiawei1234-prog/biomed-parity/actions/runs/46632088423) · [PyPI 发布记录](https://github.com/xiangjiawei1234-prog/biomed-parity/actions/runs/46632907439)
 
-开发快照 `3ba4540` 的实时对照通过 2,701 项，跳过 24 项绘图测试。主要环境和最低依赖环境的默认套件各通过 2,536 项，跳过 189 项，wheel 和源码包均构建成功。已在独立环境用 wheel 验证多结局剖面区间、结局项与随机斜率的删除重估。快照 `f6954ee` 在独立 Matplotlib 3.11.2 环境中通过四个绘图模块共 35 项，含实时 R 对照。
+开发快照 `c72de74` 的实时对照通过 2,711 项，跳过 24 项绘图测试。主要环境和最低依赖环境的默认套件各通过 2,544 项，跳过 191 项，wheel 和源码包均构建成功。使用独立环境的 wheel 验证了结局项和随机斜率的联合拟合、剖面区间及删除重估。快照 `f6954ee` 在独立 Matplotlib 3.11.2 环境中通过四个绘图模块共 35 项，含实时 R 对照。
 
 将 CRAN 的 metafor 5.2-1 安装在独立 R 库后，八个 Meta 分析实时测试全部通过，涵盖抽样协方差、影响诊断、多层和多结局回归、预测、随机斜率、空间距离和区间。仓库内的原始参考快照保留记录的 metafor 5.0-1 版本。 [CRAN 版本](https://cran.r-project.org/web/packages/metafor/index.html)
 
@@ -109,6 +109,7 @@
 | [随机斜率删除重估](methods/meta-random-slopes.md) | metafor 5.2-1 | 3 组共 12 次站点删除，含自由随机截距、两个斜率项与整块固定协方差 |
 | [随机斜率参数约束和区间](methods/meta-random-slopes.md) | metafor 5.2-1 | 3 组、5 个似然比区间，含部分固定方差或相关、零边界和预测列单位换算 |
 | [结局项与随机斜率混合拟合](methods/meta-multivariate.md#联合拟合结局项与连续随机斜率) | metafor 5.2-1 | 3 组交叉模型，核对共同似然、部分固定参数、已知斜率协方差、区间及删除重估 |
+| [混合空间项](methods/meta-spatial.md#混合空间项) | metafor 5.2-1 | 4 组交叉模型，核对结局与空间、随机斜率与空间、双空间项、方差和距离区间及删除重估 |
 | [空间 Meta 回归](methods/meta-spatial.md) | metafor 5.0-1 | 9 组五种空间核，核对距离、空间协方差、额外随机截距与 Wald 推断 |
 | [空间距离与参数区间](methods/meta-spatial.md#本地验证) | metafor 5.0-1，sp 2.2-3 | 7 组最大距离、曼哈顿距离、WGS84、带名称距离矩阵和自定义距离，含 4 组空间方差、距离或额外方差分量的剖面似然区间 |
 | [空间模型删除诊断](methods/meta-influence.md) | metafor 5.0-1，sp 2.2-3 | 2 组共 20 次逐组删除，核对重估的距离、方差分量、系数、Cook 距离、DFBETAS 与删除残差 |

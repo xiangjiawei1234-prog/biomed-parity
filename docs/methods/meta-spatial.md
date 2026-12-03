@@ -43,15 +43,42 @@ print(result.tau2, result.tau2_interval, result.fit.inference.confidence_interva
 
 固定的空间参数及空间方差为零时未识别的距离参数，其区间为 `None`。距离区间沿估计值两侧搜索似然比边界。包含参数域边界的区间可返回 `0` 或 `inf`。例如同一组内只有截距固定效应时，距离参数趋于无穷会使空间项退化为一个随机截距，REML 投影可能使空间方差上限无界。
 
+## 混合空间项
+
+`meta_multivariate_terms` 通过 `spatial_terms` 接收命名的 `MetaSpatialTerm`。各空间项可使用自己的位置、分组、距离和核。可同时加入结局协方差项、连续随机斜率、随机截距和已知协方差核。只拟合空间项或斜率时传入空的 `outcome_terms`。
+
+```python
+from biomed_parity.meta_multivariate import meta_multivariate_terms
+from biomed_parity.meta_spatial import MetaSpatialTerm
+
+result = meta_multivariate_terms(
+    effects, sampling_covariance, {},
+    spatial_terms={
+        "study": MetaSpatialTerm(coordinates=coordinates, groups=study, structure="SPGAU"),
+        "center": MetaSpatialTerm(coordinates=coordinates, groups=center, distance="manhattan"),
+    },
+    profile={"center": [("range", 0)]},
+)
+center_variance = result.spatial_parameters["center"].tau2
+center_range = result.spatial_parameters["center"].rho
+center_interval = result.parameter_intervals["center"][("range", 0)]
+```
+
+使用 `("variance", 0)` 选择空间方差区间。计算某个区间时，其他自由参数按同一边际似然重新估计。`random_covariances` 和 `random_correlations` 中的空间矩阵沿输入观测顺序排列。`meta_influence` 删除后重新估计空间项，`deleted_parameters[name]` 的两列按方差、距离排列。对于一般距离和可能非半正定的核，拟合按分组约束相关矩阵的最小特征值。
+
+联合优化使用共享的 ML 或 REML 目标函数。每一步直接计算空间核及参数导数，REML 在残差子空间计算目标函数。每个空间项使用观测数平方量级的矩阵存储。
+
 ## 本地验证
 
 R 4.5.3 和 metafor 5.0-1 的九个人工场景覆盖五种核、ML 与 REML、部分固定和全部固定的空间参数、同位置观测及额外随机截距。对照空间和边际协方差、方差分量、距离参数、固定效应与 Wald 区间，并核对残差及包含性自由度。在本机主要环境中，距离参数的最大绝对偏差低于 `1.2e-6`，协方差抽查元素低于 `5.6e-7`。边界场景中，R 的额外随机截距方差约为 `2.1e-7`，Python 在非负约束下取零。 [用例](../../validation/meta_spatial/cases.json) · [R 对照脚本](../../validation/meta_spatial/oracle.R) · [参考结果](../../validation/meta_spatial/expected.json)
 
 另有七组对照覆盖最大坐标距离、三维曼哈顿距离、跨日期变更线的 WGS84 距离、带重复站点和未用站点的命名矩阵，以及自定义加权 Minkowski 距离。WGS84 参考使用 sp 2.2-3。四组使用 `confint.rma.mv` 核对 90% 区间，覆盖联合估计、固定距离、固定空间方差，以及交叉随机截距方差。两个曼哈顿距离场景中，R 报告距离下限低于可搜索范围。本地剖面在零距极限仍在置信集合内，返回下限 0。其余区间端点在本机主要环境中的最大绝对偏差低于 `1.1e-10`。 [用例](../../validation/meta_spatial_distances/cases.json) · [R 对照脚本](../../validation/meta_spatial_distances/oracle.R) · [参考结果](../../validation/meta_spatial_distances/expected.json)
 
-其中两个场景另核对 20 次逐组删除重估，覆盖交叉随机截距的联合估计和已知空间方差下的距离估计。多个空间项的联合拟合仍待验收。
+其中两个场景另核对 20 次逐组删除重估，覆盖交叉随机截距的联合估计和已知空间方差下的距离估计。
+
+混合拟合新增四组 metafor 5.2-1 对照，覆盖 `UN/SPEXP`、`GEN/SPEXP`、`SPGAU/SPEXP`、部分固定参数和带索引的预计算距离。另核对两个 90% 区间，分别针对方差和距离。测试还覆盖四次逐组删除重估以及五种核的解析导数。稀疏求解和跨参数等值约束仍在迁移范围内。 [用例](../../validation/meta_mixed_spatial/cases.json) · [R 对照脚本](../../validation/meta_mixed_spatial/oracle.R) · [参考结果](../../validation/meta_mixed_spatial/expected.json)
 
 ```sh
 R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 python -m pytest -q -W error \
-    tests/test_meta_spatial.py tests/test_meta_spatial_distances.py
+    tests/test_meta_spatial.py tests/test_meta_spatial_distances.py tests/test_meta_mixed_spatial.py
 ```

@@ -14,15 +14,18 @@ from ._meta_outcome_constraints import constrain_outcome_structure, outcome_fixe
 from ._meta_outcome_profiles import (
     MetaOutcomeInterval, OutcomeParameter, outcome_parameter_estimates, outcome_profile_intervals,
 )
+from ._meta_spatial_joint import _JointSpatial, joint_spatial_intervals
 from .meta_multilevel import (
     Array, MetaMultilevelResult, _codes, _covariance, _degrees_of_freedom, _design_matrix, _real_array,
-    _random_components, _require_estimable, _variance_objective, meta_multilevel,
+    _random_components, _require_estimable, _variance_objective_base, meta_multilevel,
 )
+from .meta_spatial import MetaSpatialParameters, MetaSpatialTerm
 
 if TYPE_CHECKING:
     from .meta_random_slopes import MetaRandomSlopeTerm, _SlopeRefit
 
 OutcomeStructure = Literal["UN", "CS", "HCS", "ID", "DIAG", "AR", "HAR", "CAR"]
+JointParameter = OutcomeParameter | tuple[Literal["range"], int]
 _OUTCOME_STRUCTURES = ("UN", "CS", "HCS", "ID", "DIAG", "AR", "HAR", "CAR")
 
 
@@ -73,6 +76,7 @@ class _OutcomeRefit:
     autoregressive_correlations: dict[str, float]
     fixed_variances: dict[str, float]
     slope_refit: "_SlopeRefit | None" = None
+    spatial: dict[str, _JointSpatial] | None = None
 
     def __call__(self, fit, effects, keep):
         inputs = fit._fit_inputs
@@ -85,13 +89,14 @@ class _OutcomeRefit:
             ) for name, layout in self.layouts.items()
         }
         slopes = self.slope_refit.subset(keep) if self.slope_refit is not None else {}
+        spatial = {name: component.subset(keep) for name, component in (self.spatial or {}).items()}
         model = meta_multivariate_terms(
-            effects[keep], inputs.sampling[subset], terms, random_slopes=slopes,
+            effects[keep], inputs.sampling[subset], terms, random_slopes=slopes, spatial_terms=spatial,
             moderators=fit._design[keep, int(inputs.intercept):], intercept=inputs.intercept,
             random_intercepts={name: labels[keep] for name, labels in inputs.groups.items()},
             covariance_components={
                 name: kernel[subset] for name, kernel in inputs.kernels.items()
-                if name not in terms and name not in slopes
+                if name not in terms and name not in slopes and name not in spatial
             },
             fixed_variances=self.fixed_variances, method=fit.method, test=inputs.test, dfs=inputs.dfs,
             confidence_level=fit.confidence_level, tested_coefficients=fit._tested,
@@ -104,19 +109,28 @@ class _OutcomeRefit:
         if self.slope_refit is not None:
             slope_kernels, covariances = self.slope_refit.reconstruct(covariances)
             kernels.update(slope_kernels)
+        for name, component in (self.spatial or {}).items():
+            parameters = model.spatial_parameters[name]
+            log_range = np.log(parameters.rho) if parameters.rho > 0 else -np.inf
+            correlation = component.geometry.correlation(log_range)
+            if parameters.tau2 > 0:
+                component.geometry.require_psd(correlation)
+            kernels[name] = parameters.tau2 * correlation
+            covariances[name] = np.array([parameters.tau2, parameters.rho])
         return model.fit, kernels, covariances
 
 
 @dataclass(frozen=True)
 class MetaMultivariateTermsResult:
-    """Named outcome and slope covariance matrices and the shared fixed-effect fit."""
+    """Named random covariance matrices and the shared fixed-effect fit."""
 
     outcome_levels: dict[str, tuple[str | Real, ...]]
     structures: dict[str, str]
     random_covariances: dict[str, Array]
     random_correlations: dict[str, Array]
     fit: MetaMultilevelResult
-    parameter_intervals: dict[str, dict[OutcomeParameter, MetaOutcomeInterval]] | None = None
+    parameter_intervals: dict[str, dict[JointParameter, MetaOutcomeInterval]] | None = None
+    spatial_parameters: dict[str, MetaSpatialParameters] | None = None
 
 
 def _outcomes(values, levels, n, *, allow_unused=False):
@@ -256,8 +270,11 @@ class _Structure:
         return corr * weights, derivatives
 
 
-def _fit_structured_covariances(objective, components, models, fixed, *, check_identifiability=True):
-    parameter_counts = [len(model.bounds) for model in models]
+def _fit_structured_covariances(
+    objective, components, models, fixed, *, spatial=(), projection=None, check_identifiability=True,
+):
+    all_models = (*models, *spatial)
+    parameter_counts = [len(model.bounds) for model in all_models]
     covariance_counts = [len(model.rows) for model in models]
     parameter_ends = np.cumsum([0, *parameter_counts])
     covariance_ends = np.cumsum([0, *covariance_counts])
@@ -266,33 +283,57 @@ def _fit_structured_covariances(objective, components, models, fixed, *, check_i
     n_parameters = parameter_ends[-1]
     n_cells = covariance_ends[-1]
     free = np.isnan(fixed)
-    bounds = [bound for model in models for bound in model.bounds] + [(0.0, None)] * int(free.sum())
+    bounds = [bound for model in all_models for bound in model.bounds] + [(0.0, None)] * int(free.sum())
+    static_slices, spatial_slices = parameter_slices[:len(models)], parameter_slices[len(models):]
 
     def psd_values(position, model, span):
         return model.psd_values(position[span])
 
     constraints = [
         {"type": "ineq", "fun": partial(psd_values, model=model, span=span)}
-        for model, span in zip(models, parameter_slices, strict=True)
+        for model, span in zip(all_models, parameter_slices, strict=True)
         if getattr(model, "needs_psd", False)
     ]
 
     def loss(parameters):
         cells, derivatives = [], []
-        for model, span in zip(models, parameter_slices, strict=True):
+        for model, span in zip(models, static_slices, strict=True):
             covariance, jacobian = model.evaluate(parameters[span])
             cells.append(covariance[model.rows, model.cols])
             derivatives.append(jacobian[:, model.rows, model.cols])
         additional = fixed.copy()
         additional[free] = parameters[n_parameters:]
-        value, score = objective.evaluate(np.concatenate((*cells, additional)), gradient=True)
+        weights = np.concatenate((*cells, additional))
+        spatial_gradient = []
+        if spatial:
+            spatial_covariance = None
+            for component, span in zip(spatial, spatial_slices, strict=True):
+                covariance, jacobian = component.evaluate(parameters[span], gradient=True)
+                spatial_covariance = covariance if spatial_covariance is None else spatial_covariance + covariance
+                spatial_gradient.extend(jacobian)
+            marginal = objective.covariance(weights)
+            marginal += spatial_covariance if projection is None else projection.T.dot(spatial_covariance).dot(projection)
+            value, matrix_score = objective.evaluate_covariance(marginal, gradient=True)
+            if matrix_score is None:
+                return value, np.zeros_like(parameters)
+            score = np.einsum("jk,ijk->i", matrix_score, objective.components)
+            if projection is not None:
+                matrix_score = projection.dot(matrix_score).dot(projection.T)
+            spatial_gradient = [np.einsum("ij,ij->", matrix_score, derivative) for derivative in spatial_gradient]
+        else:
+            value, score = objective.evaluate(weights, gradient=True)
         gradient = [derivative @ score[span] for derivative, span in zip(derivatives, covariance_slices, strict=True)]
-        return value, np.concatenate((*gradient, score[n_cells:][free]))
+        return value, np.concatenate((*gradient, spatial_gradient, score[n_cells:][free]))
+
+    def values(parameters):
+        static_fitted = tuple(model.evaluate(parameters[span])[0] for model, span in zip(models, static_slices, strict=True))
+        spatial_fitted = tuple(parameters[span] for span in spatial_slices)
+        return static_fitted, spatial_fitted
 
     if not bounds:
         value, _ = loss(np.empty(0))
-        fitted = tuple(model.evaluate(np.empty(0))[0] for model in models) if np.isfinite(value) else None
-        return fitted, fixed, value
+        fitted, spatial_fitted = values(np.empty(0)) if np.isfinite(value) else (None, None)
+        return fitted, fixed, value, spatial_fitted
 
     def tangent_kernels(kernels):
         tangent = []
@@ -302,10 +343,38 @@ def _fit_structured_covariances(objective, components, models, fixed, *, check_i
         return np.concatenate((*tangent, kernels[n_cells:][free]))
 
     if check_identifiability:
-        _require_estimable(tangent_kernels(objective.components), tangent_kernels(components))
+        observed = tangent_kernels(components)
+        projected = tangent_kernels(objective.components)
+        for probe in ((.55, .32, .8) if spatial else (.55,)):
+            derivatives = [
+                kernel for component in spatial
+                for kernel in component.evaluate(component.start(.5, probe), gradient=True)[1]
+            ]
+            if not derivatives:
+                _require_estimable(projected, observed)
+                break
+            projected_spatial = derivatives if projection is None else [
+                projection.T.dot(kernel).dot(projection) for kernel in derivatives
+            ]
+            try:
+                _require_estimable(np.concatenate((projected, projected_spatial)), np.concatenate((observed, derivatives)))
+            except ValueError as error:
+                last_error = error
+            else:
+                break
+        else:
+            raise last_error
     best = None
-    for sd, rho, extra_start in ((0.4, 0, 0.2), (0.8, 0.35, 0), (1.1, -0.2, 0.8)):
-        start = np.concatenate((*[model.start(sd, rho) for model in models], np.full(free.sum(), extra_start)))
+    starts = [(0.4, 0, 0.2, .5), (0.8, 0.35, 0, .2), (1.1, -0.2, 0.8, .8)]
+    if len(spatial) > 1:
+        starts.extend(((0.6, .12, .2, .35), (0.6, .12, .2, .65)))
+    for sd, rho, extra_start, range_start in starts:
+        start = np.concatenate((
+            *[model.start(sd, rho) for model in models],
+            *[component.start(.4, range_start if i % 2 == 0 else 1 - range_start)
+              for i, component in enumerate(spatial)],
+            np.full(free.sum(), extra_start),
+        ))
         if constraints:
             result = minimize(loss, start, method="SLSQP", jac=True, bounds=bounds, constraints=constraints,
                               options={"ftol": 2e-12, "maxiter": 1000})
@@ -327,10 +396,10 @@ def _fit_structured_covariances(objective, components, models, fixed, *, check_i
                 best = result
     additional = fixed.copy()
     if best is None:
-        return None, additional, np.inf
+        return None, additional, np.inf, None
     additional[free] = best.x[n_parameters:]
-    fitted = tuple(model.evaluate(best.x[span])[0] for model, span in zip(models, parameter_slices, strict=True))
-    return fitted, additional, best.fun
+    fitted, spatial_fitted = values(best.x)
+    return fitted, additional, best.fun, spatial_fitted
 
 
 def _covariance_correlation(covariance):
@@ -339,11 +408,11 @@ def _covariance_correlation(covariance):
     return np.divide(covariance, denominator, out=np.full_like(covariance, np.nan), where=denominator > 0)
 
 
-def _profile_structured_loss(objective, components, models, fixed):
-    fitted, _, loss = _fit_structured_covariances(
-        objective, components, models, fixed, check_identifiability=False,
+def _profile_structured_loss(objective, components, models, fixed, *, spatial=(), projection=None):
+    fitted, _, loss, _ = _fit_structured_covariances(
+        objective, components, models, fixed, spatial=spatial, projection=projection, check_identifiability=False,
     )
-    if fitted is None and (any(model.bounds for model in models) or np.isnan(fixed).any()):
+    if fitted is None and (any(model.bounds for model in (*models, *spatial)) or np.isnan(fixed).any()):
         raise RuntimeError("structured covariance profile refit did not converge")
     return loss
 
@@ -408,6 +477,7 @@ def meta_multivariate_terms(
     outcome_terms: Mapping[str, MetaOutcomeTerm],
     *,
     random_slopes: Mapping[str, "MetaRandomSlopeTerm"] | None = None,
+    spatial_terms: Mapping[str, MetaSpatialTerm] | None = None,
     moderators: ArrayLike | None = None,
     intercept: bool = True,
     random_intercepts: Mapping[str, ArrayLike] | None = None,
@@ -418,9 +488,9 @@ def meta_multivariate_terms(
     dfs: Literal["residual", "contain"] | ArrayLike = "residual",
     confidence_level: float = 0.95,
     tested_coefficients: ArrayLike | None = None,
-    profile: bool | Mapping[str, Sequence[OutcomeParameter]] = False,
+    profile: bool | Mapping[str, Sequence[JointParameter]] = False,
 ) -> MetaMultivariateTermsResult:
-    """Fit independent outcome vectors and optional slopes in a shared model.
+    """Fit independent outcome, slope and spatial terms in a shared model.
 
     Each term contributes covariance for outcome pairs within the same
     group. Group and outcome labels can differ between terms. Fixed
@@ -428,21 +498,31 @@ def meta_multivariate_terms(
     use column-wise order below the diagonal.
     Named ``random_slopes`` add grouped random coefficients to the same
     likelihood. Their covariance parameters use their original design units.
+    ``spatial_terms`` adds named distance-based covariance matrices, with
+    fitted variance and range in ``spatial_parameters``. Pass an empty
+    ``outcome_terms`` mapping for models containing slopes or spatial terms alone.
     ``profile=True`` calculates likelihood-ratio intervals for all estimated
     parameters. A mapping such as ``{"study": [("variance", 0)]}`` selects
-    parameters by term name, kind and zero-based index.
+    parameters by term name, kind and zero-based index. A spatial term
+    uses ``("variance", 0)`` for its variance and ``("range", 0)`` for its range.
     """
     y = _real_array(effects, "effects")
     if y.ndim != 1 or len(y) < 2:
         raise ValueError("effects must be a vector with at least two observations")
     if method not in ("ML", "REML"):
         raise ValueError("method must be ML or REML")
-    if not isinstance(outcome_terms, Mapping) or not outcome_terms:
-        raise ValueError("outcome_terms must contain at least one named term")
+    if not isinstance(outcome_terms, Mapping):
+        raise ValueError("outcome_terms must be a mapping of named terms")
     if random_slopes is None:
         random_slopes = {}
     if not isinstance(random_slopes, Mapping):
         raise ValueError("random_slopes must be a mapping of named terms")
+    if spatial_terms is None:
+        spatial_terms = {}
+    if not isinstance(spatial_terms, Mapping):
+        raise ValueError("spatial_terms must be a mapping of named terms")
+    if not (outcome_terms or random_slopes or spatial_terms):
+        raise ValueError("provide at least one named outcome, slope, or spatial term")
     size = len(y)
     design, design_scale = _design_matrix(moderators, size, intercept)
     sampling = _covariance(sampling_covariance, size, "sampling_covariance", vector=True)
@@ -451,6 +531,9 @@ def meta_multivariate_terms(
         raise ValueError("outcome-term names must be nonempty and unique across variance terms")
     if any(not isinstance(name, str) or not name or name in names or name in outcome_terms for name in random_slopes):
         raise ValueError("random-slope names must be nonempty and unique across variance terms")
+    other_names = set(names) | outcome_terms.keys() | random_slopes.keys()
+    if any(not isinstance(name, str) or not name or name in other_names for name in spatial_terms):
+        raise ValueError("spatial names must be nonempty and unique across variance terms")
 
     layouts, models, outcome_components = {}, [], []
     contained = list(groups.values())
@@ -506,7 +589,14 @@ def meta_multivariate_terms(
         slope_refit = _SlopeRefit(slope_terms, slope_designs, original_fixed)
 
     components = np.concatenate((*outcome_components, *slope_components, extra))
-    objective, scale = _variance_objective(y, fitted_sampling, components, design / design_scale, method)
+    objective, scale, projection = _variance_objective_base(y, fitted_sampling, design / design_scale, method)
+    objective = objective.with_components(components, projection)
+    spatial = {name: _JointSpatial(term, size, scale) for name, term in spatial_terms.items()}
+    if test != "z" and isinstance(dfs, str) and dfs == "contain":
+        for component in spatial.values():
+            block = component.term.groups
+            site = np.unique(component.location_keys, axis=0, return_inverse=True)[1].reshape(-1)
+            contained.extend((block, _codes(zip(block, site, strict=True), size, "spatial locations")))
     configured, constraints = [], {}
     for model, (name, term) in zip(models, outcome_terms.items(), strict=True):
         variance, correlation = outcome_fixed_parameters(model, term.variances, term.correlations)
@@ -533,9 +623,11 @@ def meta_multivariate_terms(
         for model, term in zip(slope_models, free_slopes.values(), strict=True)
     )
     scaled_fixed = fixed / scale
-    fitted, scales, best_value = _fit_structured_covariances(objective, components, configured, scaled_fixed)
+    fitted, scales, best_value, fitted_spatial = _fit_structured_covariances(
+        objective, components, configured, scaled_fixed, spatial=tuple(spatial.values()), projection=projection,
+    )
     if fitted is None:
-        raise ValueError("outcome covariance optimization did not converge")
+        raise ValueError("structured covariance optimization did not converge")
 
     outcome_count = len(layouts)
     for (name, layout), covariance in zip(layouts.items(), fitted[:outcome_count], strict=True):
@@ -548,6 +640,11 @@ def meta_multivariate_terms(
         })
         slope_kernels, covariances = slope_refit.reconstruct(covariances)
         random_kernels.update(slope_kernels)
+    spatial_parameters = {}
+    for (name, component), position in zip(spatial.items(), fitted_spatial, strict=True):
+        covariance, _ = component.evaluate(position, gradient=False)
+        random_kernels[name] = covariances[name] = covariance * scale
+        spatial_parameters[name] = component.summarize(position)
     degrees = dfs
     if test != "z" and isinstance(dfs, str) and dfs == "contain":
         degrees = _degrees_of_freedom(dfs, design, contained)
@@ -560,7 +657,7 @@ def meta_multivariate_terms(
         fixed_variances={**variances, **dict.fromkeys(random_kernels, 1.0)},
     )
     structures = {
-        name: term.structure for name, term in (*outcome_terms.items(), *random_slopes.items())
+        name: term.structure for name, term in (*outcome_terms.items(), *random_slopes.items(), *spatial_terms.items())
     }
     covariances = {name: covariances[name] for name in structures}
     correlations = {name: _covariance_correlation(value) for name, value in covariances.items()}
@@ -571,29 +668,40 @@ def meta_multivariate_terms(
             for name, model in zip(layouts, models, strict=True) if model.autoregressive
         }
         refit = _OutcomeRefit(
-            layouts, structures, constraints, autoregressive, original_fixed, slope_refit,
+            layouts, structures, constraints, autoregressive, original_fixed, slope_refit, spatial,
         )
     fit = replace(
         fit, variance_components=variances,
-        _estimated_variances=sum(len(model.bounds) for model in configured) + int(np.isnan(fixed).sum()),
+        _estimated_variances=(sum(len(model.bounds) for model in (*configured, *spatial.values()))
+                              + int(np.isnan(fixed).sum())),
         _fit_inputs=replace(fit._fit_inputs, reestimation_supported=refit is not None, structured_refit=refit),
     )
     intervals = None
     if not isinstance(profile, (bool, np.bool_)) or profile:
         profile_terms = {**outcome_terms, **free_slopes}
+        static_profile = spatial_profile = profile
+        if isinstance(profile, Mapping):
+            static_profile = {name: terms for name, terms in profile.items() if name not in spatial}
+            spatial_profile = {name: terms for name, terms in profile.items() if name in spatial}
+        profile_loss = partial(_profile_structured_loss, objective, components, projection=projection)
         profile_correlations = {
             name: _covariance_correlation(value) for name, value in zip(profile_terms, fitted, strict=True)
         }
         intervals, extra_intervals = outcome_profile_intervals(
-            profile, profile_terms, [*models, *slope_models], configured, fitted, profile_correlations, names, scales,
+            static_profile, profile_terms, [*models, *slope_models], configured, fitted, profile_correlations, names, scales,
             scaled_fixed, scale, best_value, fit.confidence_level,
-            partial(_profile_structured_loss, objective, components),
+            partial(profile_loss, spatial=tuple(spatial.values())),
         )
+        if spatial:
+            intervals.update(joint_spatial_intervals(
+                spatial_profile, spatial, dict(zip(spatial, fitted_spatial, strict=True)), spatial_parameters,
+                best_value, fit.confidence_level, lambda trial: profile_loss(configured, scaled_fixed, spatial=trial),
+            ))
         if slope_refit is not None:
             _unscale_slope_intervals(intervals, slope_designs)
         fit = replace(fit, variance_intervals=extra_intervals)
     return MetaMultivariateTermsResult(
         {name: layout.levels for name, layout in layouts.items()},
         structures, covariances,
-        correlations, fit, intervals,
+        correlations, fit, intervals, spatial_parameters or None,
     )

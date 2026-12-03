@@ -166,14 +166,28 @@ class _VarianceObjective:
     components: Array
     design: Array | None
 
+    def with_components(self, components, projection):
+        if projection is not None:
+            components = np.stack([
+                projection.T.dot(kernel).dot(projection) for kernel in components
+            ]) if len(components) else self.components
+        return replace(self, components=components)
+
     def covariance(self, variances):
         return self.sampling + np.einsum("i,ijk->jk", variances, self.components)
 
     def evaluate(self, variances, *, gradient):
+        value, score_matrix = self.evaluate_covariance(self.covariance(variances), gradient=gradient)
+        if score_matrix is None:
+            return value, np.zeros_like(variances)
+        score = np.einsum("jk,ijk->i", score_matrix, self.components)
+        return value, score
+
+    def evaluate_covariance(self, covariance, *, gradient):
         try:
-            factor = cho_factor(self.covariance(variances), lower=True, check_finite=False)
+            factor = cho_factor(covariance, lower=True, check_finite=False)
         except np.linalg.LinAlgError:
-            return np.inf, np.zeros_like(variances)
+            return np.inf, None
         lower = factor[0]
         residual = (
             solve_triangular(lower, self.y, lower=True, check_finite=False)
@@ -181,14 +195,12 @@ class _VarianceObjective:
         )
         nll = float(np.log(lower.diagonal()).sum() + 0.5 * (residual @ residual))
         if not gradient:
-            return nll, np.zeros_like(variances)
+            return nll, None
         precision = cho_solve(factor, np.eye(len(self.y)), check_finite=False)
         score_residual = solve_triangular(
             lower, residual, lower=True, trans="T", check_finite=False,
         )
-        score_matrix = precision - np.outer(score_residual, score_residual)
-        score = 0.5 * np.einsum("jk,ijk->i", score_matrix, self.components)
-        return nll, score
+        return nll, 0.5 * (precision - np.outer(score_residual, score_residual))
 
     def fit(self, fixed, *, initial=None, multistart=True):
         free = np.isnan(fixed)
@@ -338,11 +350,7 @@ def _variance_objective_base(y, sampling, x_scaled, method):
 
 def _variance_objective(y, sampling, components, x_scaled, method):
     base, scale, projection = _variance_objective_base(y, sampling, x_scaled, method)
-    if projection is not None:
-        components = np.stack([
-            projection.T.dot(kernel).dot(projection) for kernel in components
-        ]) if len(components) else base.components
-    return replace(base, components=components), scale
+    return base.with_components(components, projection), scale
 
 
 def _require_estimable(projected, components):
