@@ -8,17 +8,21 @@ from biomed_parity.meta_random_slopes import MetaRandomSlopeTerm, meta_random_sl
 result = meta_random_slopes(
     effects, sampling_covariance,
     {
-        "study": MetaRandomSlopeTerm(study_id, followup, structure="GEN"),
+        "study": MetaRandomSlopeTerm(study_id, followup, structure="GEN", variances=[None, 0.11]),
         "centre": MetaRandomSlopeTerm(centre_id, dose, structure="GDIAG"),
     },
     moderators=design,
     method="REML",
+    profile={"study": [("variance", 0)]},
 )
 print(result.random_covariances["study"])
+print(result.parameter_intervals["study"][("variance", 0)])
 print(result.fit.inference.confidence_intervals)
 ```
 
 `GEN` 估计随机系数的半正定协方差，`GDIAG` 估计对角方差。`intercept=False` 关闭该随机项的截距，固定效应截距由外层选项控制。分组内的预测列可以随时间或剂量变化。协方差按输入单位返回，`covariance` 可指定某个随机项的整块已知矩阵。多个待估随机项和可选的标量方差分量联合拟合。重合项导致方差分量不可识别时抛出异常。
+
+通过 `variances` 和 `correlations` 可固定单个参数，`None` 或 `NaN` 表示待估。方差按随机设计列顺序输入，含截距时第一个元素对应随机截距。`GEN` 的成对相关按下三角逐列排列。`profile=True` 返回所有可估参数的剖面似然区间，也可按示例中的零起点索引选择。每次固定目标参数并重新拟合其余自由参数。方差的固定值、估计和区间端点均使用原始设计单位。 [metafor 区间说明](https://wviechtb.github.io/metafor/reference/confint.rma.html)
 
 两种似然均复用 GLS 与现有的系数推断。使用 `test="t", dfs="contain"` 时，按固定调节项在哪些随机分组内保持常数计算自由度。零方差随机系数的相关系数为 `NaN`。 [多层拟合](meta-multilevel.md) · [多结局协方差](meta-multivariate.md)
 
@@ -28,7 +32,7 @@ print(result.fit.inference.confidence_intervals)
 
 三组 metafor 5.2-1 模型核对十二次按站点删除，覆盖联合估计两个斜率项、自由随机截距和整块固定的协方差。Cook 距离、DFBETAS 和学生化删除残差在本机主环境中的最大绝对偏差约为 `4.1e-7`。另验证预测列缩放对边际协方差和删除诊断的影响。 [删除对照](../../validation/meta_random_slopes/influence-expected.json)
 
-随机斜率的部分固定参数和区间已建立 R 基准。三个场景提供五个 90% 剖面似然区间，覆盖固定单个方差、固定相关、交叉随机项以及区间下限为零。Python 端的这些区间仍待迁移。 [参数选择](../../validation/meta_random_slopes/profile-targets.json) · [R 区间基准](../../validation/meta_random_slopes/profile-expected.json)
+三个场景核对五个 90% 剖面似然区间，涵盖固定单个方差、固定相关、交叉随机项和下限为零。区间端点与 metafor 5.2-1 的最大绝对差低于 `7.8e-9`。对角和共享方差在原方差尺度上优化，使零边界有可用于判断收敛的导数。预测列缩放测试同时核对了拟合、区间及删后固定方差。 [参数选择](../../validation/meta_random_slopes/profile-targets.json) · [R 区间基准](../../validation/meta_random_slopes/profile-expected.json)
 
 ```sh
 R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 .venv/bin/python -m pytest -q -W error tests/test_meta_random_slopes.py

@@ -51,6 +51,7 @@ class _FixedStructure:
         self.rows, self.cols = model.rows, model.cols
         self.car_correlation = None
         self.active_levels = np.repeat(sd[0] != 0, model.size) if model.common_scale else sd != 0
+        scales = sd**2 if model.linear_variance else sd
         if model.correlated:
             lower, upper = model.bounds[-1]
             rho = correlation[0]
@@ -64,9 +65,9 @@ class _FixedStructure:
             if model.structure == "CAR" and not car_at_normalized_lag and not np.isnan(rho):
                 with np.errstate(under="ignore"):
                     self.car_correlation = rho ** model.car_distances
-            self.fixed = np.r_[sd, rho]
+            self.fixed = np.r_[scales, rho]
         else:
-            self.fixed = sd
+            self.fixed = scales
         self.free = np.isnan(self.fixed)
         self.bounds = [bound for bound, free in zip(model.bounds, self.free, strict=True) if free]
         self.autoregressive = model.autoregressive and self.free[-1]
@@ -78,8 +79,7 @@ class _FixedStructure:
         full = self.fixed.copy()
         full[self.free] = parameters
         if self.car_correlation is not None:
-            sd = full[0]
-            return sd**2 * self.car_correlation, (2 * sd * self.car_correlation)[None][:int(self.free[0])]
+            return full[0] * self.car_correlation, self.car_correlation[None][:int(self.free[0])]
         covariance, derivatives = self.model.evaluate(full)
         return covariance, derivatives[self.free]
 

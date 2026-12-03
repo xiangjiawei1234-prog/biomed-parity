@@ -156,6 +156,7 @@ class _Structure:
         self.rows, self.cols = np.tril_indices(size)
         self.lags = np.abs(np.arange(size)[:, None] - np.arange(size))
         self.common_scale = self.structure in ("ID", "CS", "AR", "CAR")
+        self.linear_variance = self.common_scale or self.structure == "DIAG"
         self.correlated = self.structure in ("CS", "HCS", "AR", "HAR", "CAR")
         self.autoregressive = self.structure in ("AR", "HAR")
         if structure == "CAR":
@@ -192,6 +193,8 @@ class _Structure:
             initial = np.diag(sd) + correlation * scale * np.tril(np.ones_like(self.lags), -1)
             return initial[self.rows, self.cols]
         start = np.array([scale]) if self.common_scale else sd
+        if self.linear_variance:
+            start = start**2
         if self.structure == "CAR":
             return np.r_[start, np.exp(correlation - 0.7)]
         return np.r_[start, max(correlation, self.bounds[-1][0] / 2)] if self.correlated else start
@@ -207,8 +210,16 @@ class _Structure:
             return lower @ lower.T, tensor + tensor.transpose(0, 2, 1)
 
         corr = np.eye(n)
-        sd = np.repeat(parameters[0], n) if self.common_scale else parameters[:n]
         derivatives = np.zeros((len(parameters), n, n))
+        if self.structure == "DIAG":
+            diagonal = np.arange(n)
+            derivatives[diagonal, diagonal, diagonal] = 1.0
+            return np.diag(parameters), derivatives
+        if self.common_scale:
+            weights = parameters[0]
+        else:
+            sd = parameters[:n]
+            weights = np.outer(sd, sd)
         if self.structure == "CAR":
             off_diag = self.lags > 0
             observed = off_diag & self.observed_lags
@@ -216,20 +227,21 @@ class _Structure:
             rho = parameters[-1]
             with np.errstate(over="ignore", under="ignore"):
                 corr[off_diag] = rho ** self.lags[off_diag]
-                derivatives[-1, observed] = distance * rho ** (distance - 1) * parameters[0]**2
+                derivatives[-1, observed] = distance * rho ** (distance - 1) * weights
         elif self.correlated:
             rho = parameters[-1]
             off_diag = self.lags > 0
             powers = self.lags[off_diag] if self.autoregressive else np.ones(off_diag.sum(), dtype=int)
             corr[off_diag] = rho**powers
-            derivatives[-1, off_diag] = powers * rho**(powers - 1) * np.outer(sd, sd)[off_diag]
+            off_diagonal_weights = weights if self.common_scale else weights[off_diag]
+            derivatives[-1, off_diag] = powers * rho**(powers - 1) * off_diagonal_weights
         if self.common_scale:
-            derivatives[0] = 2 * parameters[0] * corr
+            derivatives[0] = corr
         else:
             diagonal = np.arange(n)
             derivatives[diagonal, diagonal, :] = corr * sd
             derivatives[:n] += derivatives[:n].transpose(0, 2, 1).copy()
-        return corr * np.outer(sd, sd), derivatives
+        return corr * weights, derivatives
 
 
 def _fit_structured_covariances(objective, components, models, fixed, *, check_identifiability=True):
@@ -313,6 +325,15 @@ def _covariance_correlation(covariance):
     sd = np.sqrt(covariance.diagonal())
     denominator = np.outer(sd, sd)
     return np.divide(covariance, denominator, out=np.full_like(covariance, np.nan), where=denominator > 0)
+
+
+def _profile_structured_loss(objective, components, models, fixed):
+    fitted, _, loss = _fit_structured_covariances(
+        objective, components, models, fixed, check_identifiability=False,
+    )
+    if fitted is None and (any(model.bounds for model in models) or np.isnan(fixed).any()):
+        raise RuntimeError("structured covariance profile refit did not converge")
+    return loss
 
 
 def meta_multivariate(
@@ -495,17 +516,10 @@ def meta_multivariate_terms(
     )
     intervals = None
     if not isinstance(profile, (bool, np.bool_)) or profile:
-        def optimize(trial_models, trial_extra):
-            trial_fit, _, loss = _fit_structured_covariances(
-                objective, components, trial_models, trial_extra, check_identifiability=False,
-            )
-            if trial_fit is None and (any(model.bounds for model in trial_models) or np.isnan(trial_extra).any()):
-                raise RuntimeError("outcome profile refit did not converge")
-            return loss
-
         intervals, extra_intervals = outcome_profile_intervals(
             profile, outcome_terms, models, configured, fitted, correlations, names, scales,
-            scaled_fixed, scale, best_value, fit.confidence_level, optimize,
+            scaled_fixed, scale, best_value, fit.confidence_level,
+            partial(_profile_structured_loss, objective, components),
         )
         fit = replace(fit, variance_intervals=extra_intervals)
     return MetaMultivariateTermsResult(

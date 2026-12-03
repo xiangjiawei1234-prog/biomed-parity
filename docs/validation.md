@@ -107,6 +107,7 @@
 | [多结局删除重估](methods/meta-multivariate.md#删除重估) | metafor 5.2-1 | 3 组共 10 次删除，覆盖两个协方差项、整结局删除、固定相关、Cook 距离、DFBETAS 和删除残差 |
 | [汇总分析的随机斜率](methods/meta-random-slopes.md) | metafor 5.0-1 | 4 组 GEN/GDIAG，核对交叉协方差、固定整块、系数、对数似然与包含性自由度 |
 | [随机斜率删除重估](methods/meta-random-slopes.md) | metafor 5.2-1 | 3 组共 12 次站点删除，含自由随机截距、两个斜率项与整块固定协方差 |
+| [随机斜率参数约束和区间](methods/meta-random-slopes.md) | metafor 5.2-1 | 3 组、5 个似然比区间，含部分固定方差或相关、零边界和预测列单位换算 |
 | [空间 Meta 回归](methods/meta-spatial.md) | metafor 5.0-1 | 9 组五种空间核，核对距离、空间协方差、额外随机截距与 Wald 推断 |
 | [空间距离与参数区间](methods/meta-spatial.md#本地验证) | metafor 5.0-1，sp 2.2-3 | 7 组最大距离、曼哈顿距离、WGS84、带名称距离矩阵和自定义距离，含 4 组空间方差、距离或额外方差分量的剖面似然区间 |
 | [空间模型删除诊断](methods/meta-influence.md) | metafor 5.0-1，sp 2.2-3 | 2 组共 20 次逐组删除，核对重估的距离、方差分量、系数、Cook 距离、DFBETAS 与删除残差 |

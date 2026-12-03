@@ -1,5 +1,6 @@
 import json
 import os
+from dataclasses import replace
 from pathlib import Path
 import subprocess
 
@@ -16,6 +17,9 @@ CASES = json.loads((REFERENCE / "cases.json").read_text())
 EXPECTED = json.loads((REFERENCE / "expected.json").read_text())["results"]
 INFLUENCE_TARGETS = REFERENCE / "influence-targets.json"
 INFLUENCE_EXPECTED = json.loads((REFERENCE / "influence-expected.json").read_text())["results"]
+PROFILE_TARGETS = REFERENCE / "profile-targets.json"
+PROFILE_CASES = json.loads(PROFILE_TARGETS.read_text())
+PROFILE_EXPECTED = json.loads((REFERENCE / "profile-expected.json").read_text())["results"]
 
 
 def _inputs():
@@ -37,7 +41,7 @@ def _inputs():
     return y, v, study, centre, site, np.column_stack((time, dose, between))
 
 
-def _fit(case):
+def _fit(case, *, constraints=None, profile=False):
     y, v, study, centre, site, x = _inputs()
     terms = {"study": MetaRandomSlopeTerm(study, x[:, 0])}
     scalar, fixed = None, None
@@ -50,9 +54,15 @@ def _fit(case):
         scalar, fixed = {"site": site}, {"site": .023}
         if case["id"] == "fixed_study":
             terms["study"] = MetaRandomSlopeTerm(study, x[:, 0], covariance=[[.08, -.0192], [-.0192, .045]])
+    if constraints is not None:
+        terms["study"] = replace(terms["study"], variances=constraints.get("tau2"), correlations=constraints.get("rho"))
+        if "centre" in terms:
+            terms["centre"] = replace(terms["centre"], variances=constraints.get("gamma2"),
+                                      correlations=constraints.get("phi"))
     return meta_random_slopes(
         y, v, terms, moderators=x, random_intercepts=scalar, fixed_variances=fixed,
         method=case["method"], test=case["test"], dfs=case["dfs"],
+        confidence_level=.9 if constraints is not None else .95, profile=profile,
     )
 
 
@@ -96,6 +106,49 @@ def test_random_slopes_match_live_r():
     expected = json.loads(run.stdout)["results"]
     for case in CASES:
         _check(case, expected[case["id"]])
+
+
+def _check_profiles(case, reference):
+    constraints = PROFILE_CASES[case["id"]]
+    parameters = {
+        "tau2": ("study", "variance"), "rho": ("study", "correlation"),
+        "gamma2": ("centre", "variance"), "phi": ("centre", "correlation"),
+    }
+    targets, intervals = {}, {}
+    for entry in reference["intervals"]:
+        parameter, index = entry["parameter"].split(".")
+        name, kind = parameters[parameter]
+        key = kind, int(index) - 1
+        targets.setdefault(name, []).append(key)
+        intervals[name, key] = entry
+    result = _fit(case, constraints=constraints, profile=targets)
+    for field, name in (("first", "study"), ("second", "centre")):
+        if name in result.random_covariances:
+            np.testing.assert_allclose(result.random_covariances[name], reference[field], atol=2e-6, rtol=0)
+    for (name, key), entry in intervals.items():
+        observed = result.parameter_intervals[name][key]
+        assert not entry["lower_sign"] and not entry["upper_sign"]
+        assert observed.estimate == pytest.approx(entry["estimate"], abs=2e-6)
+        np.testing.assert_allclose([observed.lower, observed.upper], entry["endpoints"], atol=2e-6, rtol=0)
+
+
+@pytest.mark.parametrize("case", [case for case in CASES if case["id"] in PROFILE_CASES],
+                         ids=lambda case: case["id"])
+def test_partial_slope_constraints_and_profiles_match_r_snapshot(case):
+    _check_profiles(case, PROFILE_EXPECTED[case["id"]])
+
+
+@pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="live R parity is opt-in")
+def test_partial_slope_constraints_and_profiles_match_live_r():
+    run = subprocess.run(
+        ["Rscript", "--vanilla", str(REFERENCE / "oracle.R"), str(REFERENCE / "cases.json"),
+         str(PROFILE_TARGETS), "--profiles"],
+        check=True, capture_output=True, text=True, timeout=120,
+    )
+    expected = json.loads(run.stdout)["results"]
+    for case in CASES:
+        if case["id"] in expected:
+            _check_profiles(case, expected[case["id"]])
 
 
 def _check_influence(case, reference):
@@ -154,6 +207,39 @@ def test_scaling_the_random_design_does_not_change_marginal_covariance():
         rescaled.deleted_parameters["study"] * np.outer([1, 250], [1, 250]),
         diagnostics.deleted_parameters["study"], atol=4e-8, rtol=0,
     )
+
+
+def test_partial_slope_constraints_keep_original_units_in_profiles_and_refits():
+    y, v, study, _, site, x = _inputs()
+    factors = np.array([8., 25.])
+    target = ("variance", 1)
+    design = x[:, :2]
+    term = MetaRandomSlopeTerm(study, design, "GDIAG", intercept=False, variances=[.11, None])
+    base = meta_random_slopes(y, v, {"study": term}, moderators=x, method="ML", profile={"study": [target]})
+    rescaled = meta_random_slopes(y, v, {"study": replace(term, predictors=design * factors,
+        variances=[.11 / factors[0]**2, None])}, moderators=x, method="ML", profile={"study": [target]})
+    a, b = base.parameter_intervals["study"][target], rescaled.parameter_intervals["study"][target]
+    np.testing.assert_allclose([a.estimate, a.lower, a.upper],
+                               np.array([b.estimate, b.lower, b.upper]) * factors[1]**2, atol=8e-8)
+    first, second = (meta_influence(fit.fit, cluster=site) for fit in (base, rescaled))
+    assert not first.failed_cases and not second.failed_cases
+    np.testing.assert_allclose(first.deleted_parameters["study"][:, 0, 0], .11)
+    np.testing.assert_allclose(first.deleted_parameters["study"],
+                               second.deleted_parameters["study"] * np.outer(factors, factors), atol=8e-8)
+    np.testing.assert_allclose(first.cooks_distance, second.cooks_distance, atol=8e-8)
+
+
+def test_profiling_an_extra_variance_preserves_reestimation_with_known_slopes():
+    y, v, study, centre, site, x = _inputs()
+    slopes = {"study": MetaRandomSlopeTerm(study, x[:, 0], covariance=[[.08, -.0192], [-.0192, .045]])}
+    options = dict(moderators=x, random_intercepts={"centre": centre})
+    plain = meta_random_slopes(y, v, slopes, **options)
+    profiled = meta_random_slopes(y, v, slopes, **options, profile=True)
+    assert profiled.parameter_intervals == {} and "centre" in profiled.fit.variance_intervals
+    ordinary, with_profile = (meta_influence(model.fit, cluster=site) for model in (plain, profiled))
+    assert not ordinary.failed_cases and not with_profile.failed_cases
+    np.testing.assert_allclose(with_profile.deleted_variances, ordinary.deleted_variances, atol=1e-7)
+    np.testing.assert_allclose(with_profile.cooks_distance, ordinary.cooks_distance, atol=1e-7)
 
 
 def test_random_intercept_special_case_and_aliased_terms():
