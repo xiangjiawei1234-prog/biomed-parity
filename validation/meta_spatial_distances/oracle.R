@@ -74,11 +74,30 @@ evaluate <- function(case) {
         intervals <- list(tau2 = profile_ci("tau2"), rho = profile_ci("rho"),
             sigma2 = if (isTRUE(case$extra)) profile_ci("sigma2") else NULL)
     }
+    influence <- NULL
+    if (isTRUE(case$influence)) {
+        control <- list(optimizer = "BFGS", reltol = 1e-13, rho.init = fit$rho, tau2.init = fit$tau2)
+        if (isTRUE(case$extra)) control$sigma2.init <- fit$sigma2
+        deleted <- lapply(unique(groups), function(group) {
+            refit <- metafor::rma.mv(y, V, mods = moderator, random = terms, struct = case$structure,
+                dist = distance, method = case$method, subset = groups != group,
+                tau2 = if (is.null(case$tau2)) NA_real_ else case$tau2, control = control)
+            c(unname(coef(refit)), refit$tau2, refit$rho, if (isTRUE(case$extra)) refit$sigma2)
+        })
+        residuals <- rstudent(fit, cluster = groups)
+        influence <- list(
+            deleted = do.call(rbind, deleted),
+            cook = I(unname(cooks.distance(fit, cluster = groups))),
+            dfbetas = unname(as.matrix(dfbetas(fit, cluster = groups))),
+            studentized = I(residuals$obs$z),
+            standard_errors = I(residuals$obs$se),
+            cluster_chi_squared = I(residuals$cluster$X2))
+    }
     block <- seq_len(7L)
     list(effects = I(y), tau2 = fit$tau2, rho = fit$rho, coefficients = I(unname(coef(fit))),
          covariance = unname(vcov(fit)), confint = cbind(fit$ci.lb, fit$ci.ub), dfs = I(unname(fit$ddf)),
          within_distances = unname(D[block, block]), random_covariance = unname(fit$G[block, block]),
-         likelihood = as.numeric(logLik(fit)), intervals = intervals,
+         likelihood = as.numeric(logLik(fit)), intervals = intervals, influence = influence,
          sigma2 = if (isTRUE(case$extra)) fit$sigma2 else NULL,
          distance_matrix = if (!is.null(input_matrix)) unname(input_matrix) else NULL,
          distance_levels = if (!is.null(input_matrix)) I(colnames(input_matrix)) else NULL)

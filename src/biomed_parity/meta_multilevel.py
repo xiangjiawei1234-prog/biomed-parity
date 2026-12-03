@@ -1,6 +1,6 @@
 """Multilevel Gaussian meta-regression with known sampling covariance."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from numbers import Real
 from typing import Literal
@@ -43,6 +43,10 @@ class _MetaFitInputs:
     test: str
     dfs: str | Array
     reestimation_supported: bool = True
+    structured_refit: Callable[
+        ["MetaMultilevelResult", Array, NDArray[np.bool_]],
+        tuple["MetaMultilevelResult", dict[str, Array], dict[str, float]],
+    ] | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)

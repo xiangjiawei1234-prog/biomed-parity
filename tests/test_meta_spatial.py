@@ -132,8 +132,7 @@ def test_spatial_fit_retains_inference_and_conditional_deletion():
     np.testing.assert_allclose(
         prediction.prediction_standard_errors**2, prediction.standard_errors**2 + result.tau2,
     )
-    with pytest.raises(ValueError, match="use reestimate=False"):
-        meta_influence(result.fit, cluster=block)
     diagnostics = meta_influence(result.fit, cluster=block, reestimate=False)
     assert diagnostics.labels == tuple(range(1, 13))
     assert not diagnostics.failed_cases
+    assert not diagnostics.deleted_parameters

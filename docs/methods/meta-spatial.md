@@ -35,7 +35,7 @@ print(result.tau2, result.tau2_interval, result.fit.inference.confidence_interva
 
 `tau2` 是空间方差，`rho` 与距离使用同一单位。设为 `None` 的参数由 ML 或 REML 估计。给定距离参数时优化方差。估计距离参数时，在对数尺度搜索方差分量的剖面似然，并比较零和无穷的边界。零距离参数下，同组不同位置的空间效应独立。无穷距离参数下，空间项退化为分组随机截距。估计方差为零时，空间相关系数和待估距离参数返回 `NaN`。当组内无正距离，或空间方差为正且剖面似然在数值上持平时，接口报告距离参数不可识别。Python 要求随机效应相关矩阵半正定。对可能产生不定相关矩阵的距离与核组合逐组检查，并在拟合时搜索半正定范围。
 
-可通过 `moderators` 加入调节变量，通过 `random_intercepts` 或 `covariance_components` 加入额外的随机截距或已知协方差核。`fixed_variances` 为额外项固定方差。结果的 `random_covariance` 和 `random_correlation` 按观测行排列。其 `fit` 提供固定效应推断、边际协方差和对数似然，可继续用于多层预测及条件删除诊断。删除时需要重新估计的空间距离参数仍待扩展。 [多层回归](meta-multilevel.md) · [预测](meta-prediction.md) · [影响诊断](meta-influence.md)
+可通过 `moderators` 加入调节变量，通过 `random_intercepts` 或 `covariance_components` 加入额外的随机截距或已知协方差核。`fixed_variances` 为额外项固定方差。结果的 `random_covariance` 和 `random_correlation` 按观测行排列。其 `fit` 提供固定效应推断、边际协方差和对数似然，可继续用于多层预测及删除诊断。删除诊断默认重估待估的空间参数和额外方差。 [多层回归](meta-multilevel.md) · [预测](meta-prediction.md) · [影响诊断](meta-influence.md)
 
 ## 方差与距离的剖面似然区间
 
@@ -49,7 +49,7 @@ R 4.5.3 和 metafor 5.0-1 的九个人工场景覆盖五种核、ML 与 REML、�
 
 另有七组对照覆盖最大坐标距离、三维曼哈顿距离、跨日期变更线的 WGS84 距离、带重复站点和未用站点的命名矩阵，以及自定义加权 Minkowski 距离。WGS84 参考使用 sp 2.2-3。四组使用 `confint.rma.mv` 核对 90% 区间，覆盖联合估计、固定距离、固定空间方差，以及交叉随机截距方差。两个曼哈顿距离场景中，R 报告距离下限低于可搜索范围。本地剖面在零距极限仍在置信集合内，返回下限 0。其余区间端点在本机主要环境中的最大绝对偏差低于 `1.1e-10`。 [用例](../../validation/meta_spatial_distances/cases.json) · [R 对照脚本](../../validation/meta_spatial_distances/oracle.R) · [参考结果](../../validation/meta_spatial_distances/expected.json)
 
-多个空间项的联合拟合与删除重估仍待验收。
+其中两个场景另核对 20 次逐组删除重估，覆盖交叉随机截距的联合估计和已知空间方差下的距离估计。多个空间项的联合拟合仍待验收。
 
 ```sh
 R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 python -m pytest -q -W error \

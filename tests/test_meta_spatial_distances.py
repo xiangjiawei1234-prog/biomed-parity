@@ -8,6 +8,7 @@ import pytest
 from scipy.optimize import brentq
 from scipy.spatial.distance import cdist
 
+from biomed_parity.meta_influence import meta_influence
 from biomed_parity.meta_spatial import meta_spatial
 
 
@@ -92,6 +93,31 @@ def _check(case, reference):
             assert 0 < lower
             lower = 0
         np.testing.assert_allclose(actual, [lower, upper], rtol=2e-6, atol=5e-8)
+    if case.get("influence"):
+        _check_influence(result.fit, reference["influence"], case.get("extra", False))
+
+
+def _check_influence(fit, reference, extra):
+    groups = np.repeat(np.arange(1, 11), 6)
+    result = meta_influence(fit, cluster=groups)
+    assert result.labels == tuple(range(1, 11))
+    assert not result.failed_cases
+    update = np.asarray(reference["deleted"])
+    updated = {
+        "coefficients": (result.deleted_coefficients, update[:, :3]),
+        "tau2": (result.deleted_variances[:, result.variance_names.index("spatial")], update[:, 3]),
+        "rho": (result.deleted_parameters["rho"], update[:, 4]),
+    }
+    if extra:
+        updated["sigma2"] = (result.deleted_variances[:, result.variance_names.index("region")], update[:, 5])
+    for key, (actual, expected) in updated.items():
+        np.testing.assert_allclose(actual, expected, rtol=4e-6, atol=4e-7, err_msg=key)
+    for key, actual in {
+        "cook": result.cooks_distance, "dfbetas": result.dfbetas,
+        "studentized": result.studentized_residuals, "standard_errors": result.residual_standard_errors,
+        "cluster_chi_squared": result.cluster_chi_squared,
+    }.items():
+        np.testing.assert_allclose(actual, reference[key], rtol=4e-6, atol=4e-7, err_msg=key)
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case["id"])
@@ -160,6 +186,32 @@ def test_profile_intervals_handle_unbounded_limits_and_unidentified_range():
     lower, upper = grouped.rho_interval
     assert 0 < lower < 10
     assert upper == np.inf
+
+
+def test_deletion_recomputes_callable_distances_and_preserves_inestimable_cases():
+    groups = np.repeat(np.arange(4), 4)
+    sites = np.tile(np.arange(4), 4)
+    cluster = np.tile([5, 1, 1, 1], 4)
+    effects = np.random.default_rng(99).normal(size=16)
+    row_counts = []
+
+    def distance(x):
+        row_counts.append(len(x))
+        return np.abs(x - x.T)
+
+    callback = meta_spatial(effects, [.3] * 16, sites, groups=groups, distance=distance, tau2=.7)
+    levels = np.array([3, 0, 2, 1])
+    named = meta_spatial(effects, [.3] * 16, groups=groups, tau2=.7,
+                         distance_matrix=np.abs(levels[:, None] - levels),
+                         location_ids=sites, distance_levels=levels)
+    first = meta_influence(callback.fit, cluster=cluster)
+    second = meta_influence(named.fit, cluster=cluster)
+    assert row_counts == [16, 12, 4]
+    assert first.labels == second.labels == (5, 1)
+    assert first.failed_cases == second.failed_cases == (1,)
+    assert np.isnan(first.deleted_parameters["rho"][1])
+    np.testing.assert_array_equal(first.deleted_parameters["rho"], second.deleted_parameters["rho"])
+    np.testing.assert_allclose(first.cooks_distance, second.cooks_distance, equal_nan=True)
 
 
 @pytest.mark.parametrize(("options", "message"), [

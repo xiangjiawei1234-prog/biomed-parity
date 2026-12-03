@@ -7,7 +7,7 @@ from numbers import Real
 from typing import Literal
 
 import numpy as np
-from numpy.typing import ArrayLike
+from numpy.typing import ArrayLike, NDArray
 from scipy.optimize import brentq, minimize_scalar
 from scipy.special import expit
 from scipy.stats import chi2
@@ -154,6 +154,50 @@ class _SpatialGeometry:
     def require_psd(self, correlation):
         if any(np.linalg.eigvalsh(correlation[block])[0] < -1e-10 for block in self.psd_blocks):
             raise ValueError("the spatial correlation matrix must be positive semidefinite")
+
+
+@dataclass(frozen=True)
+class _SpatialRefit:
+    structure: SpatialStructure
+    groups: NDArray[np.intp]
+    coordinates: Array | None
+    distance: SpatialDistance | Callable[[Array], ArrayLike]
+    distance_matrix: Array | None
+    matrix_indices: NDArray[np.intp] | None
+    name: str
+    tau2: float | None
+    fixed_variances: dict[str, float]
+
+    def __call__(self, fit, effects, keep):
+        inputs = fit._fit_inputs
+        subset = np.ix_(keep, keep)
+        if self.coordinates is not None:
+            locations = {"coordinates": self.coordinates[keep], "distance": self.distance}
+        elif self.matrix_indices is None:
+            locations = {"distance_matrix": self.distance_matrix[subset]}
+        else:
+            locations = {
+                "distance_matrix": self.distance_matrix,
+                "location_ids": self.matrix_indices[keep],
+                "distance_levels": np.arange(len(self.distance_matrix)),
+            }
+        model = meta_spatial(
+            effects[keep], inputs.sampling[subset], groups=self.groups[keep], structure=self.structure,
+            tau2=self.tau2, moderators=fit._design[keep, int(inputs.intercept):], intercept=inputs.intercept,
+            random_intercepts={name: labels[keep] for name, labels in inputs.groups.items()},
+            covariance_components={name: kernel[subset] for name, kernel in inputs.kernels.items() if name != self.name},
+            fixed_variances=self.fixed_variances, method=fit.method, test=inputs.test, dfs=inputs.dfs,
+            confidence_level=fit.confidence_level, tested_coefficients=fit._tested, **locations,
+        )
+        source_sites = self.coordinates
+        if self.distance_matrix is not None:
+            source_sites = np.arange(len(self.groups)) if self.matrix_indices is None else self.matrix_indices
+        geometry = _SpatialGeometry(source_sites, self.distance_matrix, self.groups, self.structure, self.distance)
+        log_range = -np.inf if model.rho == 0 or np.isnan(model.rho) else np.log(model.rho)
+        correlation = geometry.correlation(log_range)
+        if model.tau2 > 0:
+            geometry.require_psd(correlation)
+        return model.fit, {self.name: correlation}, {"rho": model.rho}
 
 
 def _range_evaluator(geometry, objective, projection, extra):
@@ -357,7 +401,7 @@ def meta_spatial(
     size = len(y)
     design, design_scale = _design_matrix(moderators, size, intercept)
     sampling = _covariance(sampling_covariance, size, "sampling_covariance", vector=True)
-    matrix = None
+    matrix = coordinate_data = None
     if distance_matrix is not None:
         if coordinates is not None or distance != "euclidean":
             raise ValueError("provide either distance_matrix or coordinates with a distance method")
@@ -379,6 +423,7 @@ def meta_spatial(
             sites[:, 0] = _wrap_longitudes(sites[:, 0])
             sites[np.abs(sites[:, 1]) == 90, 0] = 0
         location_keys = sites
+        coordinate_data = sites
         if custom_distance:
             matrix, sites = _distance_matrix_inputs(distance(sites.copy()), None, None, size)
     blocks = np.zeros(size, dtype=np.intp) if groups is None else _codes(groups, size, "groups")
@@ -386,7 +431,8 @@ def meta_spatial(
     names, intercepts, extra, fixed = _random_components(
         size, random_intercepts, covariance_components, fixed_variances,
     )
-    fixed_at_fit = {name: float(value) for name, value in zip(names, fixed, strict=True) if np.isfinite(value)}
+    original_fixed = {name: float(value) for name, value in zip(names, fixed, strict=True) if np.isfinite(value)}
+    fixed_at_fit = original_fixed.copy()
     spatial_name = "spatial"
     while spatial_name in names:
         spatial_name = "_" + spatial_name
@@ -424,9 +470,13 @@ def meta_spatial(
         profile=profile and not estimated_range,
     )
     if estimated_range:
+        refit = _SpatialRefit(
+            structure, blocks, coordinate_data, distance, matrix, sites if location_ids is not None else None,
+            spatial_name, tau2, original_fixed,
+        )
         fit = replace(
             fit, _estimated_variances=int(np.isnan(fixed).sum()) + int(tau2 is None) + 1,
-            _fit_inputs=replace(fit._fit_inputs, reestimation_supported=False),
+            _fit_inputs=replace(fit._fit_inputs, structured_refit=refit),
         )
     spatial_variance = fit.variance_components[spatial_name]
     fitted_range = np.nan if rho is None and spatial_variance == 0 else float(np.exp(log_range))

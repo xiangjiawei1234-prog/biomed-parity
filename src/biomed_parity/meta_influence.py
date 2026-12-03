@@ -1,6 +1,6 @@
 """Case deletion and leverage diagnostics for multilevel meta-regression."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
@@ -26,6 +26,7 @@ class MetaInfluence:
     cluster_chi_squared: NDArray[np.float64]
     cluster_df: NDArray[np.intp]
     failed_cases: tuple
+    deleted_parameters: dict[str, NDArray[np.float64]] = field(default_factory=dict)
 
 
 def _inverse_information(design, decomposition):
@@ -67,34 +68,38 @@ def _fixed_gls(effects, design, covariance, test):
     return beta / scale, fixed_covariance
 
 
-def _marginal_covariance(inputs, variances):
+def _marginal_covariance(inputs, variances, updated_kernels):
     covariance = inputs.sampling.copy()
     for name, labels in inputs.groups.items():
         covariance += variances[name] * (labels[:, None] == labels)
     for name, kernel in inputs.kernels.items():
-        covariance += variances[name] * kernel
+        covariance += variances[name] * updated_kernels.get(name, kernel)
     return covariance
 
 
 def _delete(fit, inputs, effects, keep, reestimate):
     if reestimate and fit._estimated_variances:
-        subset = np.ix_(keep, keep)
-        model = meta_multilevel(
-            effects[keep], inputs.sampling[subset],
-            moderators=fit._design[keep, int(inputs.intercept):], intercept=inputs.intercept,
-            random_intercepts={name: labels[keep] for name, labels in inputs.groups.items()},
-            covariance_components={name: kernel[subset] for name, kernel in inputs.kernels.items()},
-            fixed_variances=inputs.fixed_variances, method=fit.method, test=inputs.test, dfs=inputs.dfs,
-        )
-        marginals = _marginal_covariance(inputs, model.variance_components)
+        if inputs.structured_refit is None:
+            subset = np.ix_(keep, keep)
+            model = meta_multilevel(
+                effects[keep], inputs.sampling[subset],
+                moderators=fit._design[keep, int(inputs.intercept):], intercept=inputs.intercept,
+                random_intercepts={name: labels[keep] for name, labels in inputs.groups.items()},
+                covariance_components={name: kernel[subset] for name, kernel in inputs.kernels.items()},
+                fixed_variances=inputs.fixed_variances, method=fit.method, test=inputs.test, dfs=inputs.dfs,
+            )
+            kernels, parameters = {}, {}
+        else:
+            model, kernels, parameters = inputs.structured_refit(fit, effects, keep)
+        marginals = _marginal_covariance(inputs, model.variance_components, kernels)
         _, covariance = _fixed_gls(effects, fit._design, marginals, inputs.test)
-        return model.coefficients, model.inference.covariance, model.variance_components, marginals, covariance
+        return model.coefficients, model.inference.covariance, model.variance_components, marginals, covariance, parameters
 
     beta, covariance = _fixed_gls(
         effects[keep], fit._design[keep], fit.marginal_covariance[np.ix_(keep, keep)],
         "z" if inputs is None else inputs.test,
     )
-    return beta, covariance, fit.variance_components, fit.marginal_covariance, fit.inference.covariance
+    return beta, covariance, fit.variance_components, fit.marginal_covariance, fit.inference.covariance, {}
 
 
 def _cases(cluster, size):
@@ -124,6 +129,7 @@ def meta_influence(
     deletion. Set reestimate=False for conditional diagnostics holding the
     original marginal covariance fixed. An inestimable deletion returns
     NaN diagnostics while preserving the case and observation alignment.
+    Re-estimated structure parameters are available in ``deleted_parameters``.
     """
     if not isinstance(fit, MetaMultilevelResult):
         raise ValueError("fit must be a MetaMultilevelResult")
@@ -149,12 +155,15 @@ def meta_influence(
     cook, chi_squared = np.full(k, np.nan), np.full(k, np.nan)
     dfbetas, betas = np.full((k, p), np.nan), np.full((k, p), np.nan)
     deleted_variance = np.full((k, len(variance_names)), np.nan)
+    deleted_parameters = {}
     residual, se = np.full(n, np.nan), np.full(n, np.nan)
     failure = []
     for i, label in enumerate(labels):
         omitted = codes == i
         try:
-            beta, coef_cov, variances, marginal, full_cov = _delete(fit, inputs, effects, ~omitted, reestimate)
+            beta, coef_cov, variances, marginal, full_cov, parameters = _delete(
+                fit, inputs, effects, ~omitted, reestimate,
+            )
             omitted_x = design[omitted]
             error = effects[omitted] - np.einsum("ij,j->i", omitted_x, beta)
             covariance = marginal[np.ix_(omitted, omitted)] + omitted_x @ coef_cov @ omitted_x.T
@@ -165,6 +174,10 @@ def meta_influence(
         delta = fit.coefficients - beta
         betas[i] = beta
         deleted_variance[i] = [variances[name] for name in variance_names]
+        for name, value in parameters.items():
+            if name not in deleted_parameters:
+                deleted_parameters[name] = np.full(k, np.nan)
+            deleted_parameters[name][i] = value
         with np.errstate(divide="ignore", invalid="ignore"):
             dfbetas[i] = delta / np.sqrt(np.diag(full_cov))
         cook[i] = delta[tested] @ cho_solve(cook_decomposition, delta[tested])
@@ -172,5 +185,5 @@ def meta_influence(
         chi_squared[i] = error @ cho_solve(factor, error)
     return MetaInfluence(
         labels, codes, cook, dfbetas, betas, deleted_variance, variance_names, residual, se,
-        residual / se, chi_squared, np.bincount(codes), tuple(failure),
+        residual / se, chi_squared, np.bincount(codes), tuple(failure), deleted_parameters,
     )
