@@ -1,10 +1,12 @@
 """Fixed variances and correlations of outcome covariance terms."""
 
-from numbers import Real
+from numbers import Integral, Real
 
 import numpy as np
 from scipy.linalg import null_space, orth
 from scipy.optimize import minimize
+
+from .meta_multilevel import _group_fixed_values
 
 
 class InfeasibleOutcomeCorrelation(ValueError):
@@ -25,24 +27,77 @@ def _components(values, count, name):
     return result
 
 
-def outcome_fixed_parameters(model, variances, correlations):
+def outcome_variance_groups(labels, count):
+    if labels is None:
+        return np.arange(count, dtype=np.intp)
+    groups = np.atleast_1d(np.asarray(labels, dtype=object))
+    if groups.shape != (count,):
+        raise ValueError(f"variance_groups must provide {count} label(s)")
+    index = {}
+    codes = []
+    for position, label in enumerate(groups):
+        if label is not None and (
+            not isinstance(label, (str, Integral)) or isinstance(label, (bool, np.bool_)) or label == ""
+        ):
+            raise ValueError("variance_groups must contain nonempty strings, integers or None")
+        key = (label is None, position if label is None else label)
+        codes.append(index.setdefault(key, len(index)))
+    return np.asarray(codes, dtype=np.intp)
+
+
+def outcome_fixed_parameters(model, variances, correlations, *, variance_groups=None):
     unstructured = model.structure == "UN"
     count = model.size * (model.size - 1) // 2 if unstructured else int(model.correlated)
     variance = _components(variances, model.scale_count, "variances")
     correlation = _components(correlations, count, "correlations")
+    if np.any(variance < 0):
+        raise ValueError("fixed variances must be nonnegative")
+    if variance_groups is not None:
+        membership = outcome_variance_groups(variance_groups, model.scale_count)
+        variance = _group_fixed_values(variance, membership, len(np.unique(membership)))[membership]
     return variance, correlation
 
 
-def constrain_outcome_structure(model, variances, correlations, scale, *, car_at_normalized_lag=False):
-    variance, correlation = outcome_fixed_parameters(model, variances, correlations)
-    if np.isnan(variance).all() and np.isnan(correlation).all():
+def constrain_outcome_structure(model, variances, correlations, scale, *, variance_groups=None, car_at_normalized_lag=False):
+    variance, correlation = outcome_fixed_parameters(model, variances, correlations, variance_groups=variance_groups)
+    membership = outcome_variance_groups(variance_groups, model.scale_count)
+    free_groups = membership[np.isnan(variance)]
+    tied = len(np.unique(free_groups)) < len(free_groups)
+    if not tied and np.isnan(variance).all() and np.isnan(correlation).all():
         return model
-    if np.any(variance < 0):
-        raise ValueError("fixed variances must be nonnegative")
     standard_deviations = np.sqrt(variance) / np.sqrt(scale)
     if model.structure == "UN":
-        return _FixedUnstructured(model, standard_deviations, correlation)
-    return _FixedStructure(model, standard_deviations, correlation, car_at_normalized_lag)
+        constrained = _FixedUnstructured(model, standard_deviations, correlation)
+    else:
+        constrained = _FixedStructure(model, standard_deviations, correlation, car_at_normalized_lag)
+    return _TiedVariances(constrained, free_groups) if tied else constrained
+
+
+class _TiedVariances:
+    def __init__(self, model, free_groups):
+        self.model = model
+        self.rows, self.cols = model.rows, model.cols
+        self.autoregressive = model.autoregressive
+        self.needs_psd = getattr(model, "needs_psd", False)
+        if hasattr(model, "active_levels"):
+            self.active_levels = model.active_levels
+        codes = np.r_[free_groups, np.arange(len(model.bounds) - len(free_groups)) + max(free_groups) + 1]
+        index = {}
+        self.membership = np.array([index.setdefault(code, len(index)) for code in codes])
+        self.representatives = np.unique(self.membership, return_index=True)[1]
+        self.bounds = [model.bounds[i] for i in self.representatives]
+
+    def start(self, scale, correlation):
+        return self.model.start(scale, correlation)[self.representatives]
+
+    def psd_values(self, parameters):
+        return self.model.psd_values(parameters[self.membership])
+
+    def evaluate(self, parameters):
+        covariance, jacobian = self.model.evaluate(parameters[self.membership])
+        derivatives = np.zeros((len(parameters), *jacobian.shape[1:]))
+        np.add.at(derivatives, self.membership, jacobian)
+        return covariance, derivatives
 
 
 class _FixedStructure:

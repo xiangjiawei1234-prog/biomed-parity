@@ -408,13 +408,17 @@ def _group_variance_components(names, components, fixed, variance_groups):
     merged = np.zeros((len(index), *components.shape[1:]))
     for target, kernel in zip(membership, components, strict=True):
         merged[target] += kernel
-    combined_fixed = np.full(len(merged), np.nan)
-    for i in range(len(merged)):
+    return merged, _group_fixed_values(fixed, membership, len(index)), membership
+
+
+def _group_fixed_values(fixed, membership, count):
+    combined_fixed = np.full(count, np.nan)
+    for i in range(count):
         anchors = fixed[(membership == i) & np.isfinite(fixed)]
         if len(anchors):
-            maximum = anchors.max()
+            maximum = np.max(np.abs(anchors))
             combined_fixed[i] = maximum * np.mean(anchors / maximum) if maximum else 0.0
-    return merged, combined_fixed, membership
+    return combined_fixed
 
 
 def meta_multilevel(

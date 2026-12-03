@@ -231,7 +231,8 @@
         "空间方差、距离和额外方差分量的剖面似然区间，兼顾固定参数与边界",
         "空间项及额外随机截距的删除重估，含删后距离、Cook 距离、DFBETAS 与删除残差",
         "空间项与结局协方差或随机斜率的混合拟合、多个空间项的联合估计、剖面区间与删除重估",
-        "多层及混合模型中随机截距与已知协方差核的共享方差，含固定值传播、剖面区间和删除重估"
+        "多层及混合模型中随机截距与已知协方差核的共享方差，含固定值传播、剖面区间和删除重估",
+        "同一结局项的方差等值约束，含固定值传播、共享区间和整结局删除"
       ],
       "evidence": [
         "docs/methods/meta-reml.md",
@@ -252,10 +253,11 @@
         "docs/methods/meta-spatial.md",
         "validation/meta_spatial_distances/expected.json",
         "validation/meta_mixed_spatial/expected.json",
-        "validation/meta_variance_groups/expected.json"
+        "validation/meta_variance_groups/expected.json",
+        "validation/meta_outcome_variance_groups/expected.json"
       ],
       "remaining": [
-        "结局和随机斜率协方差内部参数的等值约束与稀疏拟合"
+        "结局相关参数与随机斜率协方差内部参数的等值约束，以及稀疏拟合"
       ]
     },
     "survey-complex-design": {

@@ -10,7 +10,7 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 from scipy.optimize import minimize
 
-from ._meta_outcome_constraints import constrain_outcome_structure, outcome_fixed_parameters
+from ._meta_outcome_constraints import constrain_outcome_structure, outcome_fixed_parameters, outcome_variance_groups
 from ._meta_outcome_profiles import (
     MetaOutcomeInterval, OutcomeParameter, outcome_parameter_estimates, outcome_profile_intervals,
 )
@@ -51,6 +51,7 @@ class MetaOutcomeTerm:
     outcome_levels: ArrayLike | None = None
     variances: ArrayLike | None = None
     correlations: ArrayLike | None = None
+    variance_groups: ArrayLike | None = None
 
 
 @dataclass(frozen=True)
@@ -72,7 +73,7 @@ class _OutcomeLayout:
 class _OutcomeRefit:
     layouts: dict[str, _OutcomeLayout]
     structures: dict[str, str]
-    constraints: dict[str, tuple[Array, Array]]
+    constraints: dict[str, tuple[Array, Array, ArrayLike | None]]
     autoregressive_correlations: dict[str, float]
     fixed_variances: dict[str, float]
     slope_refit: "_SlopeRefit | None" = None
@@ -158,13 +159,21 @@ def _outcomes(values, levels, n, *, allow_unused=False):
     return ordered, np.array([lookup[label] for label in labels], dtype=np.intp)
 
 
-def _deletion_constraints(model, layout, variance, correlation):
+def _deletion_constraints(model, layout, variance, correlation, variance_groups):
     membership = np.zeros((layout.studies.max() + 1, model.size), dtype=bool)
     membership[layout.studies, layout.outcomes] = True
     counts = membership.sum(axis=0)
     paired = membership.T @ membership
     if not model.common_scale:
-        variance[(counts == 0) | ((counts == 1) & np.isnan(variance))] = 0.0
+        if variance_groups is None:
+            variance[(counts == 0) | ((counts == 1) & np.isnan(variance))] = 0.0
+        else:
+            groups = outcome_variance_groups(variance_groups, model.scale_count)
+            for group in np.unique(groups):
+                same_variance = groups == group
+                group_count = np.count_nonzero(membership[:, same_variance].any(axis=1))
+                if group_count == 0 or (group_count == 1 and np.isnan(variance[same_variance]).all()):
+                    variance[same_variance] = 0.0
     if model.structure == "UN":
         rows, cols = np.triu_indices(model.size, 1)
         absent = (counts[rows] == 0) | (counts[cols] == 0)
@@ -429,6 +438,7 @@ def meta_multivariate(
     structure: OutcomeStructure = "UN",
     variances: ArrayLike | None = None,
     correlations: ArrayLike | None = None,
+    outcome_variance_labels: ArrayLike | None = None,
     moderators: ArrayLike | None = None,
     intercept: bool = True,
     random_intercepts: Mapping[str, ArrayLike] | None = None,
@@ -452,6 +462,7 @@ def meta_multivariate(
     By default outcomes are ordered by first occurrence in the inputs.
     Supply ``variances`` and ``correlations`` to fix outcome parameters.
     Entries of ``None`` or ``NaN`` are estimated.
+    Repeated ``outcome_variance_labels`` share one outcome variance.
     Set ``profile=True`` for likelihood-ratio intervals, or select outcome
     parameters by kind and zero-based index, e.g. ``[("correlation", 0)]``.
     """
@@ -461,7 +472,8 @@ def meta_multivariate(
     selected = profile if isinstance(profile, (bool, np.bool_)) else {term_name: profile}
     result = meta_multivariate_terms(
         effects, sampling_covariance,
-        {term_name: MetaOutcomeTerm(studies, outcomes, structure, outcome_levels, variances, correlations)},
+        {term_name: MetaOutcomeTerm(studies, outcomes, structure, outcome_levels, variances, correlations,
+                                    outcome_variance_labels)},
         moderators=moderators, intercept=intercept, random_intercepts=random_intercepts,
         covariance_components=covariance_components, fixed_variances=fixed_variances, variance_groups=variance_groups,
         method=method,
@@ -500,7 +512,9 @@ def meta_multivariate_terms(
     Each term contributes covariance for outcome pairs within the same
     group. Group and outcome labels can differ between terms. Fixed
     heterogeneous variances follow the outcome order. Fixed UN correlations
-    use column-wise order below the diagonal.
+    use column-wise order below the diagonal. Repeat a label in a term's
+    ``variance_groups`` to share an outcome variance, with ``None`` for
+    independently estimated variances.
     Named ``random_slopes`` add grouped random coefficients to the same
     likelihood. Their covariance parameters use their original design units.
     ``spatial_terms`` adds named distance-based covariance matrices, with
@@ -609,12 +623,13 @@ def meta_multivariate_terms(
             contained.extend((block, _codes(zip(block, site, strict=True), size, "spatial locations")))
     configured, constraints = [], {}
     for model, (name, term) in zip(models, outcome_terms.items(), strict=True):
-        variance, correlation = outcome_fixed_parameters(model, term.variances, term.correlations)
+        labels = term.variance_groups
+        variance, correlation = outcome_fixed_parameters(model, term.variances, term.correlations, variance_groups=labels)
         layout = layouts[name]
         if isinstance(term, _ReducedOutcomeTerm):
-            variance, correlation = _deletion_constraints(model, layout, variance, correlation)
-        constraints[name] = (variance, correlation)
-        adapted = constrain_outcome_structure(model, variance, correlation, scale)
+            variance, correlation = _deletion_constraints(model, layout, variance, correlation, labels)
+        constraints[name] = (variance, correlation, None if labels is None else tuple(np.atleast_1d(np.asarray(labels, dtype=object))))
+        adapted = constrain_outcome_structure(model, variance, correlation, scale, variance_groups=labels)
         if adapted.autoregressive:
             outcome = layout.outcomes
             within = layout.within()
