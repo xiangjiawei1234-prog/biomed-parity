@@ -30,6 +30,7 @@ def _design(case):
         active=case["active"], upper_boundaries=case["upper"],
         lower_boundaries=np.asarray(case["lower"], dtype=float), spending=case.get("spending", "hsd"),
         binding=case.get("binding", False), convention=case["convention"], beta=case["beta"],
+        enrollment_multiple=case.get("enrollment_multiple"),
     )
 
 
@@ -39,7 +40,11 @@ def _check_case(case, expected):
     operating = result.operating_characteristics
     reference_operating = expected["operating_characteristics"]
     assert result.target_power == expected["target_power"]
-    assert result.power == pytest.approx(result.target_power, abs=8e-6)
+    if "integer" in expected:
+        assert result.planned_enrollment == expected["integer"]["enrollment"]
+        assert result.power >= result.target_power > expected["integer"]["previous_power"]
+    else:
+        assert result.power == pytest.approx(result.target_power, abs=8e-6)
     assert result.accrual_multiplier == pytest.approx(expected["multiplier"], rel=3e-4)
     assert result.sample_size == pytest.approx(baseline["n"][-1], rel=3e-4)
 
@@ -81,6 +86,17 @@ def test_maxcombo_design_matches_r_snapshot(case):
     _check_case(case, EXPECTED[case["id"]])
 
 
+def _integer_cases():
+    targets = json.loads((FIXTURES / "integer-targets.json").read_text())
+    return [{**case, "enrollment_multiple": targets[case["id"]]} for case in CASES if case["id"] in targets]
+
+
+@pytest.mark.parametrize("case", _integer_cases(), ids=lambda case: case["id"])
+def test_maxcombo_integer_enrollment_matches_r_snapshot(case):
+    expected = {row["id"]: row for row in json.loads((FIXTURES / "integer-expected.json").read_text())["cases"]}
+    _check_case(case, expected[case["id"]])
+
+
 @pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="live R parity is opt-in")
 def test_maxcombo_design_matches_live_r():
     env = os.environ.copy()
@@ -101,6 +117,12 @@ def test_maxcombo_design_matches_live_r():
     outcomes = {row["id"]: row for row in json.loads(read.stdout)["cases"]}
     for case in CASES:
         _check_case(case, outcomes[case["id"]])
+    read = subprocess.run(
+        ["Rscript", "--vanilla", str(FIXTURES / "oracle.R"), str(FIXTURES / "cases.json"), str(FIXTURES / "integer-targets.json")],
+        env=env, capture_output=True, check=True, text=True, timeout=120,
+    )
+    for case, reference in zip(_integer_cases(), json.loads(read.stdout)["cases"], strict=True):
+        _check_case(case, reference)
 
 
 @pytest.mark.parametrize("target", [.4, .75])

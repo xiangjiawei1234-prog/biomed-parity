@@ -1,9 +1,17 @@
 # Independent calendar and sample-size equations, plus public gsDesign2 checks.
 args <- commandArgs(trailingOnly = TRUE)
-if (length(args) != 1L) stop("usage: Rscript oracle.R cases.json")
+if (!length(args) || length(args) > 2L) stop("usage: Rscript oracle.R cases.json [integer-targets.json]")
 base_oracle <- file.path(dirname(args[1]), "..", "group_sequential_weighted_logrank", "oracle.R")
 source(base_oracle)
 cases <- jsonlite::read_json(args[1], simplifyVector = FALSE)
+if (length(args) == 2L) {
+    targets <- jsonlite::read_json(args[2L])
+    cases <- lapply(Filter(function(case) case$id %in% names(targets), cases), function(case) {
+        case$enrollment_multiple <- targets[[case$id]]
+        case$compare_upstream <- FALSE
+        case
+    })
+}
 
 schedule <- function(case) {
     times <- unlist(case$analysis_times)
@@ -45,9 +53,17 @@ independent_design <- function(case) {
     upper <- 1
     while (efficacy(upper) < 1 - case$beta) upper <- 2 * upper
     factor <- uniroot(function(f) efficacy(f) - (1 - case$beta), c(1e-9, upper), tol = 1e-11)$root
+    integer <- NULL
+    if (!is.null(case$enrollment_multiple)) {
+        unit <- case$enrollment_multiple / tail(base$n, 1L)
+        steps <- ceiling(factor / unit)
+        factor <- steps * unit
+        integer <- list(enrollment = steps * case$enrollment_multiple, previous_power = as.numeric(efficacy((steps - 1L) * unit)))
+    }
     information <- scale(factor)
-    list(multiplier = factor, information = information,
-         power = independent_power(information, settings))
+    result <- list(multiplier = factor, information = information, power = independent_power(information, settings))
+    if (!is.null(integer)) result$integer <- integer
+    result
 }
 
 package_design <- function(case) {

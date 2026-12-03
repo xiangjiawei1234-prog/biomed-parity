@@ -29,7 +29,7 @@
 | --- | --- |
 | 竞争风险 | 已对照 K 折、袋外、留一/留对评分、ROC 切点和公共网格汇总，以及同队列重拟合、表观联合方差和乐观度校正。连续近邻校准已加入重拟合、固定原带宽和共同风险网格，同时覆盖同队列与独立外部队列。 |
 | 区间删失与样条生存 | 已对照 Turnbull、共同系数与分层基线的半参数 PH/PO、逐人延迟入组、病例及整群 Bootstrap 和整段同时带。六种参数基线及比例优势 I 样条已对照截断拟合和条件预测。继续核对非吸收多状态。 [半参数延迟入组](methods/interval-regression.md#延迟入组) · [比例优势 I 样条](methods/interval-odds-spline.md) |
-| 试验设计 | 已对照非比例风险加权 log-rank、MaxCombo 相关权重、越界概率和入组量反算，以及伤害界、无效花费和精确二项设计的最小整数事件数。已对照观察数据的单期和日历序贯 MaxCombo。已对照比例风险计划的整数事件和入组时点。继续核对阶段排序及非比例风险下的整数和自适应排期。[伤害边界](methods/group-sequential-harm.md) · [精确二项花费](methods/group-sequential-binomial-spending.md) |
+| 试验设计 | 已对照非比例风险加权 log-rank、MaxCombo 相关权重、越界概率和整数入组反算，以及伤害界、无效花费和精确二项设计的最小整数事件数。已对照观察数据的单期和日历序贯 MaxCombo，以及比例风险计划的整数事件日历。继续核对阶段排序及非比例风险的事件触发与自适应排期。 [伤害边界](methods/group-sequential-harm.md) · [精确二项花费](methods/group-sequential-binomial-spending.md) |
 | 诊断准确性 | 已对照经验与平滑曲线、全曲线置换检验、函数型和参数密度、自动带宽、旧版坐标网格，以及多曲线绘图和逐点置信区间。[ROC 绘图](methods/roc-plot.md) |
 | 临床预测 | 在二元惩罚拟合、加权网格和连续优化、样条、校准及列线图基础上扩展变量选择、整群重抽样区间与图形工作流。 |
 | 证据综合 | 已对照结局项、连续随机斜率及多个空间项的混合拟合，覆盖部分固定参数、剖面区间及删除重估。多层与混合模型支持随机截距与已知核共用方差，结局和连续随机斜率支持方差与相关的等值约束。标量方差分量已支持稀疏 ML/REML，继续处理结构化协方差的稀疏拟合。 [多结局模型](methods/meta-multivariate.md) · [空间随机效应](methods/meta-spatial.md) · [随机斜率](methods/meta-random-slopes.md) · [共享方差](methods/meta-multilevel.md#共享方差) |

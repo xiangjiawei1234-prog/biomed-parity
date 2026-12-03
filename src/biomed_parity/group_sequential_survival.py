@@ -295,6 +295,24 @@ def _with_accrual_scale(trial, scale):
     return replace(trial, accrual_rates=trial.accrual_rates * scale)
 
 
+def _validate_enrollment_multiple(value):
+    if value is not None and (
+        not isinstance(value, Integral) or isinstance(value, (bool, np.bool_)) or value <= 0
+    ):
+        raise ValueError("enrollment_multiple must be a positive integer")
+
+
+def _integer_accrual_multiplier(multiplier, baseline_enrollment, multiple):
+    if multiple is None:
+        return multiplier, None
+    sample_size = float(baseline_enrollment) * multiplier
+    if not np.isfinite(sample_size) or sample_size <= 0:
+        raise ValueError("integer sizing requires positive finite enrollment")
+    units = max(1, int(np.ceil(np.nextafter(sample_size / multiple, -np.inf))))
+    enrollment = int(multiple) * units
+    return enrollment / baseline_enrollment, enrollment
+
+
 def _event_information(counts, *, pool_strata):
     control, experimental = counts.control_events, counts.experimental_events
     if pool_strata:
@@ -610,9 +628,7 @@ def integer_survival_design(
     if enrollment_multiple is None:
         ratio = trial.allocation_ratio
         enrollment_multiple = int(ratio) + 1 if ratio.is_integer() else 1
-    if (not isinstance(enrollment_multiple, Integral) or isinstance(enrollment_multiple, (bool, np.bool_))
-            or enrollment_multiple <= 0):
-        raise ValueError("enrollment_multiple must be a positive integer")
+    _validate_enrollment_multiple(enrollment_multiple)
 
     stages = len(design.event_targets)
     original_target = float(design.event_targets[-1])

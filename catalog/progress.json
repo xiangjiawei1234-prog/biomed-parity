@@ -146,6 +146,7 @@
         "加权 log-rank 的自动无效界花费，含零假设与备择假设、约束性、独立花费时间及样本量重校准",
         "正态组序贯的主试验分项伤害概率，以及加权 log-rank 的单独伤害监测和零假设下尾花费",
         "从目标把握度反算共同入组率倍数、入组人数和逐期事件数，含固定日历或信息时间",
+        "非比例风险加权 log-rank 与固定日历 MaxCombo 的整数倍数入组和越界概率",
         "MaxCombo 零假设及备择协方差、任意期次活跃权重、越界概率和固定日历样本量反算",
         "观察数据的单期及嵌套多期 MaxCombo，含风险集并列处理、联合协方差与条件/累计花费",
         "gsPP 的期中效应后验加权及逐期预测疗效、下界越界与继续观察概率"
@@ -165,13 +166,15 @@
         "docs/methods/group-sequential-harm.md",
         "docs/methods/group-sequential-maxcombo.md",
         "docs/methods/group-sequential-maxcombo-design.md",
+        "validation/group_sequential_weighted_logrank_design/integer-expected.json",
+        "validation/group_sequential_maxcombo_design/integer-expected.json",
         "docs/methods/maxcombo-test.md",
         "docs/methods/maxcombo-sequential.md",
         "docs/methods/group-sequential-predictive.md"
       ],
       "remaining": [
         "精确二项其他阶段排序规则",
-        "非比例风险下双向备择漂移、自适应分析时点及整数入组规划"
+        "非比例风险下双向备择漂移，以及依据期中数据重估事件目标和分析时点"
       ]
     },
     "rms-clinical-modeling": {

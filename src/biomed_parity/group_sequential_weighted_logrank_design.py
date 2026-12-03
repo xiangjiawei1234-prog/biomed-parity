@@ -1,4 +1,4 @@
-"""Continuous sample size and event requirements for weighted log-rank trials."""
+"""Enrollment and event requirements for weighted log-rank trials."""
 
 from dataclasses import dataclass, replace
 from typing import Literal
@@ -9,7 +9,9 @@ from scipy.optimize import brentq
 
 from .group_sequential import _crossings, _information_vector
 from .group_sequential_spending import FutilitySpending, HarmSpending, SpendingFunction
-from .group_sequential_survival import SurvivalTrial, _scalar, _with_accrual_scale
+from .group_sequential_survival import (
+    SurvivalTrial, _integer_accrual_multiplier, _scalar, _validate_enrollment_multiple, _with_accrual_scale,
+)
 from .group_sequential_weighted_logrank import (
     FlemingHarringtonWeight,
     ModestLogrankWeight,
@@ -30,6 +32,7 @@ class WeightedLogrankDesign:
     information: WeightedLogrankInformation
     operating_characteristics: WeightedLogrankPower
     target_power: float
+    planned_enrollment: int | None = None
 
     @property
     def event_targets(self) -> NDArray[np.float64]:
@@ -133,6 +136,7 @@ def weighted_logrank_design(
     harm_boundaries: ArrayLike | None = None,
     harm_spending: HarmSpending | None = None,
     test_harm: bool | ArrayLike = True,
+    enrollment_multiple: int | None = None,
 ) -> WeightedLogrankDesign:
     """Solve one common accrual multiplier at fixed information/calendar timing.
 
@@ -145,8 +149,10 @@ def weighted_logrank_design(
 
     Drift must be nonnegative at each active analysis so that power is
     nondecreasing with enrollment, with positive drift at an efficacy look.
-    The returned enrollment and event projections are continuous expectations.
+    With an enrollment_multiple, round final enrollment up to an integer
+    multiple and recalculate the projections and stopping probabilities.
     """
+    _validate_enrollment_multiple(enrollment_multiple)
     times = _timeline(analysis_times, "analysis_times")
     fractions = (
         np.ones(1) if information_fractions is None else _information_vector(np.atleast_1d(information_fractions))
@@ -179,6 +185,9 @@ def weighted_logrank_design(
             return weighted_logrank_power(model, **options)
 
     multiplier = _accrual_multiplier(baseline, operating, alternative, target_power, recalibrate=recalibrate)
+    multiplier, enrollment = _integer_accrual_multiplier(
+        multiplier, baseline.counts.total_enrollment[-1], enrollment_multiple,
+    )
     with np.errstate(over="ignore", under="ignore"):
         scaled_trial = _with_accrual_scale(trial, multiplier)
     information = weighted_logrank_information(
@@ -186,4 +195,4 @@ def weighted_logrank_design(
     )
     achieved = weighted_logrank_power(information, **options, harm_boundaries=harm_boundaries,
                                      harm_spending=harm_spending, test_harm=test_harm)
-    return WeightedLogrankDesign(scaled_trial, multiplier, information, achieved, target_power)
+    return WeightedLogrankDesign(scaled_trial, multiplier, information, achieved, target_power, enrollment)

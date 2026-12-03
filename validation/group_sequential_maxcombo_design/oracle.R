@@ -1,6 +1,6 @@
 # Continuous accrual sizing using independent score and Gaussian integrations.
 args <- commandArgs(trailingOnly = TRUE)
-if (length(args) != 1L) stop("usage: Rscript oracle.R cases.json")
+if (!length(args) || length(args) > 2L) stop("usage: Rscript oracle.R cases.json [integer-targets.json]")
 validation <- dirname(dirname(args[1L]))
 source(file.path(validation, "group_sequential_weighted_logrank", "oracle.R"))
 source(file.path(validation, "group_sequential_maxcombo", "oracle.R"))
@@ -31,6 +31,13 @@ independent_design <- function(case) {
     high <- 1
     while (delta(high) < 0) high <- high * 2
     fit <- uniroot(delta, c(1e-4, high), tol = 1e-9)$root
+    integer <- NULL
+    if (!is.null(case$enrollment_multiple)) {
+        unit <- case$enrollment_multiple / as.numeric(tail(initial_projection$n, 1L))
+        steps <- ceiling(fit / unit)
+        fit <- steps * unit
+        integer <- list(enrollment = steps * case$enrollment_multiple, previous_power = delta((steps - 1L) * unit) + target)
+    }
     scaled_case <- initial_case
     scaled_case$accrual_rates <- scale_rates(initial_case$accrual_rates, fit)
     # Recompute at the fitted enrollment, checking the linear scaling against
@@ -43,8 +50,10 @@ independent_design <- function(case) {
         rates <- scaled_case$accrual_rates
         if (stratum_count > 1) as_matrix(rates)[, stratum] else as_vector(rates)
     }, numeric(length(as_vector(case$accrual_durations))))
-    list(multiplier = fit, target_power = target, accrual_rates = accrual_rates,
-         information = projection, operating_characteristics = operating)
+    result <- list(multiplier = fit, target_power = target, accrual_rates = accrual_rates,
+                   information = projection, operating_characteristics = operating)
+    if (!is.null(integer)) result$integer <- integer
+    result
 }
 
 public_design <- function(case) {
@@ -74,6 +83,14 @@ public_design <- function(case) {
 }
 
 cases <- jsonlite::read_json(args[1], simplifyVector = FALSE)
+if (length(args) == 2L) {
+    targets <- jsonlite::read_json(args[2L])
+    cases <- lapply(Filter(function(case) case$id %in% names(targets), cases), function(case) {
+        case$enrollment_multiple <- targets[[case$id]]
+        case$public <- FALSE
+        case
+    })
+}
 results <- lapply(cases, function(case) {
     result <- independent_design(case)
     result$id <- case$id

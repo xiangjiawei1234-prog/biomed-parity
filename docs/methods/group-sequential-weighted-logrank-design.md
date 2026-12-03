@@ -39,13 +39,17 @@ print(design.sample_size, design.event_targets)
 - 可指定上下 Z 边界或按累计概率花费校准。校准上边界时，`binding=True` 将先前无效性停止计入 α 花费。默认的非约束校准忽略这些停止。计算最终越界概率时，两种校准都应用实际的上下边界。使用备择假设花费下界时，每个候选入组规模都会重算下界。 [无效界花费](group-sequential-futility-spending.md)
 - 在给定权重和日历下，共同入组率倍数使信息量成比例变化。标准化均值按倍数的平方根增长。对备择下首次越过上边界的总概率求根，使其等于 `1 - beta`。搜索范围要求所有启用边界的分析具有非负均值漂移，且至少一次可越过的上边界具有正漂移。这一范围内把握度随规模非递减。若早期无效性边界使目标把握度无法达到，返回明确错误。
 
-`trial` 为缩放后的入组计划，`information` 保留各期分层预计人数、事件、双假设信息量与得分漂移，`operating_characteristics` 返回已选尺度上的上、下边界及首次越界概率。`sample_size` 取末次分析日期的累计预计入组数。若原定入组在该日期后继续，`information.planned_enrollment` 为原计划完成后的缩放人数。`event_targets` 为备择下各期的累计预计事件数。预计人数与事件数使用连续量。整数样本规划、自动无效性花费和 MaxCombo 属于后续范围。
+`trial` 为缩放后的入组计划，`information` 保留各期分层预计人数、事件、双假设信息量与得分漂移，`operating_characteristics` 返回已选尺度上的上、下边界及首次越界概率。`sample_size` 取末次分析日期的累计预计入组数。若原定入组在该日期后继续，`information.planned_enrollment` 为原计划完成后的缩放人数。`event_targets` 为备择下各期累计预计事件数。
+
+设置 `enrollment_multiple=5` 可把末次分析前的总入组量向上取整为分配倍数，结果以 `planned_enrollment` 返回整数。所有分层和时间段沿用相同的缩放倍数，再计算信息量、花费边界和停止概率。信息时间的分数和日历安排由连续设计确定。备择假设下的自动无效花费按最终整数入组量重校准。
 
 ## 与 R 参考的口径
 
 gsDesign2 1.2.0 的 `gs_design_wlr` 在固定日历上使用 `gs_info_wlr` 的得分漂移；由信息分数反推出的新期中时点则使用平均风险比的负对数。这里全程使用加权得分漂移。gsDesign2 在其 `h0_info` 设置下，根据缩放后的共享尺度信息量与原备择信息量之比换算入组率。Python 在所选尺度上直接求共同倍数，并以该入组率重算真实的两套矩。R 的 `h1_info` 输出报表内两列信息量使用同一备择尺度，Python 的原始矩始终保留零与备择两列。 [gsDesign2 1.2.0 包装函数源码](https://github.com/Merck/gsDesign2/blob/v1.2.0/R/gs_design_wlr.R) · [分尺度越界概率](group-sequential-weighted-logrank.md#越界概率)
 
 ## 本地验证
+
+两组整数入组对照覆盖固定日历和按零假设信息分数安排分析。独立 R 积分核对所选入组量达到目标把握度，以及少一个分配倍数时低于目标。 [整数倍数](../../validation/group_sequential_weighted_logrank_design/integer-targets.json) · [R 参考结果](../../validation/group_sequential_weighted_logrank_design/integer-expected.json)
 
 五个人工案例覆盖固定日历、单期闭式样本量、两种信息量目标日历、日历下限、分段且两臂不同的脱落，以及固定与 α 花费疗效边界。R 4.5.3 参考使用分段积分、`uniroot` 和 mvtnorm 1.4.2 的确定性正态矩形积分。独立 R 参考与 Python 的倍数最大绝对差低于 `1.5e-10`、预计入组人数低于 `2e-8`、边界低于 `6e-11`。两组固定日历再调用 gsDesign2 1.2.0 的公开 `h1_info` 接口，核对规模、事件、漂移、两套概率和边界。包的默认得分积分与分段独立参考有数值差异，两组公开接口的规模倍数差低于 `1.1e-4`，预计入组人数差低于 `0.017`。 [R 参考脚本](../../validation/group_sequential_weighted_logrank_design/oracle.R) · [人工案例](../../validation/group_sequential_weighted_logrank_design/cases.json)
 

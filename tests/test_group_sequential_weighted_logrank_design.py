@@ -41,7 +41,7 @@ def _fit(case):
         trial, analysis_times=case["analysis_times"], information_fractions=case.get("information_fractions"),
         hazard_ratios=case["hazard_ratios"], weight=weight, beta=case["beta"], information_scale=power["scale"],
         upper_boundaries=power.get("upper"), lower_boundaries=lower, spending=power.get("spending", "ldof"),
-        binding=power.get("binding", False),
+        binding=power.get("binding", False), enrollment_multiple=case.get("enrollment_multiple"),
     )
 
 
@@ -79,7 +79,11 @@ def _assert_case(case, reference):
     assert case["id"] == reference["id"]
     design = _fit(case)
     assert design.accrual_multiplier == pytest.approx(reference["multiplier"], rel=2e-9, abs=2e-10)
-    assert design.power == pytest.approx(design.target_power, rel=0, abs=2e-10)
+    if "integer" in reference:
+        assert design.planned_enrollment == reference["integer"]["enrollment"]
+        assert design.power >= design.target_power > reference["integer"]["previous_power"]
+    else:
+        assert design.power == pytest.approx(design.target_power, rel=0, abs=2e-10)
     info = design.information
     projected = {
         "time": info.analysis_times, "n": info.counts.total_enrollment, "event": design.event_targets,
@@ -108,6 +112,17 @@ def test_wlr_design_reference(case, reference):
     _assert_case(case, reference)
 
 
+def _integer_cases():
+    targets = json.loads((REFERENCE / "integer-targets.json").read_text())
+    return [{**case, "enrollment_multiple": targets[case["id"]]} for case in CASES if case["id"] in targets]
+
+
+@pytest.mark.parametrize("case", _integer_cases(), ids=lambda case: case["id"])
+def test_wlr_integer_enrollment_matches_r_snapshot(case):
+    expected = {row["id"]: row for row in json.loads((REFERENCE / "integer-expected.json").read_text())["cases"]}
+    _assert_case(case, expected[case["id"]])
+
+
 @pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="live R parity is opt-in")
 def test_wlr_design_live_reference():
     env = os.environ.copy()
@@ -127,6 +142,12 @@ def test_wlr_design_live_reference():
     )
     for case, reference in zip(CASES, json.loads(output.stdout)["cases"], strict=True):
         _assert_case(case, reference)
+    output = subprocess.run(
+        ["Rscript", "--vanilla", str(REFERENCE / "oracle.R"), str(REFERENCE / "cases.json"), str(REFERENCE / "integer-targets.json")],
+        capture_output=True, check=True, text=True, env=env, timeout=120,
+    )
+    for case, reference in zip(_integer_cases(), json.loads(output.stdout)["cases"], strict=True):
+        _assert_case(case, reference)
 
 
 def test_single_look_matches_closed_form_and_preserves_the_accrual_shape():
@@ -142,6 +163,14 @@ def test_single_look_matches_closed_form_and_preserves_the_accrual_shape():
     design = weighted_logrank_design(trial, analysis_times=8, hazard_ratios=ratios, beta=beta)
     assert design.accrual_multiplier == pytest.approx(expected, rel=2e-12)
     np.testing.assert_allclose(design.trial.accrual_rates, expected * trial.accrual_rates, rtol=2e-12)
+    rounded = weighted_logrank_design(trial, analysis_times=8, hazard_ratios=ratios, beta=beta, enrollment_multiple=7)
+    assert rounded.planned_enrollment == 7 * np.ceil(design.sample_size / 7)
+
+    def power(enrollment):
+        return norm.cdf(drift * np.sqrt(enrollment / reference.counts.total_enrollment[-1]) - norm.isf(.025))
+
+    assert rounded.power == pytest.approx(power(rounded.planned_enrollment), rel=0, abs=2e-12)
+    assert power(rounded.planned_enrollment - 7) < rounded.target_power <= rounded.power
     np.testing.assert_array_equal(design.trial.accrual_durations, trial.accrual_durations)
     assert design.sample_size < design.information.planned_enrollment
     np.testing.assert_allclose(design.event_targets, expected * reference.counts.total_events, rtol=2e-12)

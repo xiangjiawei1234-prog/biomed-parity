@@ -1,4 +1,4 @@
-"""Continuous enrollment and event targets for fixed-calendar MaxCombo trials."""
+"""Enrollment and event targets for fixed-calendar MaxCombo trials."""
 
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -12,7 +12,9 @@ from .group_sequential_maxcombo import (
     MaxComboInformation, MaxComboPower, _MaximumDistribution, _maximum_crossings,
     maxcombo_information, maxcombo_power,
 )
-from .group_sequential_survival import SurvivalTrial, _scalar, _with_accrual_scale
+from .group_sequential_survival import (
+    SurvivalTrial, _integer_accrual_multiplier, _scalar, _validate_enrollment_multiple, _with_accrual_scale,
+)
 from .group_sequential_weighted_logrank import FlemingHarringtonWeight
 
 
@@ -25,6 +27,7 @@ class MaxComboDesign:
     information: MaxComboInformation
     operating_characteristics: MaxComboPower
     target_power: float
+    planned_enrollment: int | None = None
 
     @property
     def sample_size(self) -> float:
@@ -105,6 +108,7 @@ def maxcombo_design(
     convention: Literal["separate", "gsdesign2"] = "separate",
     max_points: int = 1_000_000,
     integration_tolerance: float = 1e-7,
+    enrollment_multiple: int | None = None,
 ) -> MaxComboDesign:
     """Find a common accrual-rate multiplier for power at fixed calendar looks.
 
@@ -112,7 +116,10 @@ def maxcombo_design(
     Score covariance scales directly with enrollment; standardized means
     scale with its square root. Every monitored component must have
     nonnegative drift to make the sample-size objective monotone.
+    With an enrollment_multiple, round enrollment up to a whole multiple
+    before recomputing the projected events and stopping probabilities.
     """
+    _validate_enrollment_multiple(enrollment_multiple)
     beta = _scalar(beta, "beta", positive=True)
     target = 1 - beta
     if not 0 < target < 1:
@@ -129,6 +136,9 @@ def maxcombo_design(
         **power_options,
     )
     multiplier = _solve_scale(baseline, operating, target, convention, max_points, integration_tolerance)
+    multiplier, enrollment = _integer_accrual_multiplier(
+        multiplier, baseline.counts.total_enrollment[-1], enrollment_multiple,
+    )
     with np.errstate(over="ignore", under="ignore"):
         scaled_trial = _with_accrual_scale(trial, multiplier)
     information = maxcombo_information(
@@ -136,4 +146,4 @@ def maxcombo_design(
         hazard_ratios=hazard_ratios, active=baseline.active,
     )
     achieved = maxcombo_power(information, upper_boundaries=operating.upper_boundaries, **power_options)
-    return MaxComboDesign(scaled_trial, multiplier, information, achieved, target)
+    return MaxComboDesign(scaled_trial, multiplier, information, achieved, target, enrollment)

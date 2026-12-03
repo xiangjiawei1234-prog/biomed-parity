@@ -30,9 +30,12 @@ print(result.trial.accrual_rates)
 - `analysis_times` 是固定、严格递增的日历时点。`active` 按分析期指定参与最大 Z 统计量的组件。可传入固定疗效边界，或用 Hwang–Shih–DeCani 或 Lan–DeMets O’Brien–Fleming 花费校准上界。无效边界固定，`binding` 决定无效停止是否纳入零假设边界校准。
 - 得分的均值和协方差与入组量成比例，标准化备择均值与入组量的平方根成比例。用固定的观察期和边界求解累计疗效概率达到 `1 - beta` 的入组倍数。受监测的备择漂移须非负，至少一项漂移须为正。两条停止边界均为无穷且方向相反的期次可完全跳过。
 - `sample_size` 是末次分析时已入组的人数。末次分析早于入组结束时，`information.planned_enrollment` 仍表示全计划入组量。分层、分段与两臂脱落的相对结构保留。可在 `information` 查看同一方案的逐期计数和得分矩。
-- 默认 `convention="separate"` 使用两种假设各自的得分协方差。`convention="gsdesign2"` 使用 gsDesign2 1.2.0 的共享相关及早期漂移换算。固定日历和共同倍数为连续规划入口。整数入组安排、按事件进度或信息量调整分析时间以及自动无效花费属于扩展范围。
+- 默认 `convention="separate"` 使用两种假设各自的得分协方差。`convention="gsdesign2"` 使用 gsDesign2 1.2.0 的共享相关及早期漂移换算。
+- `enrollment_multiple` 将末次分析前的总入组量向上取到指定分配倍数。`planned_enrollment` 给出该整数。用相同的固定日历重新预测事件、得分协方差及越界概率。按事件进度或信息量调整分析时间、自动无效花费仍在迁移范围内。
 
 ## 本地验证
+
+两组整数方案覆盖分层入组和末次分析仍在招募的情形。R 分别计算所选入组量和少一个倍数的把握度。 [整数倍数](../../validation/group_sequential_maxcombo_design/integer-targets.json) · [R 参考结果](../../validation/group_sequential_maxcombo_design/integer-expected.json)
 
 独立 R 分段积分、联合正态越界和数值求根覆盖四组人工设计。包含四组件线性相关、早期普通 log-rank 与末期组合、分层脱落及有约束无效停止、末次分析早于入组结束。与独立参考相比，本机末期预计样本量最大绝对差约为 `1.5e-4` 人，逐期概率最大差约为 `7.4e-6`。另用 gsDesign2 1.2.0 的 `gs_design_combo` 核对两组在预计入组结束后完成的固定边界设计，样本量差小于 `0.09` 人，累计越界概率差小于 `5.9e-4`。 [R 验证脚本](../../validation/group_sequential_maxcombo_design/oracle.R) · [参考结果](../../validation/group_sequential_maxcombo_design/expected.json)
 

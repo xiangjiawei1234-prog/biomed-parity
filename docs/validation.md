@@ -9,7 +9,7 @@
 
 上述实时对照在 macOS arm64 上运行，主要环境为 Python 3.12.7、NumPy 2.1.3、SciPy 1.14.1 和 R 4.5.3，Python 警告按错误处理。两个版本均构建了 wheel 和源码包。`0.5.0` 另从 PyPI 安装验证并运行了 README 示例。[0.5.0 CI](https://github.com/xiangjiawei1234-prog/biomed-parity/actions/runs/46632088423) · [PyPI 发布记录](https://github.com/xiangjiawei1234-prog/biomed-parity/actions/runs/46632907439)
 
-开发快照 `b6a515f` 的实时对照通过 2,744 项，跳过 24 项绘图测试。主要环境和最低依赖环境的默认套件各通过 2,572 项，跳过 196 项，wheel 和源码包均构建成功。快照 `3de0317` 在独立环境由 wheel 安装后通过 15 项共享方差和混合空间模型检查。快照 `f6954ee` 在独立 Matplotlib 3.11.2 环境中通过四个绘图模块共 35 项，含实时 R 对照。
+开发快照 `bcea76c` 的实时对照通过 2,749 项，跳过 24 项绘图测试。主要环境和最低依赖环境的默认套件各通过 2,576 项，跳过 197 项，wheel 和源码包均构建成功。快照 `b6a515f` 在独立环境由 wheel 安装后通过 7 项稀疏模型和随机斜率等值约束检查。快照 `f6954ee` 在独立 Matplotlib 3.11.2 环境中通过四个绘图模块共 35 项，含实时 R 对照。
 
 将 CRAN 的 metafor 5.2-1 安装在独立 R 库后，八个 Meta 分析实时测试全部通过，涵盖抽样协方差、影响诊断、多层和多结局回归、预测、随机斜率、空间距离和区间。仓库内的原始参考快照保留记录的 metafor 5.0-1 版本。 [CRAN 版本](https://cran.r-project.org/web/packages/metafor/index.html)
 
@@ -115,6 +115,7 @@
 | [随机斜率参数等值约束](methods/meta-random-slopes.md#参数等值约束) | metafor 5.2-1 | 3 组模型，核对 `GEN`、`GDIAG`、原始单位、固定值、区间和 4 次删除 |
 | [稀疏多层模型](methods/meta-multilevel.md#稀疏多层模型) | metafor 5.2-1 | 2 组稀疏 ML/REML 模型，本地另核对 12,000 行的闭式基准及诊断 |
 | [比例风险生存整数排期](methods/group-sequential-survival.md#整数事件目标和入组日历) | gsDesign 3.11.0 | 4 组整数计划，核对事件目标、分配倍数、日历、Z 界和越界概率 |
+| [加权 log-rank](methods/group-sequential-weighted-logrank-design.md)、[MaxCombo](methods/group-sequential-maxcombo-design.md) 的整数入组 | R 独立积分 | 4 组非比例风险计划，核对整数分配倍数、把握度和相邻倍数 |
 | [空间 Meta 回归](methods/meta-spatial.md) | metafor 5.0-1 | 9 组五种空间核，核对距离、空间协方差、额外随机截距与 Wald 推断 |
 | [空间距离与参数区间](methods/meta-spatial.md#本地验证) | metafor 5.0-1，sp 2.2-3 | 7 组最大距离、曼哈顿距离、WGS84、带名称距离矩阵和自定义距离，含 4 组空间方差、距离或额外方差分量的剖面似然区间 |
 | [空间模型删除诊断](methods/meta-influence.md) | metafor 5.0-1，sp 2.2-3 | 2 组共 20 次逐组删除，核对重估的距离、方差分量、系数、Cook 距离、DFBETAS 与删除残差 |
