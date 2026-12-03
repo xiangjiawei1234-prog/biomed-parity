@@ -76,9 +76,11 @@ print(result.random_covariances)
 
 `variance_groups` 可把附加的随机截距和已知协方差核约束为共用一个方差。要在混合模型中选择该方差的区间，使用原项名和 `("variance", 0)`。 [共享方差](meta-multilevel.md#共享方差)
 
-## 结局方差等值约束
+## 结局方差和相关的等值约束
 
 在 `MetaOutcomeTerm` 中传入 `variance_groups=["paired", "paired", None]`，前两个结局共用一个方差，第三个结局单独估计。单项入口 `meta_multivariate` 使用 `outcome_variance_labels`。同组多个固定值按均值约束整组。剖面区间固定整组方差，删除某个结局后仍可从同组保留结局估计共享方差。无结构模型同时约束相关矩阵为半正定。 [metafor `vccon` 源码](https://github.com/cran/metafor/blob/5.2-1/R/rma.mv.r)
+
+`UN` 的 `correlation_groups` 与 `correlations` 使用同一顺序。三个结局的标签 `["shared", "shared", None]` 令第一结局与另两个结局的相关系数相同。单项入口使用 `outcome_correlation_labels`。共享相关也支持固定值传播、剖面区间及删除重估。求解时将共享关系纳入半正定补全，无法补全的约束会报错。
 
 ## 删除重估
 
@@ -98,7 +100,9 @@ R 4.5.3、metafor 5.0-1 的十二组人工场景覆盖八种结构、两种似�
 
 三个等值方差场景与 metafor 5.2-1 对照，覆盖 `DIAG`、`UN`、固定值传播、90% 剖面区间及三次整结局删除。固定值传播的 `UN` 参考输出少计了一个自由参数，Python 按实际估计维度计数，其拟合系数、协方差及似然均经过对照。 [R 脚本](../../validation/meta_outcome_variance_groups/oracle.R) · [参考结果](../../validation/meta_outcome_variance_groups/expected.json)
 
-估计参数无法识别时会报错，包括无结构模型缺少可用于识别相关的结局对、待估离散自回归的有效观测只有偶数滞后，以及无结构结局项与同分组的自由随机截距重合。相关参数的等值约束和稀疏计算仍在迁移范围内。
+另两个 `UN` 场景核对方差与相关同时共享、固定相关传播、一个相关区间和四次联合删除。 [R 脚本](../../validation/meta_outcome_variance_groups/oracle.R) · [参考结果](../../validation/meta_outcome_variance_groups/expected.json)
+
+估计参数无法识别时会报错，包括无结构模型缺少可用于识别相关的结局对、待估离散自回归的有效观测只有偶数滞后，以及无结构结局项与同分组的自由随机截距重合。随机斜率内部的等值约束和稀疏计算仍在迁移范围内。
 
 ```sh
 R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 python -m pytest -q -W error \

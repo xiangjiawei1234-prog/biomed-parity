@@ -103,6 +103,7 @@ def outcome_profile_intervals(
         base = base_models[i]
         variance, correlation = outcome_fixed_parameters(
             base, term.variances, term.correlations, variance_groups=getattr(term, "variance_groups", None),
+            correlation_groups=getattr(term, "correlation_groups", None),
         )
         fixed[name] = {"variance": variance / scale, "correlation": correlation}
         v, r = outcome_parameter_estimates(base, covariances[i], correlations[name])
@@ -142,6 +143,7 @@ def outcome_profile_intervals(
                         trial_models[model_index] = constrain_outcome_structure(
                             base_models[model_index], spec["variance"], spec["correlation"], 1.0,
                             variance_groups=getattr(terms[name], "variance_groups", None),
+                            correlation_groups=getattr(terms[name], "correlation_groups", None),
                             car_at_normalized_lag=kind == "correlation",
                         )
                 except InfeasibleOutcomeCorrelation:

@@ -27,25 +27,25 @@ def _components(values, count, name):
     return result
 
 
-def outcome_variance_groups(labels, count):
+def outcome_parameter_groups(labels, count, kind):
     if labels is None:
         return np.arange(count, dtype=np.intp)
     groups = np.atleast_1d(np.asarray(labels, dtype=object))
     if groups.shape != (count,):
-        raise ValueError(f"variance_groups must provide {count} label(s)")
+        raise ValueError(f"{kind}_groups must provide {count} label(s)")
     index = {}
     codes = []
     for position, label in enumerate(groups):
         if label is not None and (
             not isinstance(label, (str, Integral)) or isinstance(label, (bool, np.bool_)) or label == ""
         ):
-            raise ValueError("variance_groups must contain nonempty strings, integers or None")
+            raise ValueError(f"{kind}_groups must contain nonempty strings, integers or None")
         key = (label is None, position if label is None else label)
         codes.append(index.setdefault(key, len(index)))
     return np.asarray(codes, dtype=np.intp)
 
 
-def outcome_fixed_parameters(model, variances, correlations, *, variance_groups=None):
+def outcome_fixed_parameters(model, variances, correlations, *, variance_groups=None, correlation_groups=None):
     unstructured = model.structure == "UN"
     count = model.size * (model.size - 1) // 2 if unstructured else int(model.correlated)
     variance = _components(variances, model.scale_count, "variances")
@@ -53,21 +53,32 @@ def outcome_fixed_parameters(model, variances, correlations, *, variance_groups=
     if np.any(variance < 0):
         raise ValueError("fixed variances must be nonnegative")
     if variance_groups is not None:
-        membership = outcome_variance_groups(variance_groups, model.scale_count)
+        membership = outcome_parameter_groups(variance_groups, model.scale_count, "variance")
         variance = _group_fixed_values(variance, membership, len(np.unique(membership)))[membership]
+    if correlation_groups is not None:
+        if np.any(np.abs(correlation) > 1):
+            raise InfeasibleOutcomeCorrelation("fixed correlations must be in [-1, 1]")
+        membership = outcome_parameter_groups(correlation_groups, count, "correlation")
+        correlation = _group_fixed_values(correlation, membership, len(np.unique(membership)))[membership]
     return variance, correlation
 
 
-def constrain_outcome_structure(model, variances, correlations, scale, *, variance_groups=None, car_at_normalized_lag=False):
-    variance, correlation = outcome_fixed_parameters(model, variances, correlations, variance_groups=variance_groups)
-    membership = outcome_variance_groups(variance_groups, model.scale_count)
+def constrain_outcome_structure(
+    model, variances, correlations, scale, *, variance_groups=None, correlation_groups=None, car_at_normalized_lag=False,
+):
+    variance, correlation = outcome_fixed_parameters(
+        model, variances, correlations, variance_groups=variance_groups, correlation_groups=correlation_groups,
+    )
+    membership = outcome_parameter_groups(variance_groups, model.scale_count, "variance")
     free_groups = membership[np.isnan(variance)]
     tied = len(np.unique(free_groups)) < len(free_groups)
-    if not tied and np.isnan(variance).all() and np.isnan(correlation).all():
+    paired = outcome_parameter_groups(correlation_groups, len(correlation), "correlation")
+    tied_correlations = len(np.unique(paired)) < len(paired)
+    if not (tied or tied_correlations) and np.isnan(variance).all() and np.isnan(correlation).all():
         return model
     standard_deviations = np.sqrt(variance) / np.sqrt(scale)
     if model.structure == "UN":
-        constrained = _FixedUnstructured(model, standard_deviations, correlation)
+        constrained = _FixedUnstructured(model, standard_deviations, correlation, paired if tied_correlations else None)
     else:
         constrained = _FixedStructure(model, standard_deviations, correlation, car_at_normalized_lag)
     return _TiedVariances(constrained, free_groups) if tied else constrained
@@ -187,13 +198,23 @@ def _implied_correlations(fixed):
     return result
 
 
-def _correlation_space(fixed):
+def _correlation_space(fixed, groups=None):
     """Apply the linear relations implied by singular fixed principal blocks."""
+    if groups is not None:
+        fixed = fixed.copy()
+        for group in np.unique(groups[np.triu_indices(len(groups), 1)]):
+            peers = groups == group
+            anchors = fixed[peers & np.isfinite(fixed)]
+            if len(anchors):
+                if np.ptp(anchors) > 5e-12:
+                    raise InfeasibleOutcomeCorrelation("equal correlations must admit a positive semidefinite completion")
+                fixed[peers] = anchors[0]
     known = ~np.isnan(fixed)
     base = np.where(known, fixed, 0.0)
     rows, cols = np.nonzero(np.triu(~known, 1))
-    cells = np.arange(len(rows))
-    basis = np.zeros((len(cells), len(base), len(base)))
+    cells = np.arange(len(rows)) if groups is None else np.unique(groups[rows, cols], return_inverse=True)[1]
+    size = 0 if not len(cells) else int(cells.max()) + 1
+    basis = np.zeros((size, len(base), len(base)))
     basis[cells, rows, cols] = basis[cells, cols, rows] = 1.0
     if not len(cells):
         return base, basis, np.eye(len(base)), True
@@ -211,7 +232,7 @@ def _correlation_space(fixed):
     if not nulls:
         return base, basis, np.eye(len(base)), True
     nulls = orth(np.concatenate(nulls, axis=1))
-    equations = (basis @ nulls).reshape(len(cells), nulls.size).T
+    equations = (basis @ nulls).reshape(len(basis), nulls.size).T
     residual = -(base @ nulls).ravel()
     shift = np.linalg.lstsq(equations, residual, rcond=1e-12)[0]
     if np.max(np.abs(equations @ shift - residual)) > 5e-12:
@@ -251,7 +272,7 @@ def _feasible_correlation(base, basis):
 
 
 class _FixedUnstructured:
-    def __init__(self, model, sd, correlation):
+    def __init__(self, model, sd, correlation, correlation_groups=None):
         self.rows, self.cols = model.rows, model.cols
         self.size = model.size
         self.autoregressive = False
@@ -264,7 +285,12 @@ class _FixedUnstructured:
         requested = np.eye(self.size)
         requested[upper] = requested[upper[::-1]] = correlation
         requested = requested[np.ix_(active, active)]
-        base, basis, space, direct = _correlation_space(_implied_correlations(requested))
+        groups = None
+        if correlation_groups is not None:
+            groups = np.full((self.size, self.size), -1, dtype=np.intp)
+            groups[upper] = groups[upper[::-1]] = correlation_groups
+            groups = groups[np.ix_(active, active)]
+        base, basis, space, direct = _correlation_space(_implied_correlations(requested), groups)
         self.psd_base = space.T @ base @ space
         self.psd_basis = space.T @ basis @ space
         self.initial = _feasible_correlation(self.psd_base, self.psd_basis)

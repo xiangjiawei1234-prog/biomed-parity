@@ -58,4 +58,4 @@ R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 .venv/bin/python -m pytest -q -W err
 
 在嵌套和交叉样例中，`pimeta` 1.1.10 复现了固定效应、方差分量与单系数 CR2。嵌套 CR2 标准误的最大绝对差约为 `2.1e-9`。固定外层方差的 ML 场景中，系数和方差分量的最大绝对差低于 `7e-10`。`profile_rmamv` 可生成 `sigma2` 剖面曲线。该版的测试调用仍缺少 `sigma2` 区间入口、已知相关矩阵 `R`、HTZ 联合检验、曼哈顿空间距离、球形空间核以及指定两种不同随机协方差结构的接口。 [pimeta 1.1.10](https://pypi.org/project/pimeta/1.1.10/) · [可执行候选审计](../../validation/meta_multilevel/audit_pimeta.py) · [版本 1.1.10 审计结果](../../validation/meta_multilevel/pimeta-1.1.10.json) · [版本 1.0.0 历史结果](../../validation/meta_multilevel/pimeta-1.0.0.json)
 
-结构化结局协方差的等值约束和稀疏求解仍在迁移范围内。 [开发顺序](../development.md)
+随机斜率内部的等值约束和稀疏求解仍在迁移范围内。 [开发顺序](../development.md)
