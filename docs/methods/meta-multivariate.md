@@ -62,15 +62,21 @@ result = meta_multivariate_terms(
 print(result.random_covariances)
 ```
 
+## 剖面似然区间
+
+两种拟合接口均可设置 `profile=True`，按 `confidence_level` 计算待估方差和相关的似然比区间。每次固定一个目标参数，并在原模型约束下重新拟合所有其余自由协方差参数。固定参数和拟合时未定义的相关会从自动选择中跳过。达到参数域边界时，端点可为零、相关边界或无穷大。相关的数值搜索从拟合值向两侧寻找越过似然比临界值的位置。 [metafor 区间说明](https://wviechtb.github.io/metafor/reference/confint.rma.html)
+
+可用 `profile={"study": [("correlation", 0)], "center": [("variance", 0)]}` 选择多个项中的参数。单结局项入口使用 `profile=[("correlation", 0)]`。索引从零开始，与固定参数向量的顺序相同。`parameter_intervals` 的每条结果含 `estimate`、`lower` 和 `upper`。多项回归按项名再按 `(类型, 索引)` 读取。额外随机截距及已知协方差核的区间通过 `fit.variance_intervals` 读取，定向选择时其索引为零。`CAR` 的估计值和区间使用一个原始时间单位的相关。
+
 ## 验证与范围
 
 R 4.5.3、metafor 5.0-1 的十二组人工场景覆盖八种结构、两种似然、缺结局、同研究同结局重复汇报、已知非对角 `V`、负自相关、非等间隔时点、包含性自由度及可估计或固定的额外随机截距。对照包括 `G`、系数与系数协方差、置信区间、联合统计量和似然。核对中 `G` 最大绝对偏差低于 `2.3e-6`，对数似然最大绝对偏差低于 `1.5e-10`。单结局特例另与原生随机截距拟合比较。 [对照用例](../../validation/meta_multivariate/cases.json) · [R 参考脚本](../../validation/meta_multivariate/oracle.R) · [参考输出](../../validation/meta_multivariate/expected.json)
 
 另有六组使用 metafor 5.2-1 的交叉双项对照，覆盖 `UN/HAR`、`CS/CAR` 与 `ID/DIAG`，包括联合估计、部分固定和全部固定。核对两项协方差、边际协方差元素、Wald 推断和对数似然。在本机主要环境中，协方差最大绝对偏差约为 `1.7e-6`，对数似然低于 `1e-10`。Python 单元测试另核对四结局相关输入顺序、秩亏补全、完全相关和不相容约束。 [用例](../../validation/meta_multivariate_terms/cases.json) · [R 脚本](../../validation/meta_multivariate_terms/oracle.R) · [参考结果](../../validation/meta_multivariate_terms/expected.json)
 
-估计参数无法识别时会报错，包括无结构模型缺少可用于识别相关的结局对、待估离散自回归的有效观测只有偶数滞后，以及无结构结局项与同分组的自由随机截距重合。结局项和空间项或随机斜率的混合拟合、多结局协方差参数区间、删除重估与稀疏计算仍待覆盖。 [空间模型](meta-spatial.md) · [随机斜率](meta-random-slopes.md)
+估计参数无法识别时会报错，包括无结构模型缺少可用于识别相关的结局对、待估离散自回归的有效观测只有偶数滞后，以及无结构结局项与同分组的自由随机截距重合。结局项和空间项或随机斜率的混合拟合、删除重估与稀疏计算仍待覆盖。 [空间模型](meta-spatial.md) · [随机斜率](meta-random-slopes.md)
 
-多结局区间迁移已建立 R 参考。三组双项模型提供六个 90% 剖面似然区间，覆盖共同方差、不等间隔相关、部分固定的无结构相关及异质方差。区间端点由 `confint.rma.mv` 重新拟合其他自由参数后得到。 [参数选择](../../validation/meta_multivariate_terms/profile-targets.json) · [R 区间结果](../../validation/meta_multivariate_terms/profile-expected.json)
+三组双项模型核对六个 90% 剖面似然区间，覆盖共同方差、不等间隔相关、部分固定的无结构相关及异质方差。本机与 `confint.rma.mv` 的区间端点最大绝对差约为 `2.0e-8`。另核对方差零边界、额外方差分量以及有两个分离置信区域的相关参数。 [参数选择](../../validation/meta_multivariate_terms/profile-targets.json) · [R 区间结果](../../validation/meta_multivariate_terms/profile-expected.json)
 
 ```sh
 R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 python -m pytest -q -W error \

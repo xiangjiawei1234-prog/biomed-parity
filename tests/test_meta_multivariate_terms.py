@@ -5,13 +5,17 @@ import subprocess
 
 import numpy as np
 import pytest
+from scipy.stats import chi2
 
+from biomed_parity.meta_multilevel import meta_multilevel
 from biomed_parity.meta_multivariate import MetaOutcomeTerm, meta_multivariate, meta_multivariate_terms
 
 
 FIXTURES = Path(__file__).resolve().parents[1] / "validation" / "meta_multivariate_terms"
 CASES = json.loads((FIXTURES / "cases.json").read_text(encoding="utf-8"))
 EXPECTED = json.loads((FIXTURES / "expected.json").read_text(encoding="utf-8"))
+PROFILE_TARGETS = FIXTURES / "profile-targets.json"
+PROFILE_EXPECTED = json.loads((FIXTURES / "profile-expected.json").read_text(encoding="utf-8"))
 
 
 def _inputs(case):
@@ -36,11 +40,11 @@ def _inputs(case):
     return sampling, moderators, terms, endpoint, visit, region
 
 
-def _fit_case(case, reference):
+def _fit_case(case, reference, *, profile=False):
     sampling, moderators, terms, _, _, region = _inputs(case)
     return meta_multivariate_terms(
         reference["effects"], sampling, terms, moderators=moderators, method=case["method"],
-        test="t", dfs="contain", confidence_level=.9,
+        test="t", dfs="contain", confidence_level=.9, profile=profile,
         random_intercepts={"region": region} if case.get("extra") else None,
         fixed_variances={"region": .27} if case.get("extra") else None,
     )
@@ -87,6 +91,83 @@ def test_joint_outcome_covariances_match_live_r():
     results = json.loads(result.stdout)["results"]
     for case in CASES:
         _check(case, results[case["id"]])
+
+
+def _check_profile(case, reference):
+    parameters = {
+        "tau2": ("endpoint", "variance"), "rho": ("endpoint", "correlation"),
+        "gamma2": ("visit", "variance"), "phi": ("visit", "correlation"),
+    }
+    comparisons, selected = [], {}
+    for item in reference["intervals"]:
+        component, index = item["parameter"].split(".")
+        name, kind = parameters[component]
+        target = kind, int(index) - 1
+        selected.setdefault(name, []).append(target)
+        comparisons.append((name, target, item))
+    result = _fit_case(case, EXPECTED["results"][case["id"]], profile=selected)
+    assert result.fit.variance_intervals == {}
+    assert {name: set(entries) for name, entries in result.parameter_intervals.items()} == {
+        name: set(entries) for name, entries in selected.items()
+    }
+    for name, target, item in comparisons:
+        assert not item["lower_sign"] and not item["upper_sign"]
+        interval = result.parameter_intervals[name][target]
+        np.testing.assert_allclose(interval.estimate, item["estimate"], rtol=8e-6, atol=6e-7)
+        np.testing.assert_allclose([interval.lower, interval.upper], item["bounds"], atol=8e-7, rtol=0)
+
+
+@pytest.mark.parametrize("case", [case for case in CASES if case["id"] in PROFILE_EXPECTED["results"]],
+                         ids=lambda case: case["id"])
+def test_joint_outcome_profile_intervals_match_r_snapshots(case):
+    _check_profile(case, PROFILE_EXPECTED["results"][case["id"]])
+
+
+@pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="live R parity is opt-in")
+def test_joint_outcome_profile_intervals_match_live_r():
+    result = subprocess.run(
+        ["Rscript", "--vanilla", str(FIXTURES / "oracle.R"), str(FIXTURES / "cases.json"), str(PROFILE_TARGETS)],
+        capture_output=True, text=True, check=True, timeout=180,
+    )
+    results = json.loads(result.stdout)["results"]
+    for case in CASES:
+        if case["id"] in results:
+            _check_profile(case, results[case["id"]])
+
+
+def test_profiles_reestimate_nuisance_scales_and_keep_the_zero_boundary():
+    studies = np.repeat(np.arange(9), 2)
+    regions = np.tile([0, 1], 9)
+    outcomes = np.repeat("effect", 18)
+    effects = .15 + .08 * np.sin(np.arange(18))
+    sampling = np.repeat(.2, 18)
+    ref = meta_multilevel(effects, sampling, random_intercepts={"study": studies, "region": regions}, profile=True)
+    fit = meta_multivariate(effects, sampling, studies, outcomes,
+                            random_intercepts={"region": regions}, structure="ID", profile=True)
+    interval = fit.parameter_intervals[("variance", 0)]
+    assert interval.estimate == interval.lower == 0
+    np.testing.assert_allclose([interval.lower, interval.upper], ref.variance_intervals["study"], atol=1e-8)
+    np.testing.assert_allclose(fit.fit.variance_intervals["region"], ref.variance_intervals["region"], atol=1e-8)
+    with pytest.raises(ValueError, match="is fixed"):
+        meta_multivariate(effects, sampling, studies, outcomes, variances=.25, profile=[("variance", 0)])
+    with pytest.raises(ValueError, match="invalid profile parameter"):
+        meta_multivariate(effects, sampling, studies, outcomes, profile=[("correlation", 0)])
+
+
+def test_correlation_profile_stops_at_the_local_crossing():
+    count, sigma2, variance = 16, .1, .7
+    studies = np.repeat(np.arange(count), 2)
+    outcomes = np.tile([0, 1], count)
+    fit = meta_multivariate(np.full(len(studies), .15), np.full(len(studies), sigma2), studies, outcomes,
+                            structure="CS", variances=variance, method="ML", profile=True)
+    interval = fit.parameter_intervals[("correlation", 0)]
+    # With a constant response the fitted residual is zero. The LR is set
+    # by the determinant of each two-outcome marginal covariance block.
+    total = sigma2 + variance
+    threshold = np.sqrt((total**2 - (total**2 - variance**2) * np.exp(chi2.isf(.05, 1) / count)) / variance**2)
+    assert abs(interval.estimate) == pytest.approx(1)
+    sign = np.sign(interval.estimate)
+    assert (interval.lower, interval.upper) == pytest.approx(sorted((sign, sign * threshold)), abs=2e-9)
 
 
 def test_overlapping_random_terms_must_be_identifiable():

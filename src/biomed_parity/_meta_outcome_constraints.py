@@ -7,6 +7,10 @@ from scipy.linalg import null_space, orth
 from scipy.optimize import minimize
 
 
+class InfeasibleOutcomeCorrelation(ValueError):
+    """The specified correlations cannot define a covariance in this model."""
+
+
 def _components(values, count, name):
     if values is None:
         return np.full(count, np.nan)
@@ -21,23 +25,28 @@ def _components(values, count, name):
     return result
 
 
-def constrain_outcome_structure(model, variances, correlations, scale):
+def outcome_fixed_parameters(model, variances, correlations):
     unstructured = model.structure == "UN"
     count = model.size * (model.size - 1) // 2 if unstructured else int(model.correlated)
     variance = _components(variances, model.scale_count, "variances")
     correlation = _components(correlations, count, "correlations")
+    return variance, correlation
+
+
+def constrain_outcome_structure(model, variances, correlations, scale, *, car_at_normalized_lag=False):
+    variance, correlation = outcome_fixed_parameters(model, variances, correlations)
     if np.isnan(variance).all() and np.isnan(correlation).all():
         return model
     if np.any(variance < 0):
         raise ValueError("fixed variances must be nonnegative")
     standard_deviations = np.sqrt(variance) / np.sqrt(scale)
-    if unstructured:
+    if model.structure == "UN":
         return _FixedUnstructured(model, standard_deviations, correlation)
-    return _FixedStructure(model, standard_deviations, correlation)
+    return _FixedStructure(model, standard_deviations, correlation, car_at_normalized_lag)
 
 
 class _FixedStructure:
-    def __init__(self, model, sd, correlation):
+    def __init__(self, model, sd, correlation, car_at_normalized_lag):
         self.model = model
         self.rows, self.cols = model.rows, model.cols
         self.car_correlation = None
@@ -46,11 +55,13 @@ class _FixedStructure:
             lower, upper = model.bounds[-1]
             rho = correlation[0]
             if rho < lower or rho > upper:
-                raise ValueError(f"fixed correlation for {model.structure} must be in [{lower}, {upper}]")
+                raise InfeasibleOutcomeCorrelation(
+                    f"fixed correlation for {model.structure} must be in [{lower}, {upper}]"
+                )
             active_count = np.count_nonzero(self.active_levels)
             if active_count < 2 and np.isnan(rho):
                 rho = 0.0
-            if model.structure == "CAR" and not np.isnan(rho):
+            if model.structure == "CAR" and not car_at_normalized_lag and not np.isnan(rho):
                 with np.errstate(under="ignore"):
                     self.car_correlation = rho ** model.car_distances
             self.fixed = np.r_[sd, rho]
@@ -104,7 +115,7 @@ def _implied_correlations(fixed):
         shortest = np.minimum(shortest, shortest[:, i, None] + shortest[i, :])
     tolerance = 64 * np.finfo(float).eps
     if np.any(directed > shortest + tolerance):
-        raise ValueError("fixed correlations must admit a positive semidefinite completion")
+        raise InfeasibleOutcomeCorrelation("fixed correlations must admit a positive semidefinite completion")
     result = fixed.copy()
     rows, cols = np.nonzero(np.triu(directed < np.pi - tolerance, 1))
     for i, j in zip(rows, cols, strict=True):
@@ -136,7 +147,7 @@ def _correlation_space(fixed):
         values, vectors = np.linalg.eigh(base[np.ix_(indices, indices)])
         tolerance = 64 * np.finfo(float).eps * values[-1]
         if values[0] < -tolerance:
-            raise ValueError("fixed correlations must admit a positive semidefinite completion")
+            raise InfeasibleOutcomeCorrelation("fixed correlations must admit a positive semidefinite completion")
         singular = values <= tolerance
         if singular.any():
             padded = np.zeros((len(base), np.count_nonzero(singular)))
@@ -149,7 +160,7 @@ def _correlation_space(fixed):
     residual = -(base @ nulls).ravel()
     shift = np.linalg.lstsq(equations, residual, rcond=1e-12)[0]
     if np.max(np.abs(equations @ shift - residual)) > 5e-12:
-        raise ValueError("fixed correlations must admit a positive semidefinite completion")
+        raise InfeasibleOutcomeCorrelation("fixed correlations must admit a positive semidefinite completion")
     base += np.einsum("i,ijk->jk", shift, basis)
     directions = np.einsum("ij,jkl->ikl", null_space(equations, rcond=1e-12).T, basis)
     return base, directions, null_space(nulls.T), False
@@ -181,7 +192,7 @@ def _feasible_correlation(base, basis):
         position = result.x[:-1]
         if np.linalg.eigvalsh(base + np.einsum("i,ijk->jk", position, basis))[0] >= -3e-12:
             return position
-    raise ValueError("fixed correlations must admit a positive semidefinite completion")
+    raise InfeasibleOutcomeCorrelation("fixed correlations must admit a positive semidefinite completion")
 
 
 class _FixedUnstructured:
@@ -193,7 +204,7 @@ class _FixedUnstructured:
         self.free_sd = np.flatnonzero(np.isnan(sd))
         active = np.flatnonzero(sd != 0)
         if np.any(np.abs(correlation) > 1):
-            raise ValueError("fixed UN correlations must be in [-1, 1]")
+            raise InfeasibleOutcomeCorrelation("fixed UN correlations must be in [-1, 1]")
         upper = np.triu_indices(self.size, 1)
         requested = np.eye(self.size)
         requested[upper] = requested[upper[::-1]] = correlation

@@ -1,6 +1,6 @@
 """Estimate a structured outcome-level covariance in Gaussian meta-analysis."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from functools import partial
 from numbers import Real
@@ -11,6 +11,7 @@ from numpy.typing import ArrayLike
 from scipy.optimize import minimize
 
 from ._meta_outcome_constraints import constrain_outcome_structure
+from ._meta_outcome_profiles import MetaOutcomeInterval, OutcomeParameter, outcome_profile_intervals
 from .meta_multilevel import (
     Array, MetaMultilevelResult, _codes, _covariance, _degrees_of_freedom, _design_matrix, _real_array,
     _random_components, _require_estimable, _variance_objective, meta_multilevel,
@@ -29,6 +30,7 @@ class MetaMultivariateResult:
     random_covariance: Array
     random_correlation: Array
     fit: MetaMultilevelResult
+    parameter_intervals: dict[OutcomeParameter, MetaOutcomeInterval] | None = None
 
 
 @dataclass(frozen=True)
@@ -52,6 +54,7 @@ class MetaMultivariateTermsResult:
     random_covariances: dict[str, Array]
     random_correlations: dict[str, Array]
     fit: MetaMultilevelResult
+    parameter_intervals: dict[str, dict[OutcomeParameter, MetaOutcomeInterval]] | None = None
 
 
 def _outcomes(values, levels, n):
@@ -96,7 +99,8 @@ class _Structure:
                     self.car_distances = distances
                     observed = distances[outcome[:, None], outcome][within_study]
                     positive = observed[observed > 0]
-                    self.lags = distances / (np.min(positive) if len(positive) else 1.0)
+                    self.car_unit = np.min(positive) if len(positive) else 1.0
+                    self.lags = distances / self.car_unit
                 if not np.isfinite(self.lags).all():
                     raise ValueError("CAR outcome times exceed the supported numerical range")
                 self.observed_lags = np.zeros_like(self.lags, dtype=bool)
@@ -159,7 +163,7 @@ class _Structure:
         return corr * np.outer(sd, sd), derivatives
 
 
-def _fit_structured_covariances(objective, components, models, fixed):
+def _fit_structured_covariances(objective, components, models, fixed, *, check_identifiability=True):
     parameter_counts = [len(model.bounds) for model in models]
     covariance_counts = [len(model.rows) for model in models]
     parameter_ends = np.cumsum([0, *parameter_counts])
@@ -204,7 +208,8 @@ def _fit_structured_covariances(objective, components, models, fixed):
             tangent.append(np.einsum("ij,jkl->ikl", derivative[:, model.rows, model.cols], kernels[span]))
         return np.concatenate((*tangent, kernels[n_cells:][free]))
 
-    _require_estimable(tangent_kernels(objective.components), tangent_kernels(components))
+    if check_identifiability:
+        _require_estimable(tangent_kernels(objective.components), tangent_kernels(components))
     best = None
     for sd, rho, extra_start in ((0.4, 0, 0.2), (0.8, 0.35, 0), (1.1, -0.2, 0.8)):
         start = np.concatenate((*[model.start(sd, rho) for model in models], np.full(free.sum(), extra_start)))
@@ -261,6 +266,7 @@ def meta_multivariate(
     dfs: Literal["residual", "contain"] | ArrayLike = "residual",
     confidence_level: float = 0.95,
     tested_coefficients: ArrayLike | None = None,
+    profile: bool | Sequence[OutcomeParameter] = False,
 ) -> MetaMultivariateResult:
     """Fit one correlated outcome random-effect term within independent studies.
 
@@ -272,20 +278,25 @@ def meta_multivariate(
     By default outcomes are ordered by first occurrence in the inputs.
     Supply ``variances`` and ``correlations`` to fix outcome parameters.
     Entries of ``None`` or ``NaN`` are estimated.
+    Set ``profile=True`` for likelihood-ratio intervals, or select outcome
+    parameters by kind and zero-based index, e.g. ``[("correlation", 0)]``.
     """
     term_name = "outcomes"
     while term_name in (random_intercepts or {}) or term_name in (covariance_components or {}):
         term_name = "_" + term_name
+    selected = profile if isinstance(profile, (bool, np.bool_)) else {term_name: profile}
     result = meta_multivariate_terms(
         effects, sampling_covariance,
         {term_name: MetaOutcomeTerm(studies, outcomes, structure, outcome_levels, variances, correlations)},
         moderators=moderators, intercept=intercept, random_intercepts=random_intercepts,
         covariance_components=covariance_components, fixed_variances=fixed_variances, method=method,
         test=test, dfs=dfs, confidence_level=confidence_level, tested_coefficients=tested_coefficients,
+        profile=selected,
     )
     return MetaMultivariateResult(
         result.outcome_levels[term_name], structure, result.random_covariances[term_name],
         result.random_correlations[term_name], result.fit,
+        None if result.parameter_intervals is None else result.parameter_intervals.get(term_name, {}),
     )
 
 
@@ -304,6 +315,7 @@ def meta_multivariate_terms(
     dfs: Literal["residual", "contain"] | ArrayLike = "residual",
     confidence_level: float = 0.95,
     tested_coefficients: ArrayLike | None = None,
+    profile: bool | Mapping[str, Sequence[OutcomeParameter]] = False,
 ) -> MetaMultivariateTermsResult:
     """Fit independent named outcome vectors in a shared Gaussian model.
 
@@ -311,6 +323,9 @@ def meta_multivariate_terms(
     group. Group and outcome labels can differ between terms. Fixed
     heterogeneous variances follow the outcome order. Fixed UN correlations
     use column-wise order below the diagonal.
+    ``profile=True`` calculates likelihood-ratio intervals for all estimated
+    parameters. A mapping such as ``{"study": [("variance", 0)]}`` selects
+    parameters by term name, kind and zero-based index.
     """
     y = _real_array(effects, "effects")
     if y.ndim != 1 or len(y) < 2:
@@ -361,8 +376,8 @@ def meta_multivariate_terms(
             if not np.any(observed_lags % 2):
                 raise ValueError("the AR correlation sign is not identifiable without an observed odd lag")
         configured.append(adapted)
-    models = configured
-    fitted, scales, _ = _fit_structured_covariances(objective, components, models, fixed / scale)
+    scaled_fixed = fixed / scale
+    fitted, scales, best_value = _fit_structured_covariances(objective, components, configured, scaled_fixed)
     if fitted is None:
         raise ValueError("outcome covariance optimization did not converge")
 
@@ -383,11 +398,27 @@ def meta_multivariate_terms(
     )
     fit = replace(
         fit, variance_components=variances,
-        _estimated_variances=sum(len(model.bounds) for model in models) + int(np.isnan(fixed).sum()),
+        _estimated_variances=sum(len(model.bounds) for model in configured) + int(np.isnan(fixed).sum()),
         _fit_inputs=replace(fit._fit_inputs, reestimation_supported=False),
     )
+    correlations = {name: _covariance_correlation(value) for name, value in covariances.items()}
+    intervals = None
+    if not isinstance(profile, (bool, np.bool_)) or profile:
+        def optimize(trial_models, trial_extra):
+            trial_fit, _, loss = _fit_structured_covariances(
+                objective, components, trial_models, trial_extra, check_identifiability=False,
+            )
+            if trial_fit is None and (any(model.bounds for model in trial_models) or np.isnan(trial_extra).any()):
+                raise RuntimeError("outcome profile refit did not converge")
+            return loss
+
+        intervals, extra_intervals = outcome_profile_intervals(
+            profile, outcome_terms, models, configured, fitted, correlations, names, scales,
+            scaled_fixed, scale, best_value, fit.confidence_level, optimize,
+        )
+        fit = replace(fit, variance_intervals=extra_intervals)
     return MetaMultivariateTermsResult(
         {name: item[0] for name, item in geometries.items()},
         {name: term.structure for name, term in outcome_terms.items()}, covariances,
-        {name: _covariance_correlation(value) for name, value in covariances.items()}, fit,
+        correlations, fit, intervals,
     )
