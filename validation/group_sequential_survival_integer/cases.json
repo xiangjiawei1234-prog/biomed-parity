@@ -1,0 +1,6 @@
+[
+  {"id": "staggered_ratio_two", "test_type": 1, "fractions": [0.333, 0.676, 1], "ratio": 2, "hazard": 0.17, "hr": 0.71, "beta": 0.14, "durations": [5, 10], "rates": [3, 8], "final": 25, "followup": 6, "spending": "hsd", "ceil": true},
+  {"id": "nonbinding_futility", "test_type": 4, "fractions": [0.36, 0.72, 1], "ratio": 1, "hazard": 0.15, "hr": 0.69, "beta": 0.1, "durations": [12], "rates": [1], "final": 22, "followup": 8, "spending": "ldof", "ceil": true},
+  {"id": "null_futility_nearest", "test_type": 6, "fractions": [0.36, 0.72, 1], "ratio": 1, "hazard": 0.15, "hr": 0.69, "beta": 0.1001, "durations": [12], "rates": [1], "final": 22, "followup": 8, "spending": "ldof", "ceil": false, "astar": 0.16},
+  {"id": "fixed_allocation_multiple", "test_type": 1, "fractions": [1], "ratio": 1.5, "hazard": 0.15, "hr": 0.65, "beta": 0.12, "durations": [12], "rates": [1], "final": 21, "followup": 6, "spending": "ldof", "ceil": true, "multiple": 5}
+]

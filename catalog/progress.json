@@ -135,6 +135,7 @@
         "单侧有效性 O’Brien–Fleming 与 Hwang–Shih–DeCani 花费边界",
         "对称双侧、约束性与非约束性无效边界、越界概率和条件把握度",
         "nSurv 四种固定样本量方法、gsSurv 的分层分段入组、事件目标和分析日历",
+        "比例风险生存计划的整数事件和入组日历，含分配倍数、Z 界及越界概率重算",
         "正态序贯及重复 p 值、单侧或对称重复 Wald 区间",
         "单样本精确二项越界及条件推断、整数疗效花费、无效与伤害界、截断 SPRT",
         "精确二项重复与序贯 p 值、固定期次及反演疗效区间",
@@ -152,6 +153,7 @@
       "evidence": [
         "docs/methods/group-sequential.md",
         "docs/methods/group-sequential-survival.md",
+        "validation/group_sequential_survival_integer/expected.json",
         "validation/group_sequential_survival_multistop/expected.json",
         "docs/methods/group-sequential-inference.md",
         "docs/methods/group-sequential-binomial.md",

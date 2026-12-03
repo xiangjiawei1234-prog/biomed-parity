@@ -36,6 +36,7 @@ print(design.upper_boundaries)
 | `survival_event_time(trial, target_events, max_time=...)` | `tEventsIA` | 由绝对目标事件数反求分析时间。可用最终事件数乘以信息分数来指定目标。 |
 | `fixed_survival_design` | `nSurv` | 固定分析的预计人数、事件数、调整后的入组计划及功效。 |
 | `group_sequential_survival_design` | `gsSurv` | 各期的信息分数、事件目标、分析时间、各臂预计人数及事件数、疗效、无效与伤害界。 |
+| `integer_survival_design` | `toInteger(gsSurv(...))` | 整数事件目标、满足分配倍数的总入组数、更新后的分析日历和越界概率。 |
 
 风险率和入组率矩阵按「分段 × 分层」组织。标量表示各段、各层共用同一风险率或入组率。一维序列逐段给出率，在现有分层间共享。风险分段基于入组后的随访时长，最后一段持续至所有分析时点。入组分段基于试验开始后的日历时长，到计划入组截止日结束。`SurvivalTrialCounts` 的各臂字段在单点预测中以一维分层数组返回，在组序贯设计中以「分析期次 × 分层」矩阵返回。`total_enrollment` 和 `total_events` 对分层及两臂求和。
 
@@ -59,10 +60,26 @@ gsDesign 4.0.0 的六组公开 `gsSurv` 对照覆盖 6 型末期重合与固定�
 
 对每个分析时点，将入组分段转换为随访年龄，并和事件及脱落风险的分段一起确定积分区间。在每一段中积分各臂事件累计发生率乘以入组率。通过 Brent 法从预计累计事件数反求各次分析的时间。两臂始终分别使用各自的脱落风险率。R gsDesign 3.11.0 的 `nEventsIA` 对两臂均采用对照组脱落风险，因此给定不同脱落率时，备择试验组的期中预计事件数及期中分析时间可能与 `gsSurv` 不同。此时按臂调用 R `eEvents` 校验。 [gsDesign 日历事件函数](https://keaven.github.io/gsDesign/reference/nSurv.html)
 
+## 整数事件目标和入组日历
+
+```python
+from biomed_parity.group_sequential_survival import group_sequential_survival_design, integer_survival_design
+
+continuous = group_sequential_survival_design([0.36, 0.72, 1.0])
+rounded = integer_survival_design(continuous, enrollment_multiple=2)
+```
+
+默认向上取整末期事件目标，距整数不超过 0.01 时取该整数。`round_up_final=False` 取最近整数。期中目标随末期事件数重新计算，并确保各期目标均为正整数且严格递增。总入组数取原日历内可达到末期目标的最小分配倍数，允许相差 0.01 个预计事件。整数分配比 `r:1` 默认使用 `r+1` 的倍数，`enrollment_multiple` 可指定如 `3:2` 所需的倍数 5。整个入组日历的各段速率按同一倍数缩放。 [gsDesign 取整说明](https://keaven.github.io/gsDesign/reference/toInteger.html)
+
+随机入组和事件时间的期中预测仍以期望计数表示。末期时间沿用原计划，期中时间按更新后的信息分数和末期预计事件数反算。`power` 依据新事件日程、Z 界和原计划的每事件备择漂移计算。
+
+四个 gsDesign 3.11.0 对照覆盖 2:1 分期入组、4 型非约束无效边界、6 型整数就近取整和指定分配倍数的单次分析。比对各期事件目标、分析时间、预计入组和事件数、Z 界及实际上界越界概率。 [用例](../../validation/group_sequential_survival_integer/cases.json) · [R 脚本](../../validation/group_sequential_survival_integer/oracle.R) · [参考结果](../../validation/group_sequential_survival_integer/expected.json)
+
 ## 本地验证
 
 ```bash
-R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 .venv/bin/python -m pytest -q tests/test_group_sequential_survival.py
+R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 .venv/bin/python -m pytest -q \
+    tests/test_group_sequential_survival.py tests/test_group_sequential_survival_integer.py
 R_LIBS_USER="$PWD/.r-lib" .venv/bin/python validation/group_sequential_survival/verify.py
 BIOMED_GSDESIGN_REFERENCE_LIB="$PWD/.r-lib/gsdesign-reference" BIOMED_R_PARITY=1 .venv/bin/python -m pytest -q tests/test_group_sequential_survival_multistop.py
 ```

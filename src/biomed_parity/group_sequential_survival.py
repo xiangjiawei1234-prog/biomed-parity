@@ -10,6 +10,7 @@ from scipy.special import ndtr, ndtri
 
 from .group_sequential import (
     _design_spending,
+    _futility_candidate,
     _information_vector,
     _next_stage,
     crossing_probabilities,
@@ -438,6 +439,7 @@ def _null_futility_boundaries(fractions, upper, alpha, astar, spending, paramete
 
 def _sequential_boundaries(
     fractions, alpha, beta, test_type, spending, parameter, futility_spending, futility_parameter, astar,
+    *, alternative_effect=None,
 ):
     if test_type == 1:
         design = efficacy_boundaries(fractions, alpha=alpha, spending=spending, parameter=parameter)
@@ -450,11 +452,29 @@ def _sequential_boundaries(
         upper = efficacy_boundaries(fractions, alpha=alpha, spending=spending, parameter=parameter).z_boundaries
         lower = _null_futility_boundaries(fractions, upper, alpha, astar, futility_spending, futility_parameter)
     else:
+        if alternative_effect is not None:
+            if futility_spending == "hsd" and futility_parameter is None:
+                futility_parameter = -2.0
+            alpha_spend = _design_spending(fractions, alpha, "alpha", spending, parameter)
+            beta_spend = _design_spending(fractions, beta, "beta", futility_spending, futility_parameter)
+            fixed_upper = None if test_type == 3 else efficacy_boundaries(
+                fractions, alpha=alpha, spending=spending, parameter=parameter,
+            ).z_boundaries
+            _, lower, upper = _futility_candidate(
+                fractions, np.diff(alpha_spend, prepend=0), np.diff(beta_spend, prepend=0), alternative_effect, fixed_upper,
+            )
+            if lower is None:
+                raise ValueError("the selected event targets exhaust continuation before the final analysis")
+            lower[-1] = upper[-1] if test_type == 3 else min(lower[-1], upper[-1])
+            return lower, upper, alternative_effect
         design = efficacy_futility_boundaries(
             fractions, alpha=alpha, beta=beta, spending=spending, parameter=parameter,
             futility_spending=futility_spending, futility_parameter=futility_parameter, binding=test_type == 3,
         )
         return design.lower_boundaries, design.upper_boundaries, design.alternative_effect
+
+    if alternative_effect is not None:
+        return lower, upper, alternative_effect
 
     def objective(effect):
         upper_power = crossing_probabilities(fractions, lower, upper, effect=effect).upper_total
@@ -565,4 +585,82 @@ def group_sequential_survival_design(
                             astar if null_spending else None, harm_spending if harm is not None else None,
                             harm_parameter if harm is not None else None),
         harm,
+    )
+
+
+def integer_survival_design(
+    design: GroupSequentialSurvivalDesign,
+    *,
+    round_up_final: bool = True,
+    enrollment_multiple: int | None = None,
+) -> GroupSequentialSurvivalDesign:
+    """Recalibrate a proportional-hazards design at integer event targets.
+
+    Keeps the final calendar and chooses the smallest enrollment multiple
+    that reaches the integer target at that time, within 0.01 expected events.
+    With an integer randomization ratio, the default multiple is the ratio
+    plus one. Interim calendar estimates follow the revised information
+    fractions of the projected final events.
+    """
+    if not isinstance(design, GroupSequentialSurvivalDesign) or design._monitoring is None:
+        raise ValueError("design must come from group_sequential_survival_design")
+    if not isinstance(round_up_final, (bool, np.bool_)):
+        raise ValueError("round_up_final must be Boolean")
+    trial = design.trial
+    if enrollment_multiple is None:
+        ratio = trial.allocation_ratio
+        enrollment_multiple = int(ratio) + 1 if ratio.is_integer() else 1
+    if (not isinstance(enrollment_multiple, Integral) or isinstance(enrollment_multiple, (bool, np.bool_))
+            or enrollment_multiple <= 0):
+        raise ValueError("enrollment_multiple must be a positive integer")
+
+    stages = len(design.event_targets)
+    original_target = float(design.event_targets[-1])
+    original_events = float(design.counts.total_events[-1])
+    original_enrollment = float(design.counts.total_enrollment[-1])
+    if min(original_target, original_events, original_enrollment) <= 0:
+        raise ValueError("integer scheduling requires positive enrollment and events")
+    rounded = np.rint(original_target)
+    if round_up_final and abs(original_target - rounded) > .01:
+        rounded = np.ceil(original_target)
+    if not np.isfinite(rounded) or rounded >= np.iinfo(np.int64).max:
+        raise ValueError("integer event counts exceed the supported range")
+    final = max(stages, int(rounded))
+    targets = np.full(stages, final, dtype=np.int64)
+    previous = 0
+    for index, fraction in enumerate(design.information_fractions[:-1]):
+        targets[index] = min(max(previous + 1, int(np.rint(fraction * final))), final - (stages - index - 1))
+        previous = targets[index]
+    fractions = targets / final
+
+    exact_enrollment = max(0., final - .01) * (original_enrollment / original_events)
+    if not np.isfinite(exact_enrollment):
+        raise ValueError("projected enrollment exceeds the supported range")
+    enrollment = enrollment_multiple * max(1, int(np.ceil(exact_enrollment / enrollment_multiple)))
+    trial = _with_accrual_scale(trial, enrollment / original_enrollment)
+    final_time = float(design.analysis_times[-1])
+    final_counts = expected_survival_events(trial, final_time)
+    times = np.r_[[survival_event_time(trial, f * final_counts.total_events, max_time=final_time)
+                   for f in fractions[:-1]], final_time]
+    rows = [expected_survival_events(trial, time) for time in times[:-1]] + [final_counts]
+    counts = SurvivalTrialCounts(*(
+        np.stack([getattr(row, name) for row in rows]) for name in SurvivalTrialCounts.__dataclass_fields__
+    ))
+
+    monitoring = design._monitoring
+    effect = float(design.alternative_effect * np.sqrt(final / original_target))
+    lower, upper, _ = _sequential_boundaries(
+        fractions, monitoring.alpha, monitoring.beta, monitoring.test_type, monitoring.spending, monitoring.parameter,
+        monitoring.futility_spending, monitoring.futility_parameter, monitoring.astar, alternative_effect=effect,
+    )
+    harm = None
+    if monitoring.test_type == 8:
+        cumulative = _design_spending(
+            fractions, monitoring.astar, "astar", monitoring.harm_spending, monitoring.harm_parameter, maximum=1.,
+        )
+        harm = _null_lower(fractions, upper, lower, np.diff(cumulative, prepend=0), carry=True)
+    power = crossing_probabilities(fractions, lower, upper, effect=effect).upper_total
+    return replace(
+        design, trial=trial, counts=counts, analysis_times=times, event_targets=targets, information_fractions=fractions,
+        lower_boundaries=lower, upper_boundaries=upper, harm_boundaries=harm, alternative_effect=effect, power=power,
     )
