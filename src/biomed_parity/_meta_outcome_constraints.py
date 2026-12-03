@@ -3,6 +3,8 @@
 from numbers import Real
 
 import numpy as np
+from scipy.linalg import null_space, orth
+from scipy.optimize import minimize
 
 
 def _components(values, count, name):
@@ -71,46 +73,114 @@ class _FixedStructure:
         return covariance, derivatives[self.free]
 
 
-def _signed_clusters(correlation):
-    """Perfect correlations identify signed copies of the same latent variable."""
-    level = np.full(len(correlation), -1, dtype=np.intp)
-    sign = np.ones(len(correlation))
-    groups = 0
-    for i in range(len(correlation)):
-        if level[i] >= 0:
+def _fixed_cliques(known):
+    neighbors = [set(np.flatnonzero(row)) - {i} for i, row in enumerate(known)]
+
+    def extend(clique, candidates, excluded):
+        if not candidates and not excluded:
+            yield sorted(clique)
+            return
+        pivot = max(candidates | excluded, key=lambda i: len(candidates & neighbors[i]))
+        for i in sorted(candidates - neighbors[pivot]):
+            yield from extend(clique | {i}, candidates & neighbors[i], excluded & neighbors[i])
+            candidates.remove(i)
+            excluded.add(i)
+
+    if neighbors:
+        yield from extend(set(), set(range(len(neighbors))), set())
+
+
+def _implied_correlations(fixed):
+    """Complete correlations forced by equality in angular triangle inequalities."""
+    n = len(fixed)
+    missing = np.count_nonzero(np.isnan(fixed))
+    if n < 4 or missing in (0, n * (n - 1)):
+        return fixed
+    angles = np.arccos(fixed)
+    # Distances to negated unit vectors also impose angular inequalities.
+    directed = np.block([[angles, np.pi - angles], [np.pi - angles, angles]])
+    shortest = np.where(np.isnan(directed), np.inf, directed)
+    for i in range(len(shortest)):
+        shortest = np.minimum(shortest, shortest[:, i, None] + shortest[i, :])
+    tolerance = 64 * np.finfo(float).eps
+    if np.any(directed > shortest + tolerance):
+        raise ValueError("fixed correlations must admit a positive semidefinite completion")
+    result = fixed.copy()
+    rows, cols = np.nonzero(np.triu(directed < np.pi - tolerance, 1))
+    for i, j in zip(rows, cols, strict=True):
+        arc = np.flatnonzero(np.abs(shortest[i] + shortest[j] - directed[i, j]) <= tolerance)
+        if len(arc) < 3:
             continue
-        level[i] = groups
-        pending = [i]
-        while pending:
-            j = pending.pop()
-            for k in np.flatnonzero(np.abs(correlation[j]) == 1):
-                expected = sign[j] * correlation[j, k]
-                if level[k] < 0:
-                    level[k], sign[k] = groups, expected
-                    pending.append(k)
-                elif sign[k] != expected:
-                    raise ValueError("fixed correlations are inconsistent with perfect correlation")
-        groups += 1
-    return level, sign, groups
+        for k, left in enumerate(arc[:-1]):
+            for right in arc[k + 1:]:
+                a, b = left % n, right % n
+                if np.isnan(result[a, b]):
+                    sign = 1 if (left < n) == (right < n) else -1
+                    value = sign * np.cos(shortest[i, left] - shortest[i, right])
+                    result[a, b] = result[b, a] = value
+    return result
 
 
-def _feasible_correlation(fixed):
-    """Find a PSD completion using projections onto the PSD cone and fixed cells."""
+def _correlation_space(fixed):
+    """Apply the linear relations implied by singular fixed principal blocks."""
     known = ~np.isnan(fixed)
-    current = np.where(known, fixed, 0.0)
-    if not len(fixed):
-        return current
-    correction = np.zeros_like(current)
-    for _ in range(2000):
-        if np.linalg.eigvalsh(current)[0] >= -3e-12:
-            return current
-        if known.all():
-            break
-        residual = current - correction
-        values, vectors = np.linalg.eigh(residual)
-        projected = (vectors * np.maximum(values, 0.0)) @ vectors.T
-        correction = projected - residual
-        current = np.where(known, fixed, projected)
+    base = np.where(known, fixed, 0.0)
+    rows, cols = np.nonzero(np.triu(~known, 1))
+    cells = np.arange(len(rows))
+    basis = np.zeros((len(cells), len(base), len(base)))
+    basis[cells, rows, cols] = basis[cells, cols, rows] = 1.0
+    if not len(cells):
+        return base, basis, np.eye(len(base)), True
+    nulls = []
+    for indices in _fixed_cliques(known):
+        values, vectors = np.linalg.eigh(base[np.ix_(indices, indices)])
+        tolerance = 64 * np.finfo(float).eps * values[-1]
+        if values[0] < -tolerance:
+            raise ValueError("fixed correlations must admit a positive semidefinite completion")
+        singular = values <= tolerance
+        if singular.any():
+            padded = np.zeros((len(base), np.count_nonzero(singular)))
+            padded[indices] = vectors[:, singular]
+            nulls.append(padded)
+    if not nulls:
+        return base, basis, np.eye(len(base)), True
+    nulls = orth(np.concatenate(nulls, axis=1))
+    equations = (basis @ nulls).reshape(len(cells), nulls.size).T
+    residual = -(base @ nulls).ravel()
+    shift = np.linalg.lstsq(equations, residual, rcond=1e-12)[0]
+    if np.max(np.abs(equations @ shift - residual)) > 5e-12:
+        raise ValueError("fixed correlations must admit a positive semidefinite completion")
+    base += np.einsum("i,ijk->jk", shift, basis)
+    directions = np.einsum("ij,jkl->ikl", null_space(equations, rcond=1e-12).T, basis)
+    return base, directions, null_space(nulls.T), False
+
+
+def _feasible_correlation(base, basis):
+    """Maximize the smallest eigenvalue on the affine completion space."""
+    start = np.zeros(len(basis))
+    if not len(base):
+        return start
+    minimum = np.linalg.eigvalsh(base)[0]
+    if minimum >= -3e-12:
+        return start
+    if len(basis):
+        def spectrum(position):
+            return np.linalg.eigvalsh(base + np.einsum("i,ijk->jk", position[:-1], basis)) - position[-1]
+
+        def jacobian(position):
+            _, vectors = np.linalg.eigh(base + np.einsum("i,ijk->jk", position[:-1], basis))
+            gradient = np.einsum("ij,kil,lj->jk", vectors, basis, vectors)
+            return np.column_stack((gradient, -np.ones(len(base))))
+
+        objective = np.r_[start, -1.]
+        result = minimize(
+            lambda position: -position[-1], np.r_[start, minimum], method="SLSQP",
+            jac=lambda _: objective, constraints=[{"type": "ineq", "fun": spectrum, "jac": jacobian}],
+            options={"ftol": 1e-12, "maxiter": 1000},
+        )
+        position = result.x[:-1]
+        if np.linalg.eigvalsh(base + np.einsum("i,ijk->jk", position, basis))[0] >= -3e-12:
+            return position
     raise ValueError("fixed correlations must admit a positive semidefinite completion")
 
 
@@ -121,58 +191,37 @@ class _FixedUnstructured:
         self.autoregressive = False
         self.sd = sd
         self.free_sd = np.flatnonzero(np.isnan(sd))
-        self.active = np.flatnonzero(sd != 0)
+        active = np.flatnonzero(sd != 0)
         if np.any(np.abs(correlation) > 1):
             raise ValueError("fixed UN correlations must be in [-1, 1]")
         upper = np.triu_indices(self.size, 1)
         requested = np.eye(self.size)
         requested[upper] = requested[upper[::-1]] = correlation
-        requested = requested[np.ix_(self.active, self.active)]
-        self.level, sign, count = _signed_clusters(requested)
-        self.sign_products = sign[:, None] * sign
-        reduced = np.full((count, count), np.nan)
-        np.fill_diagonal(reduced, 1.0)
-        pairs = np.triu_indices(len(requested), 1)
-        for i, j in zip(*pairs, strict=True):
-            value = requested[i, j] * self.sign_products[i, j]
-            if np.isnan(value):
-                continue
-            a, b = self.level[i], self.level[j]
-            if not np.isnan(reduced[a, b]) and abs(reduced[a, b] - value) > 4e-15:
-                raise ValueError("fixed correlations are inconsistent with perfect correlation")
-            if a != b:
-                reduced[a, b] = reduced[b, a] = value
-        self.initial = _feasible_correlation(reduced)
-        self.free_i, self.free_j = np.nonzero(np.triu(np.isnan(reduced), 1))
-        self.bounds = [(0.0, None)] * len(self.free_sd) + [(-1.0, 1.0)] * len(self.free_i)
-        self.needs_psd = count > 2 and bool(len(self.free_i))
-        basis = np.zeros((len(self.free_i), count, count))
-        k = np.arange(len(basis))
-        basis[k, self.free_i, self.free_j] = basis[k, self.free_j, self.free_i] = 1.0
+        requested = requested[np.ix_(active, active)]
+        base, basis, space, direct = _correlation_space(_implied_correlations(requested))
+        self.psd_base = space.T @ base @ space
+        self.psd_basis = space.T @ basis @ space
+        self.initial = _feasible_correlation(self.psd_base, self.psd_basis)
+        bounds = (-1.0, 1.0) if direct else (None, None)
+        self.bounds = [(0.0, None)] * len(self.free_sd) + [bounds] * len(basis)
+        self.needs_psd = bool(len(basis)) and (not direct or len(requested) > 2)
         self.derivatives = np.zeros((len(basis), self.size, self.size))
-        self.derivatives[:, self.active[:, None], self.active] = (
-            basis[:, self.level[:, None], self.level] * self.sign_products
-        )
-
-    def _correlation(self, parameters):
-        correlation = self.initial.copy()
-        values = parameters[len(self.free_sd):]
-        correlation[self.free_i, self.free_j] = correlation[self.free_j, self.free_i] = values
-        return correlation
+        self.derivatives[:, active[:, None], active] = basis
+        self.correlation_base = np.eye(self.size)
+        self.correlation_base[np.ix_(active, active)] = base
 
     def psd_values(self, parameters):
-        return np.linalg.eigvalsh(self._correlation(parameters))
+        values = parameters[len(self.free_sd):]
+        return np.linalg.eigvalsh(self.psd_base + np.einsum("i,ijk->jk", values, self.psd_basis))
 
     def start(self, scale, correlation):
         sd = scale * np.linspace(.8, 1.2, self.size)[self.free_sd]
-        return np.r_[sd, self.initial[self.free_i, self.free_j]]
+        return np.r_[sd, self.initial]
 
     def evaluate(self, parameters):
         sd = self.sd.copy()
         sd[self.free_sd] = parameters[:len(self.free_sd)]
-        corr = np.eye(self.size)
-        reduced = self._correlation(parameters)
-        corr[np.ix_(self.active, self.active)] = reduced[self.level[:, None], self.level] * self.sign_products
+        corr = self.correlation_base + np.einsum("i,ijk->jk", parameters[len(self.free_sd):], self.derivatives)
         gradients = np.zeros((len(self.free_sd), self.size, self.size))
         gradients[np.arange(len(gradients)), self.free_sd, :] = corr[self.free_sd] * sd
         outer = np.outer(sd, sd)

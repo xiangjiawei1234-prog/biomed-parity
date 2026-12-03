@@ -41,7 +41,7 @@ print(result.fit.coefficients, result.random_covariance)
 
 `meta_multivariate_terms` 接受名称到 `MetaOutcomeTerm` 的映射。每项可使用自己的分组、结局顺序和协方差结构，同一行的不同随机效应贡献相加。每项的结局协方差和相关矩阵分别由 `random_covariances` 和 `random_correlations` 按名称返回。两个结局项对应 R 的 `tau2/rho` 与 `gamma2/phi`。 [metafor 模型与固定参数](https://wviechtb.github.io/metafor/reference/rma.mv.html#fixing-variancecorrelation-components)
 
-用 `variances` 和 `correlations` 固定项内参数，可在 `meta_multivariate` 或 `MetaOutcomeTerm` 中指定。`None` 和 `NaN` 条目由模型估计。共享方差或共享相关各用一个值，异质方差按结局顺序输入。对 `CAR`，固定的相关是相距一个原始时间单位的相关。`UN` 的相关向量按下三角逐列输入，四结局时顺序为 `21, 31, 41, 32, 42, 43`。部分固定的 `UN` 在估计自由参数时对相关矩阵施加半正定约束。完全相关的结局共享同一个带符号的随机变量，零方差结局的相关结果为 NaN。
+用 `variances` 和 `correlations` 固定项内参数，可在 `meta_multivariate` 或 `MetaOutcomeTerm` 中指定。`None` 和 `NaN` 条目由模型估计。共享方差或共享相关各用一个值，异质方差按结局顺序输入。对 `CAR`，固定的相关是相距一个原始时间单位的相关。`UN` 的相关向量按下三角逐列输入，四结局时顺序为 `21, 31, 41, 32, 42, 43`。部分固定的 `UN` 在估计自由参数时对相关矩阵施加半正定约束。求解会保留固定秩亏子矩阵所隐含的线性关系，并填入由已知相关唯一决定的条目。零方差结局的相关结果为 NaN。
 
 ```python
 import numpy as np
@@ -66,7 +66,7 @@ print(result.random_covariances)
 
 R 4.5.3、metafor 5.0-1 的十二组人工场景覆盖八种结构、两种似然、缺结局、同研究同结局重复汇报、已知非对角 `V`、负自相关、非等间隔时点、包含性自由度及可估计或固定的额外随机截距。对照包括 `G`、系数与系数协方差、置信区间、联合统计量和似然。核对中 `G` 最大绝对偏差低于 `2.3e-6`，对数似然最大绝对偏差低于 `1.5e-10`。单结局特例另与原生随机截距拟合比较。 [对照用例](../../validation/meta_multivariate/cases.json) · [R 参考脚本](../../validation/meta_multivariate/oracle.R) · [参考输出](../../validation/meta_multivariate/expected.json)
 
-另有六组使用 metafor 5.2-1 的交叉双项对照，覆盖 `UN/HAR`、`CS/CAR` 与 `ID/DIAG`，包括联合估计、部分固定和全部固定。核对两项协方差、边际协方差元素、Wald 推断和对数似然。在本机主要环境中，协方差最大绝对偏差约为 `1.7e-6`，对数似然低于 `1e-10`。Python 单元测试另核对四结局相关输入顺序、完全相关和不相容约束。 [用例](../../validation/meta_multivariate_terms/cases.json) · [R 脚本](../../validation/meta_multivariate_terms/oracle.R) · [参考结果](../../validation/meta_multivariate_terms/expected.json)
+另有六组使用 metafor 5.2-1 的交叉双项对照，覆盖 `UN/HAR`、`CS/CAR` 与 `ID/DIAG`，包括联合估计、部分固定和全部固定。核对两项协方差、边际协方差元素、Wald 推断和对数似然。在本机主要环境中，协方差最大绝对偏差约为 `1.7e-6`，对数似然低于 `1e-10`。Python 单元测试另核对四结局相关输入顺序、秩亏补全、完全相关和不相容约束。 [用例](../../validation/meta_multivariate_terms/cases.json) · [R 脚本](../../validation/meta_multivariate_terms/oracle.R) · [参考结果](../../validation/meta_multivariate_terms/expected.json)
 
 估计参数无法识别时会报错，包括无结构模型缺少可用于识别相关的结局对、待估离散自回归的有效观测只有偶数滞后，以及无结构结局项与同分组的自由随机截距重合。结局项和空间项或随机斜率的混合拟合、多结局协方差参数区间、删除重估与稀疏计算仍待覆盖。 [空间模型](meta-spatial.md) · [随机斜率](meta-random-slopes.md)
 

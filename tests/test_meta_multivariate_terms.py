@@ -128,3 +128,23 @@ def test_partial_un_correlations_require_joint_feasibility():
     np.testing.assert_allclose(corr[0, 1:], [.95, .95])
     assert np.linalg.eigvalsh(corr)[0] >= -5e-11
     assert corr[1, 2] >= 2 * .95**2 - 1 - 5e-11
+
+
+def test_un_completes_singular_blocks_and_angular_cycles():
+    groups = np.repeat(np.arange(10), 4)
+    outcomes = np.tile(np.arange(4), 10)
+    effects = np.sin(np.arange(40))
+    args = (effects, np.ones(40), groups, outcomes)
+    block = meta_multivariate(*args, variances=[1]*4,
+                              correlations=[-.5, -.5, .8, -.5, None, None])
+    np.testing.assert_allclose(block.random_correlation[:3, 3].sum(), 0, atol=2e-12)
+    assert block.random_correlation[0, 3] == pytest.approx(.8)
+    assert np.linalg.eigvalsh(block.random_correlation)[0] >= -5e-11
+
+    angle = .1
+    edge = np.cos(angle)
+    cycle = meta_multivariate(*args, variances=[1]*4,
+                              correlations=[edge, None, np.cos(3*angle), edge, None, edge])
+    expected = np.cos(np.arange(4)[:, None] * angle - np.arange(4) * angle)
+    np.testing.assert_allclose(cycle.random_correlation, expected, rtol=0, atol=2e-12)
+    assert cycle.fit._estimated_variances == 0
