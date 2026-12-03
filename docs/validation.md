@@ -9,7 +9,7 @@
 
 上述实时对照在 macOS arm64 上运行，主要环境为 Python 3.12.7、NumPy 2.1.3、SciPy 1.14.1 和 R 4.5.3，Python 警告按错误处理。两个版本均构建了 wheel 和源码包。`0.5.0` 另从 PyPI 安装验证并运行了 README 示例。[0.5.0 CI](https://github.com/xiangjiawei1234-prog/biomed-parity/actions/runs/46632088423) · [PyPI 发布记录](https://github.com/xiangjiawei1234-prog/biomed-parity/actions/runs/46632907439)
 
-开发快照 `bcea76c` 的实时对照通过 2,749 项，跳过 24 项绘图测试。主要环境和最低依赖环境的默认套件各通过 2,576 项，跳过 197 项，wheel 和源码包均构建成功。快照 `b6a515f` 在独立环境由 wheel 安装后通过 7 项稀疏模型和随机斜率等值约束检查。快照 `f6954ee` 在独立 Matplotlib 3.11.2 环境中通过四个绘图模块共 35 项，含实时 R 对照。
+开发快照 `b0a7db2` 的实时对照通过 2,753 项，跳过 24 项绘图测试。主要环境和最低依赖环境的默认套件各通过 2,580 项，跳过 197 项，wheel 和源码包均构建成功。快照 `b6a515f` 在独立环境由 wheel 安装后通过 7 项稀疏模型和随机斜率等值约束检查。快照 `f6954ee` 在独立 Matplotlib 3.11.2 环境中通过四个绘图模块共 35 项，含实时 R 对照。
 
 将 CRAN 的 metafor 5.2-1 安装在独立 R 库后，八个 Meta 分析实时测试全部通过，涵盖抽样协方差、影响诊断、多层和多结局回归、预测、随机斜率、空间距离和区间。仓库内的原始参考快照保留记录的 metafor 5.0-1 版本。 [CRAN 版本](https://cran.r-project.org/web/packages/metafor/index.html)
 
@@ -72,7 +72,7 @@
 | [标量及多参数合并](methods/mi-pooling.md) | mice 3.19.0，mitml 0.4-5 | 11 组标量推断、8 组总协方差及 D1/D2、4 组 D3/D4 嵌套似然 |
 | [链式插补](methods/chained-imputation.md) | mice 3.19.0、nnet 7.3-20、MASS 7.3-65 | 3 组确定性链逐值对照、5 组原条件模型分布及 6 组多分类概率 |
 | [两层条件插补](methods/multilevel-imputation.md) | mice 3.19.0、pan 2.0 | 8 组设计逐项、6 组独立抽样分布矩，以及两种模型在完整链式入口的均值 |
-| [两层二元插补](methods/multilevel-binary.md) | mice 3.19.0、lme4 2.0-1 | 6 组拟合，有相关随机斜率和秩亏协方差，核对三种随机效应策略的联合分布 |
+| [两层二元插补](methods/multilevel-binary.md) | mice 3.19.0 与 3.20.0、lme4 2.0-1 | 8 组拟合，含相关随机斜率、秩亏协方差、显式截距与无截距，核对插补分布 |
 | [非随机缺失插补](methods/mnar-imputation.md) | mice 3.19.0 | 3 组连续和二元偏移，对照抽样均值及固定种子下偏移的作用 |
 | [抽样加权 Cox](methods/survey-cox.md) | survey 4.5 | 16 个方案，核对加权似然、区间、调查域、多阶段 Taylor 方差、孤立 PSU 与起止时间风险集 |
 | [调查加权 Cox 预测](methods/survey-cox-prediction.md) | survey 4.5、survival 3.8-6 | 7 个设计，含起止时间、公开曲线兼容口径及 R 权重扰动重拟合的生存和设计标准误 |

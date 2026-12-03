@@ -21,6 +21,7 @@ fixture <- function(case) {
     n_rows <- n_groups * case$per_cluster
     cluster <- rep(seq_len(n_groups), each = case$per_cluster)
     within <- rep(seq_len(case$per_cluster), n_groups)
+    has_intercept <- !identical(case$intercept, FALSE) || isTRUE(case$explicit_intercept)
     X <- cbind(x1 = rnorm(n_rows), x2 = rnorm(n_rows), x3 = rnorm(n_rows))
     if (isTRUE(case$singular)) {
         X <- cbind(x1 = ifelse(within <= case$per_cluster / 2, -1, 1))
@@ -30,8 +31,9 @@ fixture <- function(case) {
         covariance <- matrix(c(1.35, .53, -.37, .53, .9, .24, -.37, .24, 2.5), 3)
         q <- case$dimension
         effects <- matrix(rnorm(n_groups * q), n_groups) %*% chol(covariance[seq_len(q), seq_len(q)])
-        Z <- cbind(1, X[, seq_len(q - 1L), drop = FALSE])
-        eta <- -.45 + drop(X %*% c(.52, -.27, .28)) + rowSums(Z * effects[cluster, , drop = FALSE])
+        Z <- X[, seq_len(q - as.integer(has_intercept)), drop = FALSE]
+        if (has_intercept) Z <- cbind(1, Z)
+        eta <- (if (has_intercept) -.45 else 0) + drop(X %*% c(.52, -.27, .28)) + rowSums(Z * effects[cluster, , drop = FALSE])
         y <- rbinom(n_rows, 1L, plogis(eta))
     }
     target <- (cluster %in% c(1, 2, n_groups - 1L, n_groups)) & within %in% c(1, 2, 10)
@@ -40,18 +42,21 @@ fixture <- function(case) {
         target <- ((cluster %in% c(1, 2)) & within %in% c(8, 16)) | (cluster > case$clusters & within %in% c(1, 10))
     }
     y[target | cluster > case$clusters] <- NA_real_
+    if (isTRUE(case$explicit_intercept)) X <- cbind(constant = 1, X)
     list(y = y, x = cbind(cluster, X), target = target)
 }
 
 reference <- function(case) {
     f <- fixture(case)
     observed <- !is.na(f$y)
-    types <- c(-2L, rep(2L, case$dimension - 1L), rep(1L, ncol(f$x) - case$dimension))
+    intercept <- !identical(case$intercept, FALSE)
+    slopes <- case$dimension - as.integer(intercept)
+    types <- c(-2L, rep(2L, slopes), rep(1L, ncol(f$x) - 1L - slopes))
     names(types) <- colnames(f$x)
     fixed <- colnames(f$x)[-1L]
-    random <- fixed[seq_len(case$dimension - 1L)]
-    term <- paste0("(1 + ", paste(random, collapse = " + "), " | cluster)")
-    formula <- reformulate(c(fixed, term), response = "response")
+    random <- fixed[seq_len(slopes)]
+    term <- paste0("(", as.integer(intercept), " + ", paste(random, collapse = " + "), " | cluster)")
+    formula <- reformulate(c(fixed, term), response = "response", intercept = intercept)
     d <- data.frame(response = f$y, f$x)
     control <- lme4::glmerControl(optimizer = "bobyqa", optCtrl = list(rhoend = 1e-11, maxfun = 100000L),
                                  tolPwrss = 1e-12)
@@ -69,8 +74,12 @@ reference <- function(case) {
     by_cluster <- sort(unique(f$x[f$target, "cluster"]))
     group_position <- match(by_cluster, fitted_groups)
     target_position <- match(f$x[f$target, "cluster"], by_cluster)
-    X <- cbind(1, f$x[f$target, fixed, drop = FALSE])
-    Z <- cbind(1, f$x[f$target, random, drop = FALSE])
+    X <- f$x[f$target, fixed, drop = FALSE]
+    Z <- f$x[f$target, random, drop = FALSE]
+    if (intercept) {
+        X <- cbind(1, X)
+        Z <- cbind(1, Z)
+    }
 
     population_covariance <- function() {
         if (!length(active)) return(matrix(0, case$dimension, case$dimension))
@@ -95,8 +104,8 @@ reference <- function(case) {
     distribution <- setNames(lapply(strategies, function(strategy) {
         moments(replicate(case$draws, draw(strategy)))
     }), strategies)
-    if (!isTRUE(case$singular) && case$dimension == 2L) {
-        actual <- mice::mice.impute.2l.bin(f$y, observed, f$x, types, wy = f$target, control = control)
+    if (!isTRUE(case$singular) && case$dimension == 2L && (intercept || isTRUE(case$explicit_intercept))) {
+        actual <- mice::mice.impute.2l.bin(f$y, observed, f$x, types, wy = f$target, intercept = intercept, control = control)
         stopifnot(length(actual) == sum(f$target), all(actual %in% 0:1))
     }
     list(input = list(predictors = unname(f$x), y = f$y, types = unname(types), where = f$target),

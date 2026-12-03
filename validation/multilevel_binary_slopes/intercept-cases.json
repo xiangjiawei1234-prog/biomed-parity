@@ -1,0 +1,4 @@
+[
+  {"id": "no_intercept_two_slopes", "seed": 3865, "clusters": 26, "per_cluster": 15, "dimension": 2, "draws": 4200, "intercept": false},
+  {"id": "explicit_intercept", "seed": 3866, "clusters": 22, "per_cluster": 15, "dimension": 2, "draws": 4200, "intercept": false, "explicit_intercept": true}
+]

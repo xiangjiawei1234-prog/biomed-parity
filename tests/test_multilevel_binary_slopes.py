@@ -16,6 +16,7 @@ from biomed_parity.multilevel_binary import (
 REFERENCE = Path(__file__).resolve().parents[1] / "validation" / "multilevel_binary_slopes"
 CASES = json.loads((REFERENCE / "cases.json").read_text())
 EXPECTED = json.loads((REFERENCE / "expected.json").read_text())["results"]
+INTERCEPT_CASES = json.loads((REFERENCE / "intercept-cases.json").read_text())
 
 
 def _prepare(reference):
@@ -26,9 +27,9 @@ def _prepare(reference):
     )
 
 
-def _assert_fit(reference):
+def _assert_fit(reference, intercept=True):
     y, x, types, where = _prepare(reference)
-    fit, _, _ = _prepare_binary(y, x, types, np.isfinite(y), where, TwoLevelBinaryOptions())
+    fit, _, _ = _prepare_binary(y, x, types, np.isfinite(y), where, TwoLevelBinaryOptions(intercept=intercept))
     assert isinstance(fit, BinaryRandomSlopeFit)
     for name, value in reference["fit"].items():
         np.testing.assert_allclose(getattr(fit, name), value, rtol=1e-4, atol=3e-5, err_msg=name)
@@ -36,7 +37,8 @@ def _assert_fit(reference):
 
 def _assert_moments(case, reference, strategy):
     y, x, types, where = _prepare(reference)
-    samples = impute_two_level_binary(y, x, types, where=where, options=TwoLevelBinaryOptions(strategy),
+    samples = impute_two_level_binary(y, x, types, where=where,
+                                     options=TwoLevelBinaryOptions(strategy, intercept=case.get("intercept", True)),
                                      m=3000, seed=1909)
     assert samples.shape == (3000, int(where.sum()))
     assert np.isin(samples, (0., 1.)).all()
@@ -61,6 +63,29 @@ def test_random_slope_imputation_moments_match_r(case, strategy):
     _assert_moments(case, EXPECTED[case["id"]], strategy)
 
 
+@pytest.mark.parametrize("case", INTERCEPT_CASES, ids=lambda case: case["id"])
+def test_random_slope_design_without_an_automatic_intercept(case):
+    expected = json.loads((REFERENCE / "intercept-expected.json").read_text())["results"][case["id"]]
+    _assert_fit(expected, intercept=False)
+    _assert_moments(case, expected, "laplace")
+
+
+def test_chain_passes_the_explicit_design_to_two_level_binary():
+    reference = json.loads((REFERENCE / "intercept-expected.json").read_text())["results"]["no_intercept_two_slopes"]
+    y, x, types, where = _prepare(reference)
+    data = np.column_stack((x, y))
+    predictors = np.zeros((data.shape[1], data.shape[1]), dtype=int)
+    predictors[-1, :-1] = types
+    requested = np.zeros(data.shape, dtype=bool)
+    requested[:, -1] = where
+    result = mice_impute(
+        data, methods=[None] * x.shape[1] + ["2l.bin"], predictor_matrix=predictors, where=requested,
+        two_level_options={x.shape[1]: TwoLevelBinaryOptions(intercept=False)}, m=2, iterations=2, seed=162,
+    )
+    assert np.isin(result.completed[:, where, -1], [0, 1]).all()
+    np.testing.assert_array_equal(result.completed[:, np.isfinite(y), -1], np.tile(y[np.isfinite(y)], (2, 1)))
+
+
 @pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="live R parity is opt-in")
 def test_random_slope_imputation_matches_live_r():
     result = subprocess.run(["Rscript", "--vanilla", str(REFERENCE / "oracle.R"), str(REFERENCE / "cases.json")],
@@ -69,6 +94,13 @@ def test_random_slope_imputation_matches_live_r():
     for case in CASES:
         reference = live[case["id"]]
         _assert_fit(reference)
+        _assert_moments(case, reference, "laplace")
+    result = subprocess.run(["Rscript", "--vanilla", str(REFERENCE / "oracle.R"), str(REFERENCE / "intercept-cases.json")],
+                            capture_output=True, text=True, timeout=120, check=True)
+    live = json.loads(result.stdout)["results"]
+    for case in INTERCEPT_CASES:
+        reference = live[case["id"]]
+        _assert_fit(reference, intercept=False)
         _assert_moments(case, reference, "laplace")
 
 

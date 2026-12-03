@@ -14,9 +14,10 @@ from .multilevel_imputation import _inputs, _inverse_wishart, _positive_integer
 
 @dataclass(frozen=True)
 class TwoLevelBinaryOptions:
-    """Sampling convention for random effects in clusters with observed data."""
+    """Random-effect sampling and automatic intercept settings."""
 
     random_effects: Literal["laplace", "eb", "marginal"] = "laplace"
+    intercept: bool = True
 
 
 @dataclass(frozen=True)
@@ -125,22 +126,26 @@ def _fixed_covariance(model, parameters):
     return covariance
 
 
-def _binary_design(y, x, groups):
+def _binary_design(y, x, groups, *, intercept=True):
     if not np.array_equal(np.unique(y), [0, 1]):
         raise ValueError("2l.bin requires both observed binary classes coded 0 and 1")
     levels, labels = np.unique(groups, return_inverse=True)
     if not 2 <= len(levels) < len(y):
         raise ValueError("2l.bin requires at least two observed clusters and replication within clusters")
-    center, spread = x.mean(axis=0), x.std(axis=0)
+    spread = x.std(axis=0) if intercept else np.max(np.abs(x), axis=0)
     if np.any(spread == 0):
         raise ValueError("2l.bin fixed effects must have full observed rank")
-    design = np.column_stack((np.ones(len(y)), (x - center) / spread))
+    if intercept:
+        center = x.mean(axis=0)
+        design = np.column_stack((np.ones(len(y)), (x - center) / spread))
+    else:
+        design = x / spread
     size = design.shape[1]
     if np.linalg.matrix_rank(design) != size:
         raise ValueError("2l.bin fixed effects must have full observed rank")
-    conversion = np.eye(size)
-    conversion[0, 1:] = -center / spread
-    conversion[1:, 1:] = np.diag(1 / spread)
+    conversion = np.diag(np.r_[1, 1 / spread]) if intercept else np.diag(1 / spread)
+    if intercept:
+        conversion[0, 1:] = -center / spread
     return design, levels, labels, conversion
 
 
@@ -180,10 +185,10 @@ def _fit_binary(y, x, groups):
     )
 
 
-def _fit_binary_slopes(y, x, groups, random_columns):
-    design, levels, labels, conversion = _binary_design(y, x, groups)
+def _fit_binary_slopes(y, x, groups, random_columns, *, intercept=True):
+    design, levels, labels, conversion = _binary_design(y, x, groups, intercept=intercept)
     size = design.shape[1]
-    positions = np.r_[0, random_columns + 1]
+    positions = np.r_[0, random_columns + 1] if intercept else random_columns
     random_conversion = conversion[np.ix_(positions, positions)]
     order = np.argsort(labels, kind="stable")
     ordered = labels[order]
@@ -201,7 +206,9 @@ def _fit_binary_slopes(y, x, groups, random_columns):
         residual = np.where(y == 1, -expit(-eta), expit(eta))
         return value, np.einsum("ij,i->j", design, residual)
 
-    initial = np.r_[logit(y.mean()), np.zeros(size - 1)]
+    initial = np.zeros(size)
+    if intercept:
+        initial[0] = logit(y.mean())
     baseline = minimize(fixed_only, initial, jac=True, method="L-BFGS-B", options=options)
     if not baseline.success:
         raise ValueError("2l.bin fixed-effect fit did not converge")
@@ -240,6 +247,8 @@ def _prepare_binary(y, x, types, observed, target, options):
         "laplace", "eb", "marginal",
     ):
         raise ValueError("options must specify laplace, eb, or marginal random effects")
+    if not isinstance(options.intercept, (bool, np.bool_)):
+        raise ValueError("2l.bin intercept must be Boolean")
     if not np.isin(types, [-2, 0, 1, 2]).all():
         raise ValueError("2l.bin supports cluster code -2, fixed predictors coded 1 and random slopes coded 2")
     group = x[:, types == -2]
@@ -252,8 +261,10 @@ def _prepare_binary(y, x, types, observed, target, options):
         raise ValueError("a requested row has an incomplete predictor")
     use = observed & complete
     random_columns = np.flatnonzero(types[used] == 2)
+    if not options.intercept and not len(random_columns):
+        raise ValueError("2l.bin without an automatic intercept requires a random predictor coded 2")
     if len(random_columns):
-        fit = _fit_binary_slopes(y[use], fixed[use], group[use, 0], random_columns)
+        fit = _fit_binary_slopes(y[use], fixed[use], group[use, 0], random_columns, intercept=options.intercept)
     else:
         fit = _fit_binary(y[use], fixed[use], group[use, 0])
     return fit, fixed[target], group[target, 0]
@@ -263,7 +274,7 @@ def _binary_draws(fit, target, groups, options, rng):
     beta_factor = np.linalg.cholesky(fit.coefficient_covariance)
     beta = fit.coefficients + beta_factor @ rng.standard_normal(len(fit.coefficients))
     if isinstance(fit, BinaryRandomSlopeFit):
-        linear = beta[0] + np.einsum("ij,j->i", target, beta[1:])
+        linear = (beta[0] + np.einsum("ij,j->i", target, beta[1:]) if options.intercept else target.dot(beta))
         linear += _random_slope_prediction(fit, target, groups, options, rng)
         return rng.random(len(target)) < expit(linear)
     random_scale = fit.random_modes @ fit.random_modes + fit.random_variance
@@ -306,7 +317,9 @@ def _random_slope_prediction(fit, target, groups, options, rng):
     eigenvalues, basis = np.linalg.eigh(covariance)
     standard = rng.standard_normal(means.shape)
     effects = means + np.einsum("gij,gj->gi", basis, np.sqrt(np.maximum(0, eigenvalues)) * standard)
-    random_design = np.column_stack((np.ones(len(target)), target[:, fit.random_columns]))
+    random_design = target[:, fit.random_columns]
+    if options.intercept:
+        random_design = np.column_stack((np.ones(len(target)), random_design))
     return np.einsum("ij,ij->i", random_design, effects[inverse])
 
 
@@ -324,8 +337,9 @@ def impute_two_level_binary(
     """Impute 0/1 responses with normally distributed cluster effects.
 
     Specify the cluster with code -2, fixed predictors with 1, random slopes
-    with fixed effects with 2, and unused columns with 0. The random intercept
-    and any random slopes share one joint draw per cluster and dataset.
+    with fixed effects with 2, and unused columns with 0. The random
+    coefficients share one joint draw per cluster and dataset.
+    Set ``options.intercept=False`` to supply the entire design explicitly.
     """
     m = _positive_integer(m, "m")
     y, predictors, types, observed, target = _inputs(y, predictors, types, observed, where)
