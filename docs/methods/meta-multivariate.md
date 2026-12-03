@@ -33,7 +33,7 @@ print(result.fit.coefficients, result.random_covariance)
 
 结局默认按首次出现顺序排列。对等间距时点用 `outcome_levels` 指定 `AR` 或 `HAR` 的时点顺序。`CAR` 的结局标签为数值时点，相关按两时点的绝对差计算。`UN` 在全自由拟合时用下三角矩阵参数化 `G`。复合对称结构的相关下限为 `-1/(J-1)`，其中 `J` 为结局数。估计后通过广义最小二乘计算固定效应。`result.fit` 提供系数、系数协方差、Wald 区间、异质性与联合检验、对数似然及边际协方差。`result.random_covariance` 和 `result.random_correlation` 按 `outcome_levels` 返回。方差为零时，对应的相关系数为 NaN。
 
-`method` 接受 `REML` 或 `ML`。`test` 支持正态 Wald、t、Knapp–Hartung 和带下限的调整。`dfs="contain"` 检查每一列设计在研究、研究内结局及额外随机截距分组内的变化。现有多层预测和影响诊断接口可接收 `result.fit`。以 `reestimate=False` 进行删除诊断时，保持原拟合的随机效应协方差。
+`method` 接受 `REML` 或 `ML`。`test` 支持正态 Wald、t、Knapp–Hartung 和带下限的调整。`dfs="contain"` 检查每一列设计在研究、研究内结局及额外随机截距分组内的变化。多层预测和影响诊断接口可接收 `result.fit`。删除诊断默认重估协方差，`reestimate=False` 沿用原拟合的协方差。 [影响诊断](meta-influence.md)
 
 `random_intercepts` 可加入按中心、地区或其他分组变化的独立随机截距。`covariance_components` 可传入其他已知半正定协方差核，每项各有非负方差倍数。用 `fixed_variances` 固定指定名称的额外项方差，其余额外项方差和 `G` 联合估计。额外项方差从 `result.fit.variance_components` 读取。新设计的总异质性随行变化时，传入 `heterogeneity`，包括相应的 `G` 对角元素及额外项贡献。
 
@@ -66,7 +66,11 @@ print(result.random_covariances)
 
 两种拟合接口均可设置 `profile=True`，按 `confidence_level` 计算待估方差和相关的似然比区间。每次固定一个目标参数，并在原模型约束下重新拟合所有其余自由协方差参数。固定参数和拟合时未定义的相关会从自动选择中跳过。达到参数域边界时，端点可为零、相关边界或无穷大。相关的数值搜索从拟合值向两侧寻找越过似然比临界值的位置。 [metafor 区间说明](https://wviechtb.github.io/metafor/reference/confint.rma.html)
 
-可用 `profile={"study": [("correlation", 0)], "center": [("variance", 0)]}` 选择多个项中的参数。单结局项入口使用 `profile=[("correlation", 0)]`。索引从零开始，与固定参数向量的顺序相同。`parameter_intervals` 的每条结果含 `estimate`、`lower` 和 `upper`。多项回归按项名再按 `(类型, 索引)` 读取。额外随机截距及已知协方差核的区间通过 `fit.variance_intervals` 读取，定向选择时其索引为零。`CAR` 的估计值和区间使用一个原始时间单位的相关。
+可用 `profile={"study": [("correlation", 0)], "center": [("variance", 0)]}` 选择多个项中的参数。单个协方差项入口使用 `profile=[("correlation", 0)]`。索引从零开始，与固定参数向量的顺序相同。`parameter_intervals` 的每条结果含 `estimate`、`lower` 和 `upper`。多项回归按项名再按 `(类型, 索引)` 读取。额外随机截距及已知协方差核的区间通过 `fit.variance_intervals` 读取，定向选择时其索引为零。`CAR` 的估计值和区间使用一个原始时间单位的相关。
+
+## 删除重估
+
+`meta_influence(result.fit, cluster=cluster)` 对每个删除单元重新拟合结局项和其他自由方差。`deleted_parameters` 按名称返回矩阵，第一轴为删除顺序，后两轴沿用原始结局顺序。删除后消失的结局可使其独立方差归零。离散自回归保留原结局间隔。保留数据只含偶数滞后时，沿用原拟合的相关符号。完全固定的协方差可直接用于条件诊断。 [影响诊断](meta-influence.md)
 
 ## 验证与范围
 
@@ -74,9 +78,11 @@ R 4.5.3、metafor 5.0-1 的十二组人工场景覆盖八种结构、两种似�
 
 另有六组使用 metafor 5.2-1 的交叉双项对照，覆盖 `UN/HAR`、`CS/CAR` 与 `ID/DIAG`，包括联合估计、部分固定和全部固定。核对两项协方差、边际协方差元素、Wald 推断和对数似然。在本机主要环境中，协方差最大绝对偏差约为 `1.7e-6`，对数似然低于 `1e-10`。Python 单元测试另核对四结局相关输入顺序、秩亏补全、完全相关和不相容约束。 [用例](../../validation/meta_multivariate_terms/cases.json) · [R 脚本](../../validation/meta_multivariate_terms/oracle.R) · [参考结果](../../validation/meta_multivariate_terms/expected.json)
 
-估计参数无法识别时会报错，包括无结构模型缺少可用于识别相关的结局对、待估离散自回归的有效观测只有偶数滞后，以及无结构结局项与同分组的自由随机截距重合。结局项和空间项或随机斜率的混合拟合、删除重估与稀疏计算仍待覆盖。 [空间模型](meta-spatial.md) · [随机斜率](meta-random-slopes.md)
-
 三组双项模型核对六个 90% 剖面似然区间，覆盖共同方差、不等间隔相关、部分固定的无结构相关及异质方差。本机与 `confint.rma.mv` 的区间端点最大绝对差约为 `2.0e-8`。另核对方差零边界、额外方差分量以及有两个分离置信区域的相关参数。 [参数选择](../../validation/meta_multivariate_terms/profile-targets.json) · [R 区间结果](../../validation/meta_multivariate_terms/profile-expected.json)
+
+三组双项模型还核对了十次删除，包括删除研究批次、完整结局和完整随访时点。删除完整结局时，使用保留结局上相应的原有约束重新拟合 R 参考，再将协方差扩回原维度。该构造保留原有的固定相关。 [删除范围](../../validation/meta_multivariate_terms/influence-targets.json) · [R 删除结果](../../validation/meta_multivariate_terms/influence-expected.json)
+
+估计参数无法识别时会报错，包括无结构模型缺少可用于识别相关的结局对、待估离散自回归的有效观测只有偶数滞后，以及无结构结局项与同分组的自由随机截距重合。结局项和空间项或随机斜率的混合拟合与稀疏计算仍待覆盖。 [空间模型](meta-spatial.md) · [随机斜率](meta-random-slopes.md)
 
 ```sh
 R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 python -m pytest -q -W error \

@@ -45,7 +45,7 @@ class _MetaFitInputs:
     reestimation_supported: bool = True
     structured_refit: Callable[
         ["MetaMultilevelResult", Array, NDArray[np.bool_]],
-        tuple["MetaMultilevelResult", dict[str, Array], dict[str, float]],
+        tuple["MetaMultilevelResult", dict[str, Array], dict[str, float | Array]],
     ] | None = field(default=None, repr=False)
 
 

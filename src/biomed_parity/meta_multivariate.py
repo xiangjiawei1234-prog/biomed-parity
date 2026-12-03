@@ -7,11 +7,13 @@ from numbers import Real
 from typing import Literal
 
 import numpy as np
-from numpy.typing import ArrayLike
+from numpy.typing import ArrayLike, NDArray
 from scipy.optimize import minimize
 
-from ._meta_outcome_constraints import constrain_outcome_structure
-from ._meta_outcome_profiles import MetaOutcomeInterval, OutcomeParameter, outcome_profile_intervals
+from ._meta_outcome_constraints import constrain_outcome_structure, outcome_fixed_parameters
+from ._meta_outcome_profiles import (
+    MetaOutcomeInterval, OutcomeParameter, outcome_parameter_estimates, outcome_profile_intervals,
+)
 from .meta_multilevel import (
     Array, MetaMultilevelResult, _codes, _covariance, _degrees_of_freedom, _design_matrix, _real_array,
     _random_components, _require_estimable, _variance_objective, meta_multilevel,
@@ -46,6 +48,54 @@ class MetaOutcomeTerm:
 
 
 @dataclass(frozen=True)
+class _ReducedOutcomeTerm(MetaOutcomeTerm):
+    original_correlation: float = 0.0
+
+
+@dataclass(frozen=True)
+class _OutcomeLayout:
+    studies: NDArray[np.intp]
+    outcomes: NDArray[np.intp]
+    levels: tuple[str | Real, ...]
+
+    def within(self):
+        return self.studies[:, None] == self.studies
+
+
+@dataclass(frozen=True)
+class _OutcomeRefit:
+    layouts: dict[str, _OutcomeLayout]
+    structures: dict[str, str]
+    constraints: dict[str, tuple[Array, Array]]
+    autoregressive_correlations: dict[str, float]
+    fixed_variances: dict[str, float]
+
+    def __call__(self, fit, effects, keep):
+        inputs = fit._fit_inputs
+        subset = np.ix_(keep, keep)
+        terms = {
+            name: _ReducedOutcomeTerm(
+                layout.studies[keep], tuple(layout.levels[i] for i in layout.outcomes[keep]),
+                self.structures[name], layout.levels, *self.constraints[name],
+                original_correlation=self.autoregressive_correlations.get(name, 0.0),
+            ) for name, layout in self.layouts.items()
+        }
+        model = meta_multivariate_terms(
+            effects[keep], inputs.sampling[subset], terms,
+            moderators=fit._design[keep, int(inputs.intercept):], intercept=inputs.intercept,
+            random_intercepts={name: labels[keep] for name, labels in inputs.groups.items()},
+            covariance_components={name: kernel[subset] for name, kernel in inputs.kernels.items() if name not in terms},
+            fixed_variances=self.fixed_variances, method=fit.method, test=inputs.test, dfs=inputs.dfs,
+            confidence_level=fit.confidence_level, tested_coefficients=fit._tested,
+        )
+        kernels = {
+            name: layout.within() * model.random_covariances[name][layout.outcomes[:, None], layout.outcomes]
+            for name, layout in self.layouts.items()
+        }
+        return model.fit, kernels, model.random_covariances
+
+
+@dataclass(frozen=True)
 class MetaMultivariateTermsResult:
     """Named outcome covariance matrices and the shared fixed-effect fit."""
 
@@ -57,7 +107,7 @@ class MetaMultivariateTermsResult:
     parameter_intervals: dict[str, dict[OutcomeParameter, MetaOutcomeInterval]] | None = None
 
 
-def _outcomes(values, levels, n):
+def _outcomes(values, levels, n, *, allow_unused=False):
     try:
         labels = tuple(values) if not isinstance(values, (str, bytes)) else ()
         ordered = (
@@ -69,14 +119,33 @@ def _outcomes(values, levels, n):
             isinstance(label, str) or isinstance(label, Real) and np.isfinite(label)
             for label in (*labels, *ordered)
         )
+        observed = set(labels)
         if (
             not valid or len(labels) != n or len(lookup) != len(ordered)
-            or lookup.keys() != set(labels)
+            or not observed <= lookup.keys() or (not allow_unused and lookup.keys() != observed)
         ):
             raise ValueError
     except (TypeError, ValueError) as exc:
         raise ValueError("outcome_levels must list each observed outcome exactly once") from exc
     return ordered, np.array([lookup[label] for label in labels], dtype=np.intp)
+
+
+def _deletion_constraints(model, layout, variance, correlation):
+    membership = np.zeros((layout.studies.max() + 1, model.size), dtype=bool)
+    membership[layout.studies, layout.outcomes] = True
+    counts = membership.sum(axis=0)
+    paired = membership.T @ membership
+    if not model.common_scale:
+        variance[(counts == 0) | ((counts == 1) & np.isnan(variance))] = 0.0
+    if model.structure == "UN":
+        rows, cols = np.triu_indices(model.size, 1)
+        absent = (counts[rows] == 0) | (counts[cols] == 0)
+        correlation[absent | (~paired[rows, cols] & np.isnan(correlation))] = 0.0
+    elif model.correlated and np.isnan(correlation[0]):
+        active = variance != 0
+        if not np.any(np.triu(paired & active[:, None] & active, 1)):
+            correlation[0] = 0.0
+    return variance, correlation
 
 
 class _Structure:
@@ -341,14 +410,17 @@ def meta_multivariate_terms(
     if any(not isinstance(name, str) or not name or name in names for name in outcome_terms):
         raise ValueError("outcome-term names must be nonempty and unique across variance terms")
 
-    geometries, models, outcome_components = {}, [], []
+    layouts, models, outcome_components = {}, [], []
     contained = list(groups.values())
     for name, term in outcome_terms.items():
         if not isinstance(term, MetaOutcomeTerm) or term.structure not in _OUTCOME_STRUCTURES:
             raise ValueError("each outcome term must specify UN, CS, HCS, ID, DIAG, AR, HAR, or CAR")
         study = _codes(term.studies, size, "studies")
-        levels, outcome = _outcomes(term.outcomes, term.outcome_levels, size)
-        within = study[:, None] == study
+        levels, outcome = _outcomes(
+            term.outcomes, term.outcome_levels, size, allow_unused=isinstance(term, _ReducedOutcomeTerm),
+        )
+        layout = _OutcomeLayout(study, outcome, levels)
+        within = layout.within()
         model = _Structure(term.structure, levels, outcome, within)
         rows, cols = model.rows, model.cols
         outcome_high = np.maximum(outcome[:, None], outcome)
@@ -358,23 +430,31 @@ def meta_multivariate_terms(
             & (outcome_low[None, :, :] == cols[:, None, None])
         ).astype(float))
         models.append(model)
-        geometries[name] = (levels, outcome, within)
+        layouts[name] = layout
         if test != "z" and isinstance(dfs, str) and dfs == "contain":
             contained.extend((study, _codes(zip(study, outcome, strict=True), size, "study outcomes")))
 
     components = np.concatenate((*outcome_components, extra))
     objective, scale = _variance_objective(y, sampling, components, design / design_scale, method)
-    configured = []
+    configured, constraints = [], {}
     for model, (name, term) in zip(models, outcome_terms.items(), strict=True):
-        adapted = constrain_outcome_structure(model, term.variances, term.correlations, scale)
+        variance, correlation = outcome_fixed_parameters(model, term.variances, term.correlations)
+        layout = layouts[name]
+        if isinstance(term, _ReducedOutcomeTerm):
+            variance, correlation = _deletion_constraints(model, layout, variance, correlation)
+        constraints[name] = (variance, correlation)
+        adapted = constrain_outcome_structure(model, variance, correlation, scale)
         if adapted.autoregressive:
-            _, outcome, within = geometries[name]
+            outcome = layout.outcomes
+            within = layout.within()
             if hasattr(adapted, "active_levels"):
                 active = adapted.active_levels[outcome]
                 within = within & active[:, None] & active
             observed_lags = model.lags[outcome[:, None], outcome][within]
             if not np.any(observed_lags % 2):
-                raise ValueError("the AR correlation sign is not identifiable without an observed odd lag")
+                if not isinstance(term, _ReducedOutcomeTerm):
+                    raise ValueError("the AR correlation sign is not identifiable without an observed odd lag")
+                adapted.bounds[-1] = (-1., 0.) if term.original_correlation < 0 else (0., 1.)
         configured.append(adapted)
     scaled_fixed = fixed / scale
     fitted, scales, best_value = _fit_structured_covariances(objective, components, configured, scaled_fixed)
@@ -382,9 +462,10 @@ def meta_multivariate_terms(
         raise ValueError("outcome covariance optimization did not converge")
 
     covariances, random_kernels = {}, {}
-    for (name, (_, outcome, within)), covariance in zip(geometries.items(), fitted, strict=True):
+    for (name, layout), covariance in zip(layouts.items(), fitted, strict=True):
         covariances[name] = covariance * scale
-        random_kernels[name] = within * covariances[name][outcome[:, None], outcome]
+        outcome = layout.outcomes
+        random_kernels[name] = layout.within() * covariances[name][outcome[:, None], outcome]
     degrees = dfs
     if test != "z" and isinstance(dfs, str) and dfs == "contain":
         degrees = _degrees_of_freedom(dfs, design, contained)
@@ -396,12 +477,22 @@ def meta_multivariate_terms(
         random_intercepts=groups, covariance_components={**kernels, **random_kernels},
         fixed_variances={**variances, **dict.fromkeys(random_kernels, 1.0)},
     )
+    correlations = {name: _covariance_correlation(value) for name, value in covariances.items()}
+    refit = None
+    if not any(isinstance(term, _ReducedOutcomeTerm) for term in outcome_terms.values()):
+        autoregressive = {
+            name: float(outcome_parameter_estimates(model, covariances[name], correlations[name])[1][0])
+            for name, model in zip(layouts, models, strict=True) if model.autoregressive
+        }
+        refit = _OutcomeRefit(
+            layouts, {name: term.structure for name, term in outcome_terms.items()}, constraints, autoregressive,
+            {name: float(value) for name, value in zip(names, fixed, strict=True) if np.isfinite(value)},
+        )
     fit = replace(
         fit, variance_components=variances,
         _estimated_variances=sum(len(model.bounds) for model in configured) + int(np.isnan(fixed).sum()),
-        _fit_inputs=replace(fit._fit_inputs, reestimation_supported=False),
+        _fit_inputs=replace(fit._fit_inputs, reestimation_supported=refit is not None, structured_refit=refit),
     )
-    correlations = {name: _covariance_correlation(value) for name, value in covariances.items()}
     intervals = None
     if not isinstance(profile, (bool, np.bool_)) or profile:
         def optimize(trial_models, trial_extra):
@@ -418,7 +509,7 @@ def meta_multivariate_terms(
         )
         fit = replace(fit, variance_intervals=extra_intervals)
     return MetaMultivariateTermsResult(
-        {name: item[0] for name, item in geometries.items()},
+        {name: layout.levels for name, layout in layouts.items()},
         {name: term.structure for name, term in outcome_terms.items()}, covariances,
         correlations, fit, intervals,
     )

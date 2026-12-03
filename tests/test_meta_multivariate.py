@@ -115,8 +115,12 @@ def test_single_outcome_reduces_to_random_intercept():
     np.testing.assert_allclose(result.random_covariance, [[ref.variance_components["studies"]]],
                                rtol=2e-7)
     np.testing.assert_allclose(result.fit.log_likelihood, ref.log_likelihood, atol=1e-12)
-    with pytest.raises(ValueError, match="use reestimate=False"):
-        meta_influence(result.fit, cluster=studies)
+    refitted = meta_influence(result.fit, cluster=studies)
+    refitted_ref = meta_influence(ref, cluster=studies)
+    np.testing.assert_allclose(refitted.cooks_distance, refitted_ref.cooks_distance, rtol=2e-7, atol=1e-10)
+    np.testing.assert_allclose(
+        refitted.deleted_parameters["outcomes"][:, 0, 0], refitted_ref.deleted_variances[:, 0], rtol=2e-7, atol=1e-10,
+    )
     diagnosis = meta_influence(result.fit, cluster=studies, reestimate=False)
     conditional_ref = meta_influence(ref, cluster=studies, reestimate=False)
     np.testing.assert_allclose(diagnosis.cooks_distance, conditional_ref.cooks_distance, rtol=2e-7)

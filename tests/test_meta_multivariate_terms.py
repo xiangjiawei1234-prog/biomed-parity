@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 from scipy.stats import chi2
 
+from biomed_parity.meta_influence import meta_influence
 from biomed_parity.meta_multilevel import meta_multilevel
 from biomed_parity.meta_multivariate import MetaOutcomeTerm, meta_multivariate, meta_multivariate_terms
 
@@ -16,6 +17,8 @@ CASES = json.loads((FIXTURES / "cases.json").read_text(encoding="utf-8"))
 EXPECTED = json.loads((FIXTURES / "expected.json").read_text(encoding="utf-8"))
 PROFILE_TARGETS = FIXTURES / "profile-targets.json"
 PROFILE_EXPECTED = json.loads((FIXTURES / "profile-expected.json").read_text(encoding="utf-8"))
+INFLUENCE_TARGETS = json.loads((FIXTURES / "influence-targets.json").read_text(encoding="utf-8"))
+INFLUENCE_EXPECTED = json.loads((FIXTURES / "influence-expected.json").read_text(encoding="utf-8"))
 
 
 def _inputs(case):
@@ -168,6 +171,66 @@ def test_correlation_profile_stops_at_the_local_crossing():
     assert abs(interval.estimate) == pytest.approx(1)
     sign = np.sign(interval.estimate)
     assert (interval.lower, interval.upper) == pytest.approx(sorted((sign, sign * threshold)), abs=2e-9)
+
+
+def _influence_case(case):
+    case_id = case["id"]
+    _, _, terms, endpoint, visit, _ = _inputs(case)
+    groups = {
+        "fold": terms["endpoint"].studies % 4, "endpoint": endpoint, "visit": visit,
+    }[INFLUENCE_TARGETS[case_id]]
+    return meta_influence(_fit_case(case, EXPECTED["results"][case_id]).fit, cluster=groups)
+
+
+def _check_influence(case, reference):
+    result = _influence_case(case)
+    assert not result.failed_cases
+    assert result.labels == tuple(reference["labels"])
+    comparison = {
+        "cook": result.cooks_distance, "dfbetas": result.dfbetas,
+        "studentized": result.studentized_residuals, "residuals": result.deleted_residuals,
+        "residual_se": result.residual_standard_errors, "cluster_chi_squared": result.cluster_chi_squared,
+    }
+    for key, value in comparison.items():
+        np.testing.assert_allclose(value, reference[key], rtol=2e-5, atol=8e-6, err_msg=key)
+    for key, value in {
+        "coefficients": result.deleted_coefficients,
+        "first": result.deleted_parameters["endpoint"], "second": result.deleted_parameters["visit"],
+    }.items():
+        np.testing.assert_allclose(value, [row[key] for row in reference["deleted"]], rtol=2e-5, atol=3e-6)
+
+
+@pytest.mark.parametrize("case", [case for case in CASES if case["id"] in INFLUENCE_TARGETS],
+                         ids=lambda case: case["id"])
+def test_joint_outcome_deletions_match_r_snapshots(case):
+    _check_influence(case, INFLUENCE_EXPECTED["results"][case["id"]])
+
+
+@pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="live R parity is opt-in")
+def test_joint_outcome_deletions_match_live_r():
+    result = subprocess.run(
+        ["Rscript", "--vanilla", str(FIXTURES / "oracle.R"), str(FIXTURES / "cases.json"),
+         str(FIXTURES / "influence-targets.json"), "--influence"],
+        capture_output=True, text=True, check=True, timeout=120,
+    )
+    results = json.loads(result.stdout)["results"]
+    for case in CASES:
+        if case["id"] in results:
+            _check_influence(case, results[case["id"]])
+
+
+def test_deleting_middle_level_preserves_discrete_lag_and_original_sign():
+    count, rho, tau2, sampling = 36, -.68, .65, .06
+    levels = np.arange(3)
+    covariance = tau2 * rho ** np.abs(levels[:, None] - levels) + np.eye(3) * sampling
+    effects = .2 + np.random.default_rng(515).multivariate_normal(np.zeros(3), covariance, size=count).ravel()
+    study, outcome = np.repeat(np.arange(count), 3), np.tile(levels, count)
+    fit = meta_multivariate(effects, np.full(len(effects), sampling), study, outcome, structure="AR")
+    result = meta_influence(fit.fit, cluster=outcome)
+    assert not result.failed_cases
+    middle_removed = result.deleted_parameters["outcomes"][1]
+    assert middle_removed[0, 1] < 0
+    assert middle_removed[0, 2] == pytest.approx(middle_removed[0, 1]**2 / middle_removed[0, 0])
 
 
 def test_overlapping_random_terms_must_be_identifiable():

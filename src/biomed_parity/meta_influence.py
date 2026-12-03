@@ -73,7 +73,8 @@ def _marginal_covariance(inputs, variances, updated_kernels):
     for name, labels in inputs.groups.items():
         covariance += variances[name] * (labels[:, None] == labels)
     for name, kernel in inputs.kernels.items():
-        covariance += variances[name] * updated_kernels.get(name, kernel)
+        variance = variances[name] if name in variances else inputs.fixed_variances[name]
+        covariance += variance * updated_kernels.get(name, kernel)
     return covariance
 
 
@@ -130,6 +131,7 @@ def meta_influence(
     original marginal covariance fixed. An inestimable deletion returns
     NaN diagnostics while preserving the case and observation alignment.
     Re-estimated structure parameters are available in ``deleted_parameters``.
+    Outcome covariance matrices have one leading axis in case order.
     """
     if not isinstance(fit, MetaMultilevelResult):
         raise ValueError("fit must be a MetaMultilevelResult")
@@ -166,7 +168,7 @@ def meta_influence(
             )
             omitted_x = design[omitted]
             error = effects[omitted] - np.einsum("ij,j->i", omitted_x, beta)
-            covariance = marginal[np.ix_(omitted, omitted)] + omitted_x @ coef_cov @ omitted_x.T
+            covariance = marginal[np.ix_(omitted, omitted)] + np.einsum("ij,jk,lk->il", omitted_x, coef_cov, omitted_x)
             factor = cho_factor(covariance, lower=True)
         except (ValueError, ArithmeticError, np.linalg.LinAlgError):
             failure.append(label)
@@ -176,7 +178,7 @@ def meta_influence(
         deleted_variance[i] = [variances[name] for name in variance_names]
         for name, value in parameters.items():
             if name not in deleted_parameters:
-                deleted_parameters[name] = np.full(k, np.nan)
+                deleted_parameters[name] = np.full((k, *np.shape(value)), np.nan)
             deleted_parameters[name][i] = value
         with np.errstate(divide="ignore", invalid="ignore"):
             dfbetas[i] = delta / np.sqrt(np.diag(full_cov))

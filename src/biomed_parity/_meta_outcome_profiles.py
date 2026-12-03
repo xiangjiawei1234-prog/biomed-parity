@@ -26,7 +26,7 @@ class MetaOutcomeInterval:
     upper: float
 
 
-def _estimates(model, covariance, correlation):
+def outcome_parameter_estimates(model, covariance, correlation):
     variance = covariance.diagonal()[:model.scale_count]
     if model.structure == "UN":
         return variance, correlation[np.triu_indices(model.size, 1)]
@@ -103,7 +103,7 @@ def outcome_profile_intervals(
         base = base_models[i]
         variance, correlation = outcome_fixed_parameters(base, term.variances, term.correlations)
         fixed[name] = {"variance": variance / scale, "correlation": correlation}
-        v, r = _estimates(base, covariances[i], correlations[name])
+        v, r = outcome_parameter_estimates(base, covariances[i], correlations[name])
         fitted[name] = {"variance": v, "correlation": r}
     for i, name in enumerate(extra_names):
         fixed[name] = {"variance": extra_constraints[i:i + 1]}

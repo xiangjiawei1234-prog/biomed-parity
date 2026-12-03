@@ -222,6 +222,7 @@
         "八种跨结局随机协方差结构，含不等间隔随访、额外独立随机截距、已知协方差核和包含性自由度",
         "多个结局协方差项联合拟合，可固定单个方差和相关系数并检查无结构相关矩阵的可行性",
         "多结局方差和相关参数的剖面似然区间，含其他随机项联合重估及部分固定参数",
+        "多结局协方差项的删除重估，含整结局缺失及离散滞后保留",
         "GEN/GDIAG 连续随机斜率、多个交叉随机系数项、整块固定协方差及联合方差拟合",
         "五种空间协方差、四种内置空间距离、站点距离矩阵和自定义距离、固定或估计空间方差与距离、额外独立随机截距",
         "空间方差、距离和额外方差分量的剖面似然区间，兼顾固定参数与边界",
@@ -237,13 +238,14 @@
         "docs/methods/meta-multivariate.md",
         "validation/meta_multivariate_terms/expected.json",
         "validation/meta_multivariate_terms/profile-expected.json",
+        "validation/meta_multivariate_terms/influence-expected.json",
         "docs/methods/meta-random-slopes.md",
         "validation/meta_random_slopes/expected.json",
         "docs/methods/meta-spatial.md",
         "validation/meta_spatial_distances/expected.json"
       ],
       "remaining": [
-        "结局协方差、空间项及随机斜率的混合类型联合拟合，跨参数等值约束，多结局及随机斜率删除重估与稀疏拟合"
+        "结局协方差、空间项及随机斜率的混合类型联合拟合，跨参数等值约束，随机斜率删除重估与稀疏拟合"
       ]
     },
     "survey-complex-design": {
