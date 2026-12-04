@@ -49,6 +49,16 @@ def _design_matrix(values, count, intercept, name):
     return matrix.astype(float)
 
 
+def _targets(values, where, name):
+    missing = np.isnan(values)
+    if where is None:
+        return missing
+    mask = np.asarray(where)
+    if mask.shape != values.shape or mask.dtype.kind != "b" or np.any(mask & ~missing):
+        raise ValueError(f"{name} must be a boolean matrix targeting missing cells only")
+    return mask
+
+
 def _group_indices(cluster, cluster_ids, n_rows, n_groups):
     keys = np.asarray(cluster)
     if (keys.shape != (n_rows,) or keys.dtype.kind not in "buifUS"
@@ -71,7 +81,8 @@ def _coefficient_draw(basis, factor, response, root, rng):
 
 
 class _JomoClusterSampler:
-    def __init__(self, y1, y2, group, fixed, random, fixed2, levels1, levels2, options, bounds, coefficient_update):
+    def __init__(self, y1, y2, group, fixed, random, fixed2, levels1, levels2, options, bounds, coefficient_update,
+                 target1, target2):
         known1, known2 = np.isfinite(y1), np.isfinite(y2)
         legacy = options.residual_missing_pattern == "jomo-2.7-6"
         train1 = np.ones(len(y1), dtype=bool) if legacy else known1.any(axis=1)
@@ -107,16 +118,16 @@ class _JomoClusterSampler:
         self.residual_prior = _prior_scale(options.residual_prior_scale, self.width1, "residual_prior_scale")
         self.joint_prior = _prior_scale(options.random_prior_scale, self.width_b + self.width2, "random_prior_scale")
 
-        self.predicted_rows = ~known1.all(axis=1)
+        self.predicted_rows = target1.any(axis=1)
+        self.requested1, self.requested2 = target1[self.predicted_rows], target2
         self.predict_fixed = fixed[self.predicted_rows]
         self.predict_random = random[self.predicted_rows]
         self.predict_group = group[self.predicted_rows]
         self.fixed2_all = fixed2
         self.train_at_target = train1[self.predicted_rows]
         self.training_index = np.searchsorted(np.flatnonzero(train1), np.flatnonzero(self.predicted_rows & train1))
-        self.predicted_known = known1[self.predicted_rows]
-        expanded = np.repeat(self.predicted_known, self.responses.widths, axis=1)
-        self.predict_patterns = _patterns(expanded, ~expanded)
+        expanded = np.repeat(known1[self.predicted_rows], self.responses.widths, axis=1)
+        self.predict_patterns = _patterns(expanded, np.repeat(self.requested1, self.responses.widths, axis=1))
         self.residual_groups = None
         self.train_cache = self.predict_cache = None
         if options.residual_covariance != "common":
@@ -234,8 +245,7 @@ class _JomoClusterSampler:
             sample = rng.standard_normal((unseen.sum(), len(joint))) @ np.linalg.cholesky(joint).T
             effects[unseen] = sample[:, :self.width_b]
             cluster_latent[unseen] = self.fixed2_all[unseen] @ beta2 + sample[:, self.width_b:]
-        missing2 = np.isnan(y2)
-        y2[missing2] = self.cluster_responses.decode(cluster_latent)[missing2]
+        y2[self.requested2] = self.cluster_responses.decode(cluster_latent)[self.requested2]
         latent = np.zeros((len(self.predict_group), self.width1))
         latent[self.train_at_target] = self.responses.values[self.training_index]
         location = self.predict_fixed @ beta + self._random_location(effects, self.predict_group, self.predict_random)
@@ -245,7 +255,7 @@ class _JomoClusterSampler:
             covariance, covariance_group = self.residual_groups.covariance, self.residual_groups.target_group
         _update_cells(latent, location, covariance, self.predict_patterns, rng,
                       group=covariance_group, pattern_groups=self.predict_cache)
-        y1[self.predicted_rows] = np.where(self.predicted_known, y1[self.predicted_rows], self.responses.decode(latent))
+        y1[self.predicted_rows] = np.where(self.requested1, self.responses.decode(latent), y1[self.predicted_rows])
 
 
 def impute_jomo_cluster_responses(
@@ -259,6 +269,8 @@ def impute_jomo_cluster_responses(
     cluster_fixed: ArrayLike | None = None,
     category_levels: Mapping[int, Sequence[float]] | None = None,
     cluster_category_levels: Mapping[int, Sequence[float]] | None = None,
+    where: ArrayLike | None = None,
+    cluster_where: ArrayLike | None = None,
     cluster_coefficient_update: Literal["conditional", "marginal"] | None = None,
     options: TwoLevelMixedJomoOptions = TwoLevelMixedJomoOptions(),
     m: int = 5,
@@ -270,6 +282,7 @@ def impute_jomo_cluster_responses(
     given by ``cluster_ids``. Explicit designs are complete and contain their
     own intercepts. Omitted designs use the intercept setting in ``options``.
     Category maps use zero-based indices at their respective levels.
+    Optional masks select the missing cells to fill at either level.
     ``cluster_coefficient_update`` defaults to a conditional update for a
     common residual covariance and jomo2hr's marginal update otherwise.
     """
@@ -290,10 +303,11 @@ def impute_jomo_cluster_responses(
         raise ValueError("at least one random effect is required")
     labels1 = _category_levels({} if category_levels is None else category_levels, y1.shape[1])
     labels2 = _category_levels({} if cluster_category_levels is None else cluster_category_levels, y2.shape[1])
-    if np.isfinite(y1).all() and np.isfinite(y2).all():
+    target1, target2 = _targets(y1, where, "where"), _targets(y2, cluster_where, "cluster_where")
+    if not (target1.any() or target2.any()):
         return JomoClusterImputations(np.broadcast_to(y1, (m, *y1.shape)).copy(),
                                       np.broadcast_to(y2, (m, *y2.shape)).copy(), ids)
     sampler = _JomoClusterSampler(y1, y2, group, fixed, random, cluster_fixed, labels1, labels2,
-                                  options, (lower, upper), coefficient_update)
+                                  options, (lower, upper), coefficient_update, target1, target2)
     draws1, draws2 = sampler.sample(y1, y2, m, int(options.burn_in), thin, np.random.default_rng(seed))
     return JomoClusterImputations(draws1, draws2, ids)

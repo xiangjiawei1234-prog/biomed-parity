@@ -12,10 +12,11 @@ from scipy.special import expit
 
 from ._contrasts import _factor_contrasts
 from .categorical_imputation import augment_categorical, categorical_probabilities
+from .jomo_cluster_responses import impute_jomo_cluster_responses
 from .multilevel_binary import TwoLevelBinaryOptions, _draw_binary_for_chain
 from .multilevel_gaussian_block import TwoLevelGaussianBlockOptions, _draw_gaussian_block
 from .multilevel_imputation import TwoLevelOptions, _draw_for_chain
-from .multilevel_mixed_jomo import _sample_mixed
+from .multilevel_mixed_jomo import TwoLevelMixedJomoOptions, _mixed_options, _sample_mixed
 from .multilevel_nominal import TwoLevelNominalOptions, _draw_nominal_for_chain
 
 
@@ -46,6 +47,17 @@ class MixedImputationBlock:
     columns: Sequence[int]
     predictor_types: ArrayLike
     options: TwoLevelNominalOptions = TwoLevelNominalOptions(thin=1)
+
+
+@dataclass(frozen=True)
+class ClusterResponseImputationBlock:
+    """Jointly update row- and cluster-level outcomes in a row-based table."""
+
+    columns: Sequence[int]
+    predictor_types: ArrayLike
+    cluster_responses: Sequence[int]
+    cluster_predictors: Sequence[int] = ()
+    options: TwoLevelMixedJomoOptions = TwoLevelMixedJomoOptions(thin=1)
 
 
 @dataclass(frozen=True)
@@ -267,7 +279,93 @@ def _block_settings(raw, blocks, levels, block_type, argument):
         if cluster.sum() != 1 or not np.isfinite(raw[:, cluster]).all():
             raise ValueError("an imputation block needs one complete cluster column coded -2")
         normalized[name] = replace(block, columns=columns, predictor_types=codes)
+        if isinstance(block, ClusterResponseImputationBlock):
+            if not isinstance(block.options, TwoLevelNominalOptions):
+                raise ValueError("cluster response block options must be TwoLevelMixedJomoOptions or TwoLevelNominalOptions")
+            responses = tuple(_positive_integer(j, "cluster response column", 0) for j in block.cluster_responses)
+            predictors = tuple(_positive_integer(j, "cluster predictor column", 0) for j in block.cluster_predictors)
+            if len(responses) != len(set(responses)) or not set() < set(responses) < set(columns):
+                raise ValueError("a cluster response block needs distinct row- and cluster-level outcomes")
+            if (len(predictors) != len(set(predictors)) or set(predictors) & set(columns)
+                    or any(j >= raw.shape[1] or codes[j] == -2 for j in predictors)):
+                raise ValueError("cluster predictors must be distinct non-outcome, non-ID columns")
+            normalized[name] = replace(normalized[name], cluster_responses=responses, cluster_predictors=predictors)
     return normalized
+
+
+def _collapse_cluster_values(values, groups, count):
+    row, column = np.nonzero(np.isfinite(values))
+    location = groups[row], column
+    low = np.full((count, values.shape[1]), np.inf)
+    high = np.full_like(low, -np.inf)
+    np.minimum.at(low, location, values[row, column])
+    np.maximum.at(high, location, values[row, column])
+    if np.any(np.isfinite(low) & (low != high)):
+        raise ValueError("cluster responses and predictors must be constant within each cluster")
+    return np.where(np.isfinite(low), low, np.nan)
+
+
+def _cluster_initializers(raw, blocks, visit, active, requested, excluded):
+    by_column = {}
+    for name in dict.fromkeys(visit):
+        block = blocks.get(name)
+        if not isinstance(block, ClusterResponseImputationBlock):
+            continue
+        id_column = int(np.flatnonzero(block.predictor_types == -2)[0])
+        ids, groups = np.unique(raw[:, id_column], return_inverse=True)
+        for column in block.cluster_responses:
+            if column in by_column and by_column[column][0] != id_column:
+                raise ValueError("all updates to a cluster response must use the same cluster ID")
+            raw_column = raw[:, [column]]
+            _collapse_cluster_values(raw_column, groups, len(ids))
+            eligible = np.where(excluded[:, None], np.nan, raw_column)
+            donors = _collapse_cluster_values(eligible, groups, len(ids))[:, 0]
+            by_column[column] = (id_column, groups, donors)
+    for item in dict.fromkeys(visit):
+        if isinstance(item, str):
+            block = blocks[item]
+            allowed = block.cluster_responses if isinstance(block, ClusterResponseImputationBlock) else ()
+            if any(j in by_column and j not in allowed and requested[:, j].any() for j in block.columns):
+                raise ValueError("a cluster response must be updated as a cluster response in every active block")
+    if by_column.keys() & active:
+        raise ValueError("a cluster response must use joint cluster updates during the chain")
+    return by_column
+
+
+def _visit_cluster_responses(raw, current, block, codes, x, types, requested, excluded, levels, contrasts, rng):
+    cluster = raw[:, codes == -2][:, 0]
+    ids, group = np.unique(cluster, return_inverse=True)
+    cluster_columns = list(block.cluster_responses)
+    row_columns = [column for column in block.columns if column not in block.cluster_responses]
+    response = np.where(excluded[:, None], np.nan, raw)
+    y1 = response[:, row_columns]
+    y2 = _collapse_cluster_values(response[:, cluster_columns], group, len(ids))
+    target1 = requested[:, row_columns]
+    target2 = np.zeros(y2.shape, dtype=bool)
+    np.logical_or.at(target2, group, requested[:, cluster_columns])
+    if np.any(requested[:, block.columns] & np.isfinite(response[:, block.columns])):
+        raise ValueError("jomo cluster-response targets must be excluded from observed")
+    target2 &= np.isnan(y2)
+    fixed = x[:, np.isin(types, (1, 2))]
+    random = x[:, np.isin(types, (-1, 2))]
+    cluster_chosen = np.isin(np.arange(raw.shape[1]), block.cluster_predictors)
+    cluster_values = _encode_predictors(current, cluster_chosen, levels, contrasts)
+    fixed2 = _collapse_cluster_values(cluster_values, group, len(ids))
+    options = _mixed_options(block.options)
+    if options.intercept:
+        fixed = np.column_stack((np.ones(len(raw)), fixed))
+        random = np.column_stack((np.ones(len(raw)), random))
+        fixed2 = np.column_stack((np.ones(len(ids)), fixed2))
+    first_levels = {j: levels[column] for j, column in enumerate(row_columns) if column in levels}
+    second_levels = {j: levels[column] for j, column in enumerate(cluster_columns) if column in levels}
+    draws = impute_jomo_cluster_responses(y1, y2, cluster, fixed=fixed, random=random, cluster_fixed=fixed2,
+                                          category_levels=first_levels, cluster_category_levels=second_levels,
+                                          where=target1, cluster_where=target2, options=options, m=1,
+                                          seed=int(rng.integers(np.iinfo(np.int64).max)))
+    output = np.empty((len(raw), len(block.columns)))
+    output[:, [block.columns.index(j) for j in row_columns]] = draws.level1[0]
+    output[:, [block.columns.index(j) for j in cluster_columns]] = draws.level2[0, group]
+    return output
 
 
 def _visit_block(raw, current, block, requested, excluded, levels, contrasts, rng):
@@ -276,7 +374,10 @@ def _visit_block(raw, current, block, requested, excluded, levels, contrasts, rn
     chosen = np.isin(codes, (-1, 1, 2))
     x = _encode_predictors(current, chosen, levels, contrasts)
     repeats = [contrasts[j].shape[1] if j in contrasts else 1 for j in np.flatnonzero(chosen)]
-    types = np.r_[-2, np.repeat(codes[chosen], np.asarray(repeats, dtype=int))]
+    types = np.repeat(codes[chosen], np.asarray(repeats, dtype=int))
+    if isinstance(block, ClusterResponseImputationBlock):
+        return _visit_cluster_responses(raw, current, block, codes, x, types, requested, excluded, levels, contrasts, rng)
+    types = np.r_[-2, types]
     response = raw[:, columns]
     observed = np.isfinite(response) & ~excluded[:, None]
     design = np.column_stack((raw[:, codes == -2], x))
@@ -449,13 +550,37 @@ def _callback_values(function, data, target, name, labels, column=None):
     return imputed
 
 
-def _initialize(raw, methods, requested, visit, ignore, initial, rng, labels):
+def _initial_cluster_values(groups, donors, targets, initial, rng):
+    requested_groups = groups[targets]
+    values = donors.copy()
+    if initial is not None:
+        if not np.isfinite(initial[targets]).all():
+            raise ValueError("initial must supply finite values for requested cells")
+        start = _collapse_cluster_values(initial[targets, None], requested_groups, len(donors))[:, 0]
+        both = np.isfinite(start) & np.isfinite(donors)
+        if np.any(start[both] != donors[both]):
+            raise ValueError("initial cluster responses must match eligible observed copies in that cluster")
+        values = np.where(np.isfinite(start), start, donors)
+    else:
+        needs_draw = np.unique(requested_groups[~np.isfinite(donors[requested_groups])])
+        pool = donors[np.isfinite(donors)]
+        if needs_draw.size and not pool.size:
+            raise ValueError("a cluster response has no eligible observed initialization values")
+        if needs_draw.size:
+            values[needs_draw] = rng.choice(pool, size=len(needs_draw))
+    return values[requested_groups]
+
+
+def _initialize(raw, methods, requested, visit, ignore, initial, rng, labels, cluster_initializers):
     data = raw.copy()
     latest = raw.copy()
     missing = np.isnan(raw)
     for column in dict.fromkeys(visit):
         targets = requested[:, column]
-        if initial is not None:
+        if column in cluster_initializers:
+            _, groups, donors = cluster_initializers[column]
+            values = _initial_cluster_values(groups, donors, targets, None if initial is None else initial[:, column], rng)
+        elif initial is not None:
             values = initial[targets, column]
             if not np.isfinite(values).all():
                 raise ValueError("initial must supply finite values for requested cells")
@@ -539,6 +664,7 @@ def mice_impute(
     two_level_options: Mapping[int, TwoLevelOptions | TwoLevelBinaryOptions | TwoLevelNominalOptions] | None = None,
     gaussian_blocks: Mapping[str, GaussianImputationBlock] | None = None,
     mixed_blocks: Mapping[str, MixedImputationBlock] | None = None,
+    cluster_response_blocks: Mapping[str, ClusterResponseImputationBlock] | None = None,
     mnar_offsets: Mapping[int, ArrayLike | PassiveImputation] | None = None,
     visit_sequence: Sequence[int | str] | None = None,
     where: ArrayLike | None = None,
@@ -567,7 +693,7 @@ def mice_impute(
     ``mnar.norm`` and ``mnar.logreg``, provide a sensitivity offset for the
     outcome in ``mnar_offsets``. Offsets can be a scalar, a row vector, or a
     callable of the current data. Column and visit indices are zero-based.
-    ``gaussian_blocks`` and ``mixed_blocks`` name joint two-level updates. Visit them by
+    ``gaussian_blocks``, ``mixed_blocks`` and ``cluster_response_blocks`` name joint updates. Visit them by
     name in ``visit_sequence`` alongside individual column indices. If methods
     are omitted, block outcomes only receive their joint updates.
     """
@@ -582,9 +708,11 @@ def mice_impute(
     levels = _factor_levels(raw, methods, declared_levels)
     gaussian = _block_settings(raw, gaussian_blocks, levels, GaussianImputationBlock, "gaussian_blocks")
     mixed = _block_settings(raw, mixed_blocks, levels, MixedImputationBlock, "mixed_blocks")
-    if gaussian.keys() & mixed.keys():
+    cluster_responses = _block_settings(raw, cluster_response_blocks, levels, ClusterResponseImputationBlock,
+                                        "cluster_response_blocks")
+    blocks = gaussian | mixed | cluster_responses
+    if len(blocks) != len(gaussian) + len(mixed) + len(cluster_responses):
         raise ValueError("imputation block names must be distinct")
-    blocks = gaussian | mixed
     if use_defaults and blocks:
         block_members = {j for block in blocks.values() for j in block.columns}
         methods = tuple(None if j in block_members else method for j, method in enumerate(methods))
@@ -631,13 +759,15 @@ def mice_impute(
         cluster_columns |= np.asarray(block.predictor_types) == -2
     if np.any(effective[:, cluster_columns]):
         raise ValueError("cluster columns cannot be re-imputed")
+    cluster_initializers = _cluster_initializers(raw, blocks, visit, active, requested, excluded) if cluster_responses else {}
     means = np.full((m, iterations, n_columns), np.nan)
     variances = np.full_like(means, np.nan)
     completed = np.empty((m, n_rows, n_columns))
 
     for chain, stream in enumerate(np.random.SeedSequence(seed).spawn(m)):
         rng = np.random.default_rng(stream)
-        current, latest = _initialize(raw, methods, requested, initialize_columns, excluded, start, rng, labels)
+        current, latest = _initialize(raw, methods, requested, initialize_columns, excluded, start, rng, labels,
+                                      cluster_initializers)
         for column, categories in levels.items():
             if not np.isin(latest[effective[:, column], column], categories).all():
                 raise ValueError(f"initial values in column {column} must use declared labels")
