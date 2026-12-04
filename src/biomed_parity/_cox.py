@@ -39,7 +39,7 @@ class _RiskSets:
         return cls(design[order], status[order], weights[order], starts, order, windows)
 
     def evaluate(self, beta, ties, *, linearize=False):
-        eta = self.design @ beta
+        eta = np.einsum("ni,i->n", self.design, beta)
         log_risk = eta + np.log(self.weights)
         shift = log_risk.max()
         risk = np.exp(log_risk - shift)

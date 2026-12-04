@@ -101,6 +101,7 @@
 | [簇特异残差协方差](methods/multilevel-mixed-jomo.md#簇特异残差协方差) | jomo 2.7-6 原版与缓存修正版 | 固定及随机混合模型各 14 项预测矩，共用、固定及随机连续模型各 10 项。核对原版缺失模式缓存与按簇使用协方差的差异 |
 | [行级与簇级响应联合插补](methods/jomo-cluster-responses.md) | jomo 2.7-6 `jomo2com` 与 `jomo2hr` | 58 簇，共用结构核对 11 项预测矩。固定与随机结构各核对 13 项预测矩，含原版及缓存修正版 |
 | [与分析模型相容的联合插补](methods/jomo-substantive.md) | jomo 2.7-6 `jomo.lm`、`jomo.glm`、`jomo.polr`、`jomo.lmer`、`jomo.glmer` | 单层高斯、二项及序数 probit 分别核对 15、14 和 16 项指标。共用协方差混合模型核对完整病例先验、缺失暴露随机斜率，以及高斯和二项各 18 项预测、重拟合或后验统计量 |
+| [Cox 分析模型相容插补](methods/jomo-substantive.md#cox-比例风险分析模型) | jomo 2.7-6 `jomo.coxph` 的隔离状态保护构建 | 13 项插补及逐份重拟合量，另以逐个风险集核对 Breslow 与顺序并列规则 |
 | [字符分类插补](methods/chained-imputation.md#字符分类变量) | mice 3.20.0 | 二分类和有序结局各 600 份插补，同时核对声明顺序、初始化和被动回调 |
 | [插补链收敛诊断](methods/chained-imputation.md#收敛诊断) | mice 3.20.0、rstan 2.32.7 | 核对四条链在 13 轮的累积自相关和折叠分链 R-hat，含常量与缺失值 |
 | [非随机缺失插补](methods/mnar-imputation.md) | mice 3.19.0 | 3 组连续和二元偏移，对照抽样均值及固定种子下偏移的作用 |

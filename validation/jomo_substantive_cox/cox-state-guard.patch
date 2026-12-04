@@ -1,0 +1,20 @@
+--- a/src/jomo1smcC.c
++++ b/src/jomo1smcC.c
+@@ -18 +18 @@
+-double maxx,maxim,maxim2, *sumxy, *sumxi,  *xi,  *incrxx, *incrxy,  *Xsub, *Xsubprop, *helpLH, sumbetanew=0, *sumexpbeta, *sumbeta;
++double maxx=1,maxim,maxim2, *sumxy, *sumxi,  *xi,  *incrxx, *incrxy,  *Xsub, *Xsubprop, *helpLH, sumbetanew=0, *sumexpbeta, *sumbeta;
+@@ -142 +142 @@
+-	if (INTEGER(submodtype)[0]>0) Ysubcatint[j]=REAL(Ysubcat)[j];
++	if (INTEGER(submodtype)[0]==1||INTEGER(submodtype)[0]==3) Ysubcatint[j]=REAL(Ysubcat)[j];
+@@ -150 +150 @@
+-r8mat_copy_new(IY, 1, REAL(Ysubimp), impsub);
++if (INTEGER(submodtype)[0]!=2) r8mat_copy_new(IY, 1, REAL(Ysubimp), impsub);
+@@ -900 +900 @@
+-	if (MCMC==0) {
++	if (MCMC==0&&INTEGER(submodtype)[0]!=2) {
+@@ -947 +947 @@
+-	REAL(Ysubimp)[i]=impsub[i];
++	if (INTEGER(submodtype)[0]!=2) REAL(Ysubimp)[i]=impsub[i];
+@@ -966 +966 @@
+-if (INTEGER(submodtype)[0]>0) {
++if (INTEGER(submodtype)[0]==1||INTEGER(submodtype)[0]==3) {

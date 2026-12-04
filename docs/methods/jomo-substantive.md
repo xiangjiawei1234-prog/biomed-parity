@@ -56,15 +56,39 @@ result = impute_substantive_mixed(
 
 在同一入口加入 `family="binomial"` 对应 `jomo.glmer` 的共用协方差路径。结局用 `0`、`1` 和 `NaN` 表示。分析模型使用 probit 链接，协变量候选值按二项结局的边缘概率验收。更新固定和随机效应时使用截断正态潜在结局，残差方差固定为 1。随机效应协方差的默认先验尺度遵循 R，取完整病例 logit 混合拟合的协方差。 [jomo.glmer 方法文档](https://cran.r-project.org/web/packages/jomo/refman/jomo.html#jomo.glmer)
 
+## Cox 比例风险分析模型
+
+`impute_substantive_cox` 接收已观测的右删失随访时间和 `0` 或 `1` 事件指标，插补连续和名义协变量。Cox `design` 省略截距。候选协变量的接受概率纳入该行所在的全部风险集的部分似然变化。与 `jomo.coxph` 一样，系数随完成数据逐列更新。返回 `covariates`、`coefficients` 和 `partial_log_likelihood`，插补数据按输入行顺序返回。 [jomo.coxph 方法文档](https://cran.r-project.org/web/packages/jomo/refman/jomo.html#jomo.coxph)
+
+```python
+from biomed_parity.jomo_substantive_cox import impute_substantive_cox
+
+def cox_design(covariates):
+    exposure, treatment, adjustment = covariates.T
+    return np.column_stack([exposure, treatment, exposure**2, adjustment, exposure * treatment])
+
+result = impute_substantive_cox(
+    time, event, covariates, cox_design,
+    category_levels={1: [0, 1]},
+    options=SubstantiveModelOptions(burn_in=2500, thin=150),
+    m=20,
+    seed=46,
+)
+```
+
+并列时间默认使用 Breslow 风险集，同一时刻的事件共享风险集。指定 `ties="jomo-2.7-6"` 时按稳定输入顺序逐行更新并列风险集，复现原版约定。当前入口适用于单条右删失记录，左进入、时变协变量和不完整的生存结局仍待扩展。 [Cox 参考与并列规则](../../validation/jomo_substantive_cox/README.md)
+
 ## 本地对照
 
 单层高斯、二项与序数基准分别包含 320、420 和 440 行。R 4.5.3 与 `jomo` 2.7-6 各生成 288 份插补，Python 各生成 336 份。各组模型均含缺失连续暴露的二次项，以及暴露与分类干预的交互项。每组核对 8 项插补预测矩及逐份重拟合结果。高斯另核对残差方差，序数另核对三个阈值。15、14 和 16 项指标分别在合并蒙特卡洛标准误的四倍内。 [高斯 R 脚本](../../validation/jomo_substantive/oracle.R) · [二项 R 脚本](../../validation/jomo_substantive/probit.R) · [序数 R 脚本](../../validation/jomo_substantive/ordinal.R)
 
 高斯混合基准含 29 个簇和 390 行，将有缺失的暴露同时用于固定项和随机斜率。原版 R 与引入条件正态提议的隔离构建各运行六条链，各生成 1,440 份插补。Python 生成 288 份，核对 8 项预测矩和逐份混合模型重拟合所得的 10 项指标，并另行核对完整病例 REML 先验。 [混合模型 R 基准](../../validation/jomo_substantive_mixed/README.md)
 
-二项混合基准含 32 个簇和 592 行，仍包括使用缺失暴露的随机斜率。R 各保留 480 份插补和后验参数抽样，Python 保留 384 份，核对 9 项预测矩、6 个固定系数和 3 个随机协方差分量的后验均值。序数混合模型、生存模型、异质残差与簇级协变量的分析模型相容插补仍在迁移。 [二项混合 R 基准](../../validation/jomo_substantive_mixed/probit.R)
+二项混合基准含 32 个簇和 592 行，仍包括使用缺失暴露的随机斜率。R 各保留 480 份插补和后验参数抽样，Python 保留 384 份，核对 9 项预测矩、6 个固定系数和 3 个随机协方差分量的后验均值。 [二项混合 R 基准](../../validation/jomo_substantive_mixed/probit.R)
+
+Cox 基准含 244 行，R 和 Python 分别保留 384 和 240 份插补，核对 7 项预测矩和逐份重拟合的 6 项统计量。序数混合模型、异质残差与簇级协变量的分析模型相容插补仍在迁移。 [Cox R 基准](../../validation/jomo_substantive_cox/oracle.R)
 
 ```sh
 R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 \
-  .venv/bin/python -m pytest -q -W error tests/test_jomo_substantive.py tests/test_jomo_substantive_mixed.py
+  .venv/bin/python -m pytest -q -W error tests/test_jomo_substantive*.py
 ```
