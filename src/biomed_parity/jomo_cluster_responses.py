@@ -1,0 +1,240 @@
+"""Joint imputation of row- and cluster-level outcomes with jomo's common residual model."""
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+
+import numpy as np
+from numpy.typing import ArrayLike, NDArray
+from scipy.linalg import cho_solve, solve_triangular
+
+from ._multivariate_random_effects import _group_cross, _prior_scale
+from .multilevel_gaussian_block import _patterns, _update_cells
+from .multilevel_imputation import _inverse_wishart, _positive_integer, _precision_normal
+from .multilevel_mixed_jomo import (
+    TwoLevelMixedJomoOptions,
+    _AugmentedResponses,
+    _category_levels,
+    _ConstrainedResidual,
+)
+from .multilevel_nominal import _sampler_settings
+
+
+@dataclass(frozen=True)
+class JomoClusterImputations:
+    """Completed draws with row-level and cluster-level inputs in their original orders."""
+
+    level1: NDArray[np.float64]
+    level2: NDArray[np.float64]
+    cluster_ids: NDArray
+
+
+def _response_matrix(values, name):
+    matrix = np.asarray(values)
+    if matrix.ndim != 2 or not all(matrix.shape) or matrix.dtype.kind not in "buif" or np.isinf(matrix).any():
+        raise ValueError(f"{name} must be a nonempty numeric response matrix with no infinities")
+    return matrix.astype(float)
+
+
+def _design_matrix(values, count, intercept, name):
+    if values is None:
+        return np.ones((count, int(intercept)))
+    matrix = np.asarray(values)
+    if matrix.ndim != 2 or len(matrix) != count or matrix.dtype.kind not in "buif" or not np.isfinite(matrix).all():
+        raise ValueError(f"{name} must be a finite numeric matrix with {count} rows")
+    return matrix.astype(float)
+
+
+def _group_indices(cluster, cluster_ids, n_rows, n_groups):
+    keys = np.asarray(cluster)
+    if (keys.shape != (n_rows,) or keys.dtype.kind not in "buifUS"
+            or keys.dtype.kind in "buif" and not np.isfinite(keys).all()):
+        raise ValueError("cluster must contain complete numeric or string IDs, one per level1 row")
+    unique = np.unique(keys)
+    if len(unique) != n_groups or n_groups < 2:
+        raise ValueError("level2 must have one row per cluster and at least two clusters")
+    ids = unique if cluster_ids is None else np.asarray(cluster_ids)
+    if ids.shape != unique.shape or ids.dtype.kind not in "buifUS" or not np.array_equal(np.sort(ids), unique):
+        raise ValueError("cluster_ids must match the distinct level1 cluster IDs exactly once")
+    order = np.argsort(ids)
+    return ids.copy(), order[np.searchsorted(ids[order], keys)]
+
+
+def _coefficient_draw(basis, factor, response, root, rng):
+    score = basis.T @ response
+    noise = rng.standard_normal(score.shape) @ root.T
+    return solve_triangular(factor, score + noise)
+
+
+class _JomoClusterSampler:
+    def __init__(self, y1, y2, group, fixed, random, fixed2, levels1, levels2, options, bounds):
+        known1, known2 = np.isfinite(y1), np.isfinite(y2)
+        train1 = known1.any(axis=1)
+        train_group = known2.any(axis=1)
+        train_group[group[train1]] = True
+        self.train_group = train_group
+        self.groups = int(train_group.sum())
+        self.group = group
+        group_ranks = np.cumsum(train_group) - 1
+        self.train_cluster = group_ranks[group[train1]]
+        self.fixed1, self.fixed2 = fixed[train1], fixed2[train_group]
+        self.random, self.random_width = random[train1], random.shape[1]
+        self.responses = _AugmentedResponses(y1[train1], self.fixed1, levels1, *bounds)
+        self.cluster_responses = _AugmentedResponses(y2[train_group], self.fixed2, levels2, *bounds)
+        self.width1, self.width2 = self.responses.size, self.cluster_responses.size
+        self.width_b = self.width1 * self.random_width
+        self.cross_random = _group_cross(self.random, self.train_cluster, self.groups)
+        self.basis1, self.factor1 = np.linalg.qr(self.fixed1, mode="reduced")
+        self.basis2, self.factor2 = np.linalg.qr(self.fixed2, mode="reduced")
+        if not self.responses.categorical and train1.sum() <= self.width1:
+            raise ValueError("continuous level1 covariance needs more training rows than responses")
+        self.residual_model = _ConstrainedResidual(
+            self.width1, [block.indices for block in self.responses.categorical], len(self.responses.values),
+        )
+        self.joint_model = _ConstrainedResidual(
+            self.width_b + self.width2, [self.width_b + block.indices for block in self.cluster_responses.categorical],
+            self.groups,
+        )
+        self.residual_prior = _prior_scale(options.residual_prior_scale, self.width1, "residual_prior_scale")
+        self.joint_prior = _prior_scale(options.random_prior_scale, self.width_b + self.width2, "random_prior_scale")
+
+        self.predicted_rows = ~known1.all(axis=1)
+        self.predict_fixed = fixed[self.predicted_rows]
+        self.predict_random = random[self.predicted_rows]
+        self.predict_group = group[self.predicted_rows]
+        self.fixed2_all = fixed2
+        self.train_at_target = train1[self.predicted_rows]
+        self.training_index = np.searchsorted(np.flatnonzero(train1), np.flatnonzero(self.predicted_rows & train1))
+        self.predicted_known = known1[self.predicted_rows]
+        expanded = np.repeat(self.predicted_known, self.responses.widths, axis=1)
+        self.predict_patterns = _patterns(expanded, ~expanded)
+
+    def sample(self, y1, y2, m, burn_in, thin, rng):
+        sigma, joint = self.residual_model.initial, self.joint_model.initial
+        response, cluster_response = self.responses.values, self.cluster_responses.values
+        beta = np.zeros((self.fixed1.shape[1], self.width1))
+        beta2 = np.zeros((self.fixed2.shape[1], self.width2))
+        b = np.zeros((self.groups, self.width_b))
+        level1 = np.broadcast_to(y1, (m, *y1.shape)).copy()
+        level2 = np.broadcast_to(y2, (m, *y2.shape)).copy()
+        residual_identity = np.eye(self.width1)
+        for iteration in range(burn_in + m * thin):
+            root = np.linalg.cholesky(sigma)
+            precision = cho_solve((root, True), residual_identity)
+            joint_precision = np.linalg.inv(joint)
+            conditional_precision = joint_precision[self.width_b:, self.width_b:]
+            conditional_covariance = np.linalg.inv(conditional_precision)
+            relationship = np.linalg.solve(conditional_precision, joint_precision[self.width_b:, :self.width_b])
+            location1 = self._random_location(b, self.train_cluster, self.random)
+            location2 = b @ relationship.T
+            self._augment(self.responses, self.fixed1 @ beta + location1, sigma, precision, rng)
+            self._augment(self.cluster_responses, self.fixed2 @ beta2 - location2,
+                          conditional_covariance, conditional_precision, rng)
+            if self.factor1.size:
+                beta = _coefficient_draw(self.basis1, self.factor1, response - location1, root, rng)
+            if self.factor2.size:
+                beta2 = _coefficient_draw(self.basis2, self.factor2, cluster_response + location2,
+                                          np.linalg.cholesky(conditional_covariance), rng)
+            residual1 = response - self.fixed1 @ beta
+            residual2 = cluster_response - self.fixed2 @ beta2
+            b = self._draw_random_effects(residual1, residual2, precision, joint_precision, rng)
+            residual1 -= self._random_location(b, self.train_cluster, self.random)
+            cross = residual1.T @ residual1
+            if self.responses.categorical:
+                self.residual_model.draw(sigma, cross, rng)
+            else:
+                sigma = _inverse_wishart(self.residual_prior + cross, len(response) - 1, rng)
+            stacked = np.column_stack((b, residual2))
+            cross = stacked.T @ stacked
+            if self.cluster_responses.categorical:
+                self.joint_model.draw(joint, cross, rng)
+            else:
+                joint = _inverse_wishart(self.joint_prior + cross, self.groups + len(joint), rng)
+            step = iteration + 1 - burn_in
+            if step > 0 and step % thin == 0:
+                index = step // thin - 1
+                self._save(level1[index], level2[index], beta, beta2, b, sigma, joint, rng)
+        return level1, level2
+
+    @staticmethod
+    def _augment(responses, location, covariance, precision, rng):
+        for block in responses.categorical:
+            block.update(responses.values, location, precision, rng)
+        _update_cells(responses.values, location, covariance, responses.patterns, rng)
+
+    def _random_location(self, b, group, design):
+        effects = b.reshape(len(b), self.width1, self.random_width)
+        return np.einsum("nri,ni->nr", effects[group], design)
+
+    def _draw_random_effects(self, residual1, residual2, precision, joint_precision, rng):
+        group_precision = np.einsum("pq,gij->gpiqj", precision, self.cross_random)
+        group_precision = group_precision.reshape(self.groups, self.width_b, self.width_b)
+        group_precision += joint_precision[:self.width_b, :self.width_b]
+        weighted = np.einsum("np,pq->nq", residual1, precision)
+        score = np.zeros((self.groups, self.width1, self.random_width))
+        np.add.at(score, self.train_cluster, weighted[:, :, None] * self.random[:, None, :])
+        right = score.reshape(self.groups, self.width_b) - residual2 @ joint_precision[:self.width_b, self.width_b:].T
+        return _precision_normal(group_precision, right, rng)
+
+    def _save(self, y1, y2, beta, beta2, b, sigma, joint, rng):
+        group_count = len(self.train_group)
+        effects = np.empty((group_count, self.width_b))
+        effects[self.train_group] = b
+        cluster_latent = np.empty((group_count, self.width2))
+        cluster_latent[self.train_group] = self.cluster_responses.values
+        unseen = ~self.train_group
+        if unseen.any():
+            sample = rng.standard_normal((unseen.sum(), len(joint))) @ np.linalg.cholesky(joint).T
+            effects[unseen] = sample[:, :self.width_b]
+            cluster_latent[unseen] = self.fixed2_all[unseen] @ beta2 + sample[:, self.width_b:]
+        missing2 = np.isnan(y2)
+        y2[missing2] = self.cluster_responses.decode(cluster_latent)[missing2]
+        latent = np.zeros((len(self.predict_group), self.width1))
+        latent[self.train_at_target] = self.responses.values[self.training_index]
+        location = self.predict_fixed @ beta + self._random_location(effects, self.predict_group, self.predict_random)
+        _update_cells(latent, location, sigma, self.predict_patterns, rng)
+        y1[self.predicted_rows] = np.where(self.predicted_known, y1[self.predicted_rows], self.responses.decode(latent))
+
+
+def impute_jomo_cluster_responses(
+    level1: ArrayLike,
+    level2: ArrayLike,
+    cluster: ArrayLike,
+    *,
+    cluster_ids: ArrayLike | None = None,
+    fixed: ArrayLike | None = None,
+    random: ArrayLike | None = None,
+    cluster_fixed: ArrayLike | None = None,
+    category_levels: Mapping[int, Sequence[float]] | None = None,
+    cluster_category_levels: Mapping[int, Sequence[float]] | None = None,
+    options: TwoLevelMixedJomoOptions = TwoLevelMixedJomoOptions(),
+    m: int = 5,
+    seed: int | None = None,
+) -> JomoClusterImputations:
+    """Impute continuous or nominal outcomes at both levels under a common residual covariance.
+
+    ``level2`` has one row per cluster, in sorted ID order or in the order
+    given by ``cluster_ids``. Explicit designs are complete and contain their
+    own intercepts. Omitted designs use the intercept setting in ``options``.
+    Category maps use zero-based indices at their respective levels.
+    """
+    m = _positive_integer(m, "m")
+    thin, lower, upper = _sampler_settings(options)
+    if (not isinstance(options, TwoLevelMixedJomoOptions) or options.residual_covariance != "common"
+            or options.residual_missing_pattern != "cluster"
+            or options.residual_df_start is not None or options.residual_df_prior is not None):
+        raise ValueError("cluster responses require TwoLevelMixedJomoOptions with common residual covariance")
+    y1, y2 = _response_matrix(level1, "level1"), _response_matrix(level2, "level2")
+    ids, group = _group_indices(cluster, cluster_ids, len(y1), len(y2))
+    fixed = _design_matrix(fixed, len(y1), options.intercept, "fixed")
+    random = _design_matrix(random, len(y1), options.intercept, "random")
+    cluster_fixed = _design_matrix(cluster_fixed, len(y2), options.intercept, "cluster_fixed")
+    if not random.shape[1]:
+        raise ValueError("at least one random effect is required")
+    labels1 = _category_levels({} if category_levels is None else category_levels, y1.shape[1])
+    labels2 = _category_levels({} if cluster_category_levels is None else cluster_category_levels, y2.shape[1])
+    if np.isfinite(y1).all() and np.isfinite(y2).all():
+        return JomoClusterImputations(np.broadcast_to(y1, (m, *y1.shape)).copy(),
+                                      np.broadcast_to(y2, (m, *y2.shape)).copy(), ids)
+    sampler = _JomoClusterSampler(y1, y2, group, fixed, random, cluster_fixed, labels1, labels2, options, (lower, upper))
+    draws1, draws2 = sampler.sample(y1, y2, m, int(options.burn_in), thin, np.random.default_rng(seed))
+    return JomoClusterImputations(draws1, draws2, ids)

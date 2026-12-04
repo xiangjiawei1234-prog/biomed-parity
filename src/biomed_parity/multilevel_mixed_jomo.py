@@ -33,13 +33,13 @@ def _residual_log_likelihood(covariance, cross, n):
 
 
 class _ConstrainedResidual:
-    def __init__(self, size, blocks, n):
+    def __init__(self, size, categorical, n):
         self.n = n
         self.initial = np.eye(size)
         free = np.triu(np.ones((size, size), dtype=bool))
-        for block in blocks:
-            selection = np.ix_(block.indices, block.indices)
-            self.initial[selection] = (np.eye(len(block.indices)) + 1) / 2
+        for indices in categorical:
+            selection = np.ix_(indices, indices)
+            self.initial[selection] = (np.eye(len(indices)) + 1) / 2
             free[selection] = False
         self.entries = tuple(zip(*np.nonzero(free), strict=True))
         self.relative_diagonal_sd = np.sqrt(11.6 / n)
@@ -105,6 +105,52 @@ class _LatentCategory:
         return self.levels[category]
 
 
+def _category_levels(category_levels, width):
+    if not isinstance(category_levels, Mapping):
+        raise ValueError("category_levels must map outcome columns to their nominal levels")
+    levels = {}
+    for column, labels in category_levels.items():
+        if not isinstance(column, Integral) or isinstance(column, (bool, np.bool_)) or not 0 <= column < width:
+            raise ValueError("category_levels keys must be valid zero-based column indices")
+        labels = np.asarray(labels)
+        if (labels.ndim != 1 or labels.dtype.kind not in "buif"
+                or not 2 <= len(labels) <= 50 or not np.isfinite(labels).all()
+                or len(np.unique(labels)) != len(labels)):
+            raise ValueError("each nominal response needs 2 to 50 distinct finite labels")
+        levels[column] = labels
+    return levels
+
+
+class _AugmentedResponses:
+    def __init__(self, training, design, levels, lower, upper):
+        self.widths = [len(levels[j]) - 1 if j in levels else 1 for j in range(training.shape[1])]
+        offsets = np.r_[0, np.cumsum(self.widths)]
+        self.columns = offsets[:-1]
+        self.size = offsets[-1]
+        self.values = np.zeros((len(training), self.size))
+        self.categorical = []
+        known = np.isfinite(training)
+        self.expanded = np.repeat(known, self.widths, axis=1)
+        self.patterns = _patterns(self.expanded, ~self.expanded)
+        for j, eligible in enumerate(known.T):
+            if not eligible.any() or (design.shape[1] and np.linalg.matrix_rank(design[eligible]) < design.shape[1]):
+                raise ValueError("each response needs eligible observations identifying its fixed effects")
+            if j in levels:
+                if not np.array_equal(np.unique(training[eligible, j]), np.sort(levels[j])):
+                    raise ValueError("observed categories must cover the declared levels")
+                block = _LatentCategory(j, training, levels[j], np.arange(offsets[j], offsets[j + 1]), self.size, lower, upper)
+                block.initialize(self.values)
+                self.categorical.append(block)
+            else:
+                self.values[eligible, offsets[j]] = training[eligible, j]
+
+    def decode(self, values):
+        decoded = values[:, self.columns].copy()
+        for block in self.categorical:
+            decoded[:, block.column] = block.decode(values)
+        return decoded
+
+
 def impute_two_level_mixed_jomo(
     y: ArrayLike,
     predictors: ArrayLike,
@@ -152,18 +198,7 @@ def _sample_mixed(y, predictors, types, category_levels, observed, where, option
     if (codes.shape != (x.shape[1],) or codes.dtype.kind not in "buif"
             or not np.isin(codes, (-2, -1, 0, 1, 2)).all()):
         raise ValueError("types must code each predictor as -2, -1, 0, 1 or 2")
-    if not isinstance(category_levels, Mapping):
-        raise ValueError("category_levels must map outcome columns to their nominal levels")
-    levels = {}
-    for column, labels in category_levels.items():
-        if not isinstance(column, Integral) or isinstance(column, (bool, np.bool_)) or not 0 <= column < y.shape[1]:
-            raise ValueError("category_levels keys must be valid zero-based column indices")
-        labels = np.asarray(labels)
-        if (labels.ndim != 1 or labels.dtype.kind not in "buif"
-                or not 2 <= len(labels) <= 50 or not np.isfinite(labels).all()
-                or len(np.unique(labels)) != len(labels)):
-            raise ValueError("each nominal response needs 2 to 50 distinct finite labels")
-        levels[column] = labels
+    levels = _category_levels(category_levels, y.shape[1])
     y, x = y.astype(float), x.astype(float)
     observed = np.isfinite(y) if observed is None else np.asarray(observed)
     if observed.shape != y.shape or observed.dtype.kind != "b" or not np.isfinite(y[observed]).all():
@@ -204,34 +239,16 @@ def _draw_fixed_coefficients(design, by_group, group, precision, response, rng):
 
 
 def _draw_mixed(y, observed, target, train, rows, fixed, random, cluster, levels, options, thin, lower, upper, m, rng):
-    width = [len(levels[j]) - 1 if j in levels else 1 for j in range(y.shape[1])]
-    offsets = np.r_[0, np.cumsum(width)]
-    size = offsets[-1]
     training = np.where(observed[train], y[train], np.nan)
     design = fixed[train]
-    predict_known = np.repeat(observed[rows], width, axis=1)
-    training_known = np.isfinite(training)
+    responses = _AugmentedResponses(training, design, levels, lower, upper)
+    size, values, blocks = responses.size, responses.values, responses.categorical
+    predict_known = np.repeat(observed[rows], responses.widths, axis=1)
     missing = target[rows]
-    expanded = np.repeat(training_known, width, axis=1)
-    patterns = _patterns(expanded, ~expanded)
-    predict_missing = np.repeat(missing, width, axis=1)
+    expanded, patterns = responses.expanded, responses.patterns
+    predict_missing = np.repeat(missing, responses.widths, axis=1)
     predict_patterns = _patterns(predict_known, predict_missing)
-    values = np.zeros((train.sum(), size))
-    blocks = []
-    for j in range(y.shape[1]):
-        known = training_known[:, j]
-        if not known.any() or (design.shape[1] and np.linalg.matrix_rank(design[known]) < design.shape[1]):
-            raise ValueError("each response needs eligible observations identifying its fixed effects")
-        if j in levels:
-            if not np.array_equal(np.unique(training[known, j]), np.sort(levels[j])):
-                raise ValueError("observed categories must cover the declared levels")
-            block = _LatentCategory(j, training, levels[j], np.arange(offsets[j], offsets[j + 1]), size, lower, upper)
-            block.initialize(values)
-            blocks.append(block)
-        else:
-            values[known, offsets[j]] = training[known, j]
-
-    residual_model = _ConstrainedResidual(size, blocks, len(values))
+    residual_model = _ConstrainedResidual(size, [block.indices for block in blocks], len(values))
     sigma = residual_model.initial
     identity = np.eye(size)
     basis, factor = np.linalg.qr(design, mode="reduced")
@@ -300,8 +317,5 @@ def _draw_mixed(y, observed, target, train, rows, fixed, random, cluster, levels
             covariance = sigma if residual_groups is None else residual_groups.covariance
             _update_cells(predicted, location, covariance, predict_patterns, rng,
                           group=target_group, pattern_groups=predict_cache)
-            completed = predicted[:, offsets[:-1]].copy()
-            for block in blocks:
-                completed[:, block.column] = block.decode(predicted)
-            complete_draws[step // thin - 1, rows] = np.where(missing, completed, y[rows])
+            complete_draws[step // thin - 1, rows] = np.where(missing, responses.decode(predicted), y[rows])
     return complete_draws
