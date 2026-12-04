@@ -35,6 +35,8 @@ result = impute_substantive_linear(
 
 高斯、二项与序数基准分别包含 320、420 和 440 行。R 4.5.3 与 `jomo` 2.7-6 各生成 288 份插补，Python 各生成 336 份。各组模型均含缺失连续暴露的二次项，以及暴露与分类干预的交互项。每组核对 8 项插补预测矩及逐份重拟合结果。高斯另核对残差方差，序数另核对三个阈值。15、14 和 16 项指标分别在合并蒙特卡洛标准误的四倍内。混合与生存分析模型仍待迁移。 [高斯 R 脚本](../../validation/jomo_substantive/oracle.R) · [二项 R 脚本](../../validation/jomo_substantive/probit.R) · [序数 R 脚本](../../validation/jomo_substantive/ordinal.R)
 
+混合分析模型的 R 基准已固定。该场景将有缺失的暴露同时用于固定项和随机斜率，存档 240 份 R 插补的 18 项摘要。 [混合模型 R 基准](../../validation/jomo_substantive_mixed/README.md)
+
 ```sh
 R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 \
   .venv/bin/python -m pytest -q -W error tests/test_jomo_substantive.py
