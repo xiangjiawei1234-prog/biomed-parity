@@ -56,7 +56,15 @@ print(result.completed[:, 2, 1])
 
 两层结局的预测矩阵行使用 `-2` 指定唯一完整的簇 ID 列，其余编码按两层条件模型解释。簇 ID 在链中固定。通过 `two_level_options` 按列索引传入所用模型的 Gibbs 扫描或二元随机效应策略。更新会读取同一链当前的预测变量，对缺失结局、单元补插与拟合留出使用公共链式规则。 [两层高斯模型](multilevel-imputation.md) · [两层二元模型](multilevel-binary.md)
 
-当前入口使用数值矩阵和单列条件模型。R 与 Python 的种子分别对应各自可复现的随机链。R 的公式接口、因子字符串、插补块、其他非随机缺失模型和诊断仍待迁移。 [非随机缺失敏感性分析](mnar-imputation.md)
+## 字符分类变量
+
+同一输入矩阵可以包含数值列与字符分类列。`None` 和 `NaN` 都表示缺失。使用 `category_levels={1: ["低", "中", "高"]}` 明确声明标签及顺序，再用 `polr` 指定有序结局。未声明的字符标签按字符升序排列。省略 `methods` 时，二分类字符列使用 `logreg`，多分类字符列使用 `polyreg`。字符标签也可作为其他结局的分类预测变量。
+
+`completed` 返回各列的原始标签，`factor_labels` 保存字符列的顺序。字符列的链均值使用从 1 开始的等级编号，与 R 因子的链记录一致。`initial` 使用相同的标签。被动模型和非随机缺失偏移回调接收带标签的当前数据，被动分类列的回调可直接返回标签。 [mice 输入与分类插补](https://amices.org/mice/reference/mice.html)
+
+含字符预测变量的二分类与有序结局在 mice 3.20.0 中各以 600 份插补核对目标行的类别概率。使用相同 Python 种子时，字符输入与显式编码的数值输入逐行对应。 [R 对照脚本](../../validation/chained_imputation_labels/oracle.R) · [参考结果](../../validation/chained_imputation_labels/expected.json)
+
+当前入口使用单列条件模型。R 与 Python 的种子分别对应各自可复现的随机链。R 的公式接口、插补块、其他非随机缺失模型和诊断仍待迁移。 [非随机缺失敏感性分析](mnar-imputation.md)
 
 ## 本地对照
 

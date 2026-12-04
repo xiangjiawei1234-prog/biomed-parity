@@ -2,8 +2,8 @@
 
 from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
-from numbers import Integral
+from dataclasses import dataclass, field
+from numbers import Integral, Real
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
@@ -16,7 +16,7 @@ from .multilevel_binary import TwoLevelBinaryOptions, _draw_binary_for_chain
 from .multilevel_imputation import TwoLevelOptions, _draw_for_chain
 
 
-PassiveImputation = Callable[[NDArray[np.float64]], ArrayLike]
+PassiveImputation = Callable[[NDArray], ArrayLike]
 ImputationMethod = str | PassiveImputation | None
 _CATEGORICAL_METHODS = {"polyreg", "polr"}
 _TWO_LEVEL_METHODS = {"2l.pan", "2l.norm", "2l.bin"}
@@ -31,10 +31,11 @@ _METHODS = (
 class ChainedImputations:
     """Completed data (chain × row × column) and per-sweep diagnostics."""
 
-    completed: NDArray[np.float64]
+    completed: NDArray[np.float64] | NDArray[np.object_]
     chain_mean: NDArray[np.float64]
     chain_variance: NDArray[np.float64]
     where: NDArray[np.bool_]
+    factor_labels: dict[int, tuple[str, ...]] = field(default_factory=dict)
 
 
 def _numeric_matrix(data, name):
@@ -45,6 +46,86 @@ def _numeric_matrix(data, name):
     ):
         raise ValueError(f"{name} must be a nonempty numeric matrix of finite values or NaN")
     return matrix.astype(float)
+
+
+def _missing_cell(value):
+    return value is None or isinstance(value, (float, np.floating)) and np.isnan(value)
+
+
+def _numeric_values(values, name):
+    if any(not _missing_cell(value) and not isinstance(value, (Real, np.bool_)) for value in values):
+        raise ValueError(f"{name} must contain numeric values or missing cells")
+    result = np.asarray(values, dtype=float)
+    if np.isinf(result).any():
+        raise ValueError(f"{name} must contain finite values or missing cells")
+    return result
+
+
+def _encode_labels(values, labels, name):
+    if values.ndim != 1:
+        raise ValueError(f"{name} must provide one value per row")
+    index = {label: i for i, label in enumerate(labels)}
+    try:
+        return np.array([np.nan if _missing_cell(value) else index[value] for value in values], dtype=float)
+    except (KeyError, TypeError) as error:
+        raise ValueError(f"{name} must use the declared string labels") from error
+
+
+def _labelled_data(data, category_levels):
+    if category_levels is not None and not isinstance(category_levels, Mapping):
+        raise ValueError("category_levels must map zero-based column indices to category labels")
+    declared = dict(category_levels or {})
+    matrix = np.asarray(data)
+    if matrix.ndim != 2 or not all(matrix.shape):
+        raise ValueError("data must be a nonempty two-dimensional matrix")
+    for column in declared:
+        if _positive_integer(column, "category_levels column", 0) >= matrix.shape[1]:
+            raise ValueError("category_levels column is out of range")
+    string_declarations = {
+        column for column, values in declared.items() if any(isinstance(value, str) for value in np.atleast_1d(values))
+    }
+    if matrix.dtype.kind in "buif" and not string_declarations:
+        return _numeric_matrix(matrix, "data"), declared, {}
+    matrix = np.asarray(data, dtype=object)
+    encoded = np.empty(matrix.shape)
+    labels = {}
+    for column, values in enumerate(matrix.T):
+        if column not in string_declarations and not any(isinstance(value, str) for value in values):
+            encoded[:, column] = _numeric_values(values, f"data column {column}")
+            continue
+        categories = (declared[column] if column in declared
+                      else sorted({value for value in values if isinstance(value, str)}))
+        categories = np.asarray(categories, dtype=object)
+        if (categories.ndim != 1 or not 1 <= len(categories) <= 50
+                or not all(isinstance(value, str) for value in categories) or len(set(categories)) != len(categories)):
+            raise ValueError("string category levels must contain 1 to 50 distinct labels")
+        labels[column] = tuple(categories)
+        encoded[:, column] = _encode_labels(values, labels[column], f"data column {column}")
+        declared[column] = np.arange(len(categories), dtype=float)
+    return encoded, declared, labels
+
+
+def _labelled_initial(initial, shape, labels):
+    values = np.asarray(initial, dtype=object)
+    if values.shape != shape:
+        raise ValueError("initial must have the same shape as data")
+    result = np.empty(shape)
+    for column, cells in enumerate(values.T):
+        name = f"initial column {column}"
+        result[:, column] = (_encode_labels(cells, labels[column], name) if column in labels
+                             else _numeric_values(cells, name))
+    return result
+
+
+def _decode_labels(encoded, labels):
+    if not labels:
+        return encoded
+    result = encoded.astype(object)
+    for column, categories in labels.items():
+        values = encoded[..., column]
+        observed = np.isfinite(values)
+        result[..., column][observed] = np.asarray(categories, dtype=object)[values[observed].astype(int)]
+    return result
 
 
 def _mask(values, shape, name):
@@ -290,19 +371,20 @@ def _logistic_draw(design, y, train, target, unignored, rng, offset=0):
     raise ValueError("logreg could not fit a finite logistic model")
 
 
-def _callback_values(function, data, target, name):
-    readonly = data.view()
+def _callback_values(function, data, target, name, labels, column=None):
+    readonly = _decode_labels(data, labels).view()
     readonly.flags.writeable = False
     values = np.asarray(function(readonly))
-    if values.shape != (len(data),) or values.dtype.kind not in "buif":
-        raise ValueError(f"{name} must return one numeric value per row")
-    imputed = values[target].astype(float)
+    if values.shape != (len(data),):
+        raise ValueError(f"{name} must return one value per row")
+    imputed = (_encode_labels(values[target], labels[column], name) if column in labels
+               else _numeric_values(values[target], name))
     if not np.isfinite(imputed).all():
         raise ValueError(f"{name} returned missing or infinite values at target rows")
     return imputed
 
 
-def _initialize(raw, methods, requested, visit, ignore, initial, rng):
+def _initialize(raw, methods, requested, visit, ignore, initial, rng, labels):
     data = raw.copy()
     latest = raw.copy()
     missing = np.isnan(raw)
@@ -326,7 +408,7 @@ def _initialize(raw, methods, requested, visit, ignore, initial, rng):
             if callable(methods[column]):
                 targets = requested[:, column]
                 latest[targets, column] = _callback_values(
-                    methods[column], data, targets, "passive method",
+                    methods[column], data, targets, "passive method", labels, column,
                 )
                 missing_targets = targets & missing[:, column]
                 data[missing_targets, column] = latest[missing_targets, column]
@@ -335,10 +417,10 @@ def _initialize(raw, methods, requested, visit, ignore, initial, rng):
 
 def _visit_column(
     raw, current, column, codes, method, target, ignore, levels, contrasts, options,
-    donors, match_type, rng,
+    donors, match_type, rng, labels,
 ):
     if callable(method):
-        return _callback_values(method, current, target, "passive method")
+        return _callback_values(method, current, target, "passive method", labels, column)
     chosen = codes > 0
     available = np.isfinite(current[:, chosen]).all(axis=1)
     if np.any(target & ~available):
@@ -365,7 +447,7 @@ def _visit_column(
     offset = 0
     if method in _MNAR_METHODS:
         if callable(options):
-            offset = _callback_values(options, current, target, "MNAR offset callable")
+            offset = _callback_values(options, current, target, "MNAR offset callable", labels)
         else:
             offset = options[target] if options.ndim else options
     if method in ("logreg", "mnar.logreg"):
@@ -383,7 +465,7 @@ def mice_impute(
     data: ArrayLike,
     *,
     methods: Sequence[ImputationMethod] | None = None,
-    category_levels: Mapping[int, Sequence[float]] | None = None,
+    category_levels: Mapping[int, Sequence[float | str]] | None = None,
     predictor_matrix: ArrayLike | None = None,
     two_level_options: Mapping[int, TwoLevelOptions | TwoLevelBinaryOptions] | None = None,
     mnar_offsets: Mapping[int, ArrayLike | PassiveImputation] | None = None,
@@ -397,13 +479,14 @@ def mice_impute(
     match_type: int = 1,
     seed: int | None = None,
 ) -> ChainedImputations:
-    """Impute continuous and numerically coded data through conditional sweeps.
+    """Impute numeric and labelled categorical data through conditional sweeps.
 
     NaN marks missing values. Methods default to predictive mean matching.
     Specify ``"logreg"`` for binary 0/1 columns, ``"polyreg"`` for nominal
-    outcomes, and ``"polr"`` for ordered outcomes. Categorical columns use
-    numeric labels. Supply their order in ``category_levels`` or use the ascending
-    order inferred from observed labels for ``"polyreg"`` and ``"polr"``.
+    outcomes, and ``"polr"`` for ordered outcomes. Categorical columns can use
+    numeric or string labels. Supply their order in ``category_levels`` or
+    use the ascending order inferred from observed labels. String outcomes
+    default to logistic or polytomous regression according to level count.
     Category predictors use treatment contrasts or orthogonal polynomials for
     ``"polr"`` columns. A callable passive method receives the current data and
     returns one value per row. Predictor rows index outcomes and columns index
@@ -414,10 +497,14 @@ def mice_impute(
     outcome in ``mnar_offsets``. Offsets can be a scalar, a row vector, or a
     callable of the current data. Column and visit indices are zero-based.
     """
-    raw = _numeric_matrix(data, "data")
+    raw, declared_levels, labels = _labelled_data(data, category_levels)
     n_rows, n_columns = raw.shape
+    if methods is None and labels:
+        defaults = {1: "mean", 2: "logreg"}
+        methods = [defaults.get(len(labels[column]), "polyreg") if column in labels else "pmm"
+                   for column in range(n_columns)]
     methods = _methods(methods, n_columns)
-    levels = _factor_levels(raw, methods, category_levels)
+    levels = _factor_levels(raw, methods, declared_levels)
     multilevel = _two_level_settings(methods, two_level_options)
     predictors = _predictor_codes(raw, predictor_matrix, multilevel)
     options = multilevel | _mnar_settings(methods, mnar_offsets, n_rows)
@@ -444,7 +531,9 @@ def mice_impute(
             raise ValueError("visit_sequence must visit every requested active column")
         visit = [j for j in supplied if j in active]
 
-    start = None if initial is None else _numeric_matrix(initial, "initial")
+    start = None
+    if initial is not None:
+        start = _labelled_initial(initial, raw.shape, labels) if labels else _numeric_matrix(initial, "initial")
     if start is not None and start.shape != raw.shape:
         raise ValueError("initial must have the same shape as data")
     effective = requested & np.isin(np.arange(n_columns), list(active))
@@ -456,9 +545,9 @@ def mice_impute(
 
     for chain, stream in enumerate(np.random.SeedSequence(seed).spawn(m)):
         rng = np.random.default_rng(stream)
-        current, latest = _initialize(raw, methods, requested, visit, excluded, start, rng)
-        for column, labels in levels.items():
-            if not np.isin(latest[effective[:, column], column], labels).all():
+        current, latest = _initialize(raw, methods, requested, visit, excluded, start, rng, labels)
+        for column, categories in levels.items():
+            if not np.isin(latest[effective[:, column], column], categories).all():
                 raise ValueError(f"initial values in column {column} must use declared labels")
         for sweep in range(iterations):
             for column in visit:
@@ -466,7 +555,7 @@ def mice_impute(
                 try:
                     values = _visit_column(
                         raw, current, column, predictors[column], methods[column], target,
-                        excluded, levels, contrasts, options.get(column), donors, match_type, rng,
+                        excluded, levels, contrasts, options.get(column), donors, match_type, rng, labels,
                     )
                     if not np.isfinite(values).all():
                         raise ValueError("imputed values are not finite")
@@ -479,8 +568,8 @@ def mice_impute(
                 latest[target, column] = values
                 in_chain = target & ~observed[:, column]
                 current[in_chain, column] = latest[in_chain, column]
-                means[chain, sweep, column] = values.mean()
+                means[chain, sweep, column] = values.mean() + (column in labels)
                 if len(values) > 1:
                     variances[chain, sweep, column] = values.var(ddof=1)
         completed[chain] = latest
-    return ChainedImputations(completed, means, variances, effective)
+    return ChainedImputations(_decode_labels(completed, labels), means, variances, effective, labels)
