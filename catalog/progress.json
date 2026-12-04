@@ -342,7 +342,8 @@
         "mnar.norm/mnar.logreg 的非随机缺失偏移，可逐行或随链内预测变量变化",
         "mice D3 和 mitml D4 的嵌套模型似然比合并及可选 ARIV",
         "mice 2l.bin 两层二元随机效应、秩亏协方差、三种部分缺失簇抽样策略、显式与无截距设计及链式集成",
-        "jomo 单个两层名义结局的潜在正态插补，含随机截距与斜率、散发及整簇缺失、链式集成"
+        "jomo 单个两层名义结局的潜在正态插补，含随机截距与斜率、散发及整簇缺失、链式集成",
+        "pan 多响应两层高斯插补，含随机斜率、行内残差相关与整簇缺失，支持链式命名块"
       ],
       "evidence": [
         "docs/methods/mi-pooling.md",
@@ -351,6 +352,8 @@
         "validation/imputation_convergence/expected.json",
         "validation/multilevel_nominal_reference/expected.json",
         "docs/methods/multilevel-nominal.md",
+        "docs/methods/multilevel-gaussian-block.md",
+        "validation/multilevel_gaussian_block/expected.json",
         "docs/methods/multilevel-imputation.md",
         "docs/methods/mnar-imputation.md",
         "docs/methods/multilevel-binary.md",

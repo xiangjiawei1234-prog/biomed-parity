@@ -13,6 +13,7 @@ from scipy.special import expit
 from ._contrasts import _factor_contrasts
 from .categorical_imputation import augment_categorical, categorical_probabilities
 from .multilevel_binary import TwoLevelBinaryOptions, _draw_binary_for_chain
+from .multilevel_gaussian_block import TwoLevelGaussianBlockOptions, _draw_gaussian_block
 from .multilevel_imputation import TwoLevelOptions, _draw_for_chain
 from .multilevel_nominal import TwoLevelNominalOptions, _draw_nominal_for_chain
 
@@ -26,6 +27,15 @@ _METHODS = (
     {"pmm", "norm", "norm.predict", "mean", "logreg"}
     | _CATEGORICAL_METHODS | _TWO_LEVEL_METHODS | _MNAR_METHODS
 )
+
+
+@dataclass(frozen=True)
+class GaussianImputationBlock:
+    """Numeric columns jointly imputed with one common two-level design."""
+
+    columns: Sequence[int]
+    predictor_types: ArrayLike
+    options: TwoLevelGaussianBlockOptions = TwoLevelGaussianBlockOptions(thin=1)
 
 
 @dataclass(frozen=True)
@@ -222,6 +232,43 @@ def _two_level_settings(methods, options):
                 raise ValueError("two_level_options must match the two-level method selected for each column")
             multilevel[column] = settings
     return multilevel
+
+
+def _gaussian_block_settings(raw, blocks, levels):
+    if blocks is None:
+        return {}
+    if not isinstance(blocks, Mapping):
+        raise ValueError("gaussian_blocks must map names to GaussianImputationBlock settings")
+    normalized = {}
+    for name, block in blocks.items():
+        if not isinstance(name, str) or not name or not isinstance(block, GaussianImputationBlock):
+            raise ValueError("gaussian_blocks must map nonempty names to GaussianImputationBlock settings")
+        columns = tuple(_positive_integer(j, "Gaussian block column", 0) for j in block.columns)
+        if (not columns or len(set(columns)) != len(columns)
+                or any(j >= raw.shape[1] or j in levels for j in columns)):
+            raise ValueError("each Gaussian block needs distinct, in-range numeric outcome columns")
+        codes = np.asarray(block.predictor_types)
+        if (codes.shape != (raw.shape[1],) or codes.dtype.kind not in "buif"
+                or not np.isin(codes, (-2, -1, 0, 1, 2)).all() or np.any(codes[list(columns)])):
+            raise ValueError("Gaussian block needs one valid predictor code per column and zero for block outcomes")
+        cluster = codes == -2
+        if cluster.sum() != 1 or not np.isfinite(raw[:, cluster]).all():
+            raise ValueError("Gaussian block needs one complete cluster column coded -2")
+        normalized[name] = GaussianImputationBlock(columns, codes, block.options)
+    return normalized
+
+
+def _visit_gaussian_block(raw, current, block, requested, excluded, levels, contrasts, rng):
+    columns = list(block.columns)
+    codes = np.asarray(block.predictor_types)
+    chosen = np.isin(codes, (-1, 1, 2))
+    x = _encode_predictors(current, chosen, levels, contrasts)
+    repeats = [contrasts[j].shape[1] if j in contrasts else 1 for j in np.flatnonzero(chosen)]
+    types = np.r_[-2, np.repeat(codes[chosen], np.asarray(repeats, dtype=int))]
+    response = raw[:, columns]
+    observed = np.isfinite(response) & ~excluded[:, None]
+    return _draw_gaussian_block(response, np.column_stack((raw[:, codes == -2], x)), types,
+                                observed, requested[:, columns], block.options, 1, rng)[0]
 
 
 def _mnar_settings(methods, offsets, n_rows):
@@ -474,8 +521,9 @@ def mice_impute(
     category_levels: Mapping[int, Sequence[float | str]] | None = None,
     predictor_matrix: ArrayLike | None = None,
     two_level_options: Mapping[int, TwoLevelOptions | TwoLevelBinaryOptions | TwoLevelNominalOptions] | None = None,
+    gaussian_blocks: Mapping[str, GaussianImputationBlock] | None = None,
     mnar_offsets: Mapping[int, ArrayLike | PassiveImputation] | None = None,
-    visit_sequence: Sequence[int] | None = None,
+    visit_sequence: Sequence[int | str] | None = None,
     where: ArrayLike | None = None,
     ignore: ArrayLike | None = None,
     initial: ArrayLike | None = None,
@@ -502,15 +550,23 @@ def mice_impute(
     ``mnar.norm`` and ``mnar.logreg``, provide a sensitivity offset for the
     outcome in ``mnar_offsets``. Offsets can be a scalar, a row vector, or a
     callable of the current data. Column and visit indices are zero-based.
+    ``gaussian_blocks`` names joint two-level Gaussian updates. Visit them by
+    name in ``visit_sequence`` alongside individual column indices. If methods
+    are omitted, block outcomes only receive their joint updates.
     """
     raw, declared_levels, labels = _labelled_data(data, category_levels)
     n_rows, n_columns = raw.shape
-    if methods is None and labels:
+    use_defaults = methods is None
+    if use_defaults and labels:
         defaults = {1: "mean", 2: "logreg"}
         methods = [defaults.get(len(labels[column]), "polyreg") if column in labels else "pmm"
                    for column in range(n_columns)]
     methods = _methods(methods, n_columns)
     levels = _factor_levels(raw, methods, declared_levels)
+    blocks = _gaussian_block_settings(raw, gaussian_blocks, levels)
+    if use_defaults and blocks:
+        block_members = {j for block in blocks.values() for j in block.columns}
+        methods = tuple(None if j in block_members else method for j, method in enumerate(methods))
     multilevel = _two_level_settings(methods, two_level_options)
     predictors = _predictor_codes(raw, predictor_matrix, multilevel)
     options = multilevel | _mnar_settings(methods, mnar_offsets, n_rows)
@@ -529,21 +585,30 @@ def mice_impute(
     requested = ~observed if where is None else _mask(where, raw.shape, "where")
     excluded = np.zeros(n_rows, dtype=bool) if ignore is None else _mask(ignore, (n_rows,), "ignore")
     active = {j for j, method in enumerate(methods) if method is not None and requested[:, j].any()}
+    active_blocks = {name for name, block in blocks.items() if requested[:, list(block.columns)].any()}
     if visit_sequence is None:
-        visit = sorted(active)
+        visit = sorted(active) + [name for name in blocks if name in active_blocks]
     else:
-        supplied = tuple(_positive_integer(j, "visit_sequence index", 0) for j in visit_sequence)
-        if any(j >= n_columns for j in supplied) or not active.issubset(supplied):
-            raise ValueError("visit_sequence must visit every requested active column")
-        visit = [j for j in supplied if j in active]
+        supplied = tuple(j if isinstance(j, str) else _positive_integer(j, "visit_sequence index", 0)
+                         for j in visit_sequence)
+        valid = set(range(n_columns)) | blocks.keys()
+        if not set(supplied).issubset(valid) or not (active | active_blocks).issubset(supplied):
+            raise ValueError("visit_sequence must visit every requested active column and block")
+        visit = [j for j in supplied if j in active or j in active_blocks]
+    initialize_columns = [column for visit_item in visit
+                          for column in (blocks[visit_item].columns if isinstance(visit_item, str) else (visit_item,))
+                          if requested[:, column].any()]
 
     start = None
     if initial is not None:
         start = _labelled_initial(initial, raw.shape, labels) if labels else _numeric_matrix(initial, "initial")
     if start is not None and start.shape != raw.shape:
         raise ValueError("initial must have the same shape as data")
-    effective = requested & np.isin(np.arange(n_columns), list(active))
-    if np.any(effective[:, (predictors == -2).any(axis=0)]):
+    effective = requested & np.isin(np.arange(n_columns), initialize_columns)
+    cluster_columns = (predictors == -2).any(axis=0)
+    for block in blocks.values():
+        cluster_columns |= np.asarray(block.predictor_types) == -2
+    if np.any(effective[:, cluster_columns]):
         raise ValueError("cluster columns cannot be re-imputed")
     means = np.full((m, iterations, n_columns), np.nan)
     variances = np.full_like(means, np.nan)
@@ -551,31 +616,42 @@ def mice_impute(
 
     for chain, stream in enumerate(np.random.SeedSequence(seed).spawn(m)):
         rng = np.random.default_rng(stream)
-        current, latest = _initialize(raw, methods, requested, visit, excluded, start, rng, labels)
+        current, latest = _initialize(raw, methods, requested, initialize_columns, excluded, start, rng, labels)
         for column, categories in levels.items():
             if not np.isin(latest[effective[:, column], column], categories).all():
                 raise ValueError(f"initial values in column {column} must use declared labels")
         for sweep in range(iterations):
-            for column in visit:
-                target = requested[:, column]
+            for visit_item in visit:
                 try:
-                    values = _visit_column(
-                        raw, current, column, predictors[column], methods[column], target,
-                        excluded, levels, contrasts, options.get(column), donors, match_type, rng, labels,
-                    )
-                    if not np.isfinite(values).all():
-                        raise ValueError("imputed values are not finite")
-                    if column in levels and not np.isin(values, levels[column]).all():
-                        raise ValueError("imputed values must use declared labels")
+                    if isinstance(visit_item, str):
+                        block = blocks[visit_item]
+                        draw = _visit_gaussian_block(raw, current, block, requested, excluded, levels, contrasts, rng)
+                        updates = [(j, draw[requested[:, j], index]) for index, j in enumerate(block.columns)
+                                   if requested[:, j].any()]
+                    else:
+                        column = visit_item
+                        values = _visit_column(
+                            raw, current, column, predictors[column], methods[column], requested[:, column],
+                            excluded, levels, contrasts, options.get(column), donors, match_type, rng, labels,
+                        )
+                        updates = [(column, values)]
+                    for column, values in updates:
+                        if not np.isfinite(values).all():
+                            raise ValueError("imputed values are not finite")
+                        if column in levels and not np.isin(values, levels[column]).all():
+                            raise ValueError("imputed values must use declared labels")
                 except (ValueError, ArithmeticError, np.linalg.LinAlgError) as error:
+                    source = f"block {visit_item}" if isinstance(visit_item, str) else f"column {visit_item}"
                     raise ValueError(
-                        f"chain {chain + 1}, sweep {sweep + 1}, column {column}: {error}"
+                        f"chain {chain + 1}, sweep {sweep + 1}, {source}: {error}"
                     ) from error
-                latest[target, column] = values
-                in_chain = target & ~observed[:, column]
-                current[in_chain, column] = latest[in_chain, column]
-                means[chain, sweep, column] = values.mean() + (column in labels)
-                if len(values) > 1:
-                    variances[chain, sweep, column] = values.var(ddof=1)
+                for column, values in updates:
+                    target = requested[:, column]
+                    latest[target, column] = values
+                    in_chain = target & ~observed[:, column]
+                    current[in_chain, column] = latest[in_chain, column]
+                    means[chain, sweep, column] = values.mean() + (column in labels)
+                    if len(values) > 1:
+                        variances[chain, sweep, column] = values.var(ddof=1)
         completed[chain] = latest
     return ChainedImputations(_decode_labels(completed, labels), means, variances, effective, labels)

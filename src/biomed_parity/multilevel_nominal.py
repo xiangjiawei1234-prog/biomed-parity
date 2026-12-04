@@ -5,10 +5,11 @@ from numbers import Integral
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
-from scipy.linalg import cho_solve, solve_triangular
+from scipy.linalg import solve_triangular
 from scipy.special import log_ndtr, ndtri_exp
 
-from .multilevel_imputation import _inputs, _inverse_wishart, _positive_integer, _precision_normal
+from ._multivariate_random_effects import _MultivariateRandomEffects, _prior_scale
+from .multilevel_imputation import _inputs, _inverse_wishart, _positive_integer
 
 
 @dataclass(frozen=True)
@@ -66,21 +67,6 @@ def _update_utilities(latent, location, categories, precision, lower, upper, rng
         latent[:, j] = _truncated_normal(conditional, 1 / np.sqrt(precision[j, j]), lo, hi, rng)
 
 
-def _prior_matrix(options, dimension):
-    if options.random_prior_scale is None:
-        return np.eye(dimension)
-    prior = np.asarray(options.random_prior_scale)
-    if (prior.shape != (dimension, dimension) or prior.dtype.kind not in "uif"
-            or not np.isfinite(prior).all() or not np.allclose(prior, prior.T, rtol=1e-12, atol=0.)):
-        raise ValueError("random_prior_scale must be finite, symmetric and match the random effect dimension")
-    prior = (prior.astype(float) + prior.T) / 2
-    try:
-        np.linalg.cholesky(prior)
-    except np.linalg.LinAlgError as error:
-        raise ValueError("random_prior_scale must be positive definite") from error
-    return prior
-
-
 class _NominalSampler:
     def __init__(self, y, predictors, codes, observed, target, levels, options):
         self.thin, self.lower, self.upper = _sampler_settings(options)
@@ -119,63 +105,42 @@ class _NominalSampler:
             raise ValueError("the nominal model requires eligible observations for every level")
         self.categories = matching.argmax(axis=1)
         self.dimension = len(self.levels) - 1
-        self.random_width = random.shape[1]
-        self.random_dimension = self.dimension * self.random_width
-        self.prior = _prior_matrix(options, self.random_dimension)
+        self.effects = _MultivariateRandomEffects(random, cluster, observed, target, self.dimension)
+        self.prior = _prior_scale(options.random_prior_scale, self.effects.dimension, "random_prior_scale")
         residual = (np.eye(self.dimension) + 1) / 2
         self.residual_root = np.linalg.cholesky(residual)
         self.residual_precision = np.linalg.inv(residual)
 
-        groups, self.group = np.unique(cluster[observed], return_inverse=True)
-        self.n_groups = len(groups)
-        self.fixed, self.random = fixed[observed], random[observed]
-        self.predict_fixed, self.predict_random = fixed[target], random[target]
-        target_groups, self.predict_group = np.unique(cluster[target], return_inverse=True)
-        self.target_seen = np.isin(target_groups, groups)
-        self.target_locations = np.searchsorted(groups, target_groups[self.target_seen])
-        self.target_count = len(target_groups)
+        self.fixed, self.predict_fixed = fixed[observed], fixed[target]
         self.fixed_basis, self.fixed_factor = np.linalg.qr(self.fixed, mode="reduced")
-        crossproducts = np.zeros((self.n_groups, self.random_width, self.random_width))
-        np.add.at(crossproducts, self.group, self.random[:, :, None] * self.random[:, None, :])
-        self.group_precision = np.stack([np.kron(self.residual_precision, product) for product in crossproducts])
+        self.group_precision = self.effects.group_precision(self.residual_precision)
 
     def draw(self, m, burn_in, rng):
-        latent = np.full((len(self.group), self.dimension), max(-.5, self.lower / 2))
+        latent = np.full((len(self.categories), self.dimension), max(-.5, self.lower / 2))
         foreground = self.categories != self.dimension
         latent[np.flatnonzero(foreground), self.categories[foreground]] = min(.5, self.upper / 2)
-        effects = np.zeros((self.n_groups, self.dimension, self.random_width))
+        effects = self.effects.zeros()
         coefficients = np.zeros((self.fixed.shape[1], self.dimension))
         covariance = self.prior.copy()
-        draws = np.empty((m, len(self.predict_group)), dtype=float)
-        identity = np.eye(self.random_dimension)
+        draws = np.empty((m, len(self.predict_fixed)), dtype=float)
         for iteration in range(burn_in + m * self.thin):
-            group_location = np.einsum("nij,nj->ni", effects[self.group], self.random)
+            group_location = self.effects.location(effects)
             _update_utilities(latent, self.fixed @ coefficients + group_location, self.categories,
                               self.residual_precision, self.lower, self.upper, rng)
             score = self.fixed_basis.T @ (latent - group_location)
             noise = rng.standard_normal(score.shape) @ self.residual_root.T
             coefficients = solve_triangular(self.fixed_factor, score + noise)
-            residual = (latent - self.fixed @ coefficients) @ self.residual_precision
-            right = np.zeros_like(effects)
-            np.add.at(right, self.group, residual[:, :, None] * self.random[:, None, :])
-            precision = self.group_precision + cho_solve((np.linalg.cholesky(covariance), True), identity)
-            group_draw = _precision_normal(precision, right.reshape(self.n_groups, -1), rng)
-            effects = group_draw.reshape(effects.shape)
+            effects = self.effects.draw(latent - self.fixed @ coefficients, self.residual_precision,
+                                        self.group_precision, covariance, rng)
+            group_draw = effects.reshape(self.effects.n_groups, self.effects.dimension)
             covariance = _inverse_wishart(self.prior + group_draw.T @ group_draw,
-                                          self.n_groups + self.random_dimension, rng)
+                                          self.effects.n_groups + self.effects.dimension, rng)
             if iteration >= burn_in and (iteration - burn_in + 1) % self.thin == 0:
                 draws[(iteration - burn_in) // self.thin] = self.predict(coefficients, effects, covariance, rng)
         return draws
 
     def predict(self, coefficients, effects, covariance, rng):
-        target_effects = np.empty((self.target_count, self.dimension, self.random_width))
-        target_effects[self.target_seen] = effects[self.target_locations]
-        unseen = self.target_count - self.target_seen.sum()
-        if unseen:
-            new_effects = rng.standard_normal((unseen, self.random_dimension)) @ np.linalg.cholesky(covariance).T
-            target_effects[~self.target_seen] = new_effects.reshape(unseen, self.dimension, self.random_width)
-        mean = (self.predict_fixed @ coefficients
-                + np.einsum("nij,nj->ni", target_effects[self.predict_group], self.predict_random))
+        mean = self.predict_fixed @ coefficients + self.effects.predict_location(effects, covariance, rng)
         latent = mean + rng.standard_normal(mean.shape) @ self.residual_root.T
         category = np.where(latent.max(axis=1) > 0, latent.argmax(axis=1), self.dimension)
         return self.levels[category]

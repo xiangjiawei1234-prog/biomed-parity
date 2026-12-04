@@ -660,6 +660,9 @@
         "D2",
         "D3",
         "mitml::testModels(method='D4')",
+        "pan::pan",
+        "mitml::panImpute",
+        "mice::mice.impute.panImpute",
         "jomo::jomo",
         "mice::mice.impute.jomoImpute"
       ],
@@ -678,6 +681,7 @@
         "字符标签的二分类与有序插补，保留因子等级和插补结果",
         "mice convergence 对均值与标准差链逐轮计算自相关和分链 R-hat",
         "jomo 两层潜在正态名义分类，覆盖簇内散发缺失和整簇缺失",
+        "pan 两层多响应高斯插补块，核对行内及同簇预测矩",
         "多分类变量和多个插补数据集上的模型比较"
       ],
       "sources": [
@@ -692,6 +696,10 @@
         {
           "label": "潜在正态联合分类插补",
           "url": "https://cran.r-project.org/web/packages/jomo/index.html"
+        },
+        {
+          "label": "两层多响应高斯插补",
+          "url": "https://cran.rstudio.org/web/packages/pan/refman/pan.html#pan"
         },
         {
           "label": "两层二元随机效应插补",
