@@ -15,4 +15,4 @@ cmp /tmp/jomo-mixed-reference.json validation/multilevel_mixed_jomo_reference/ex
 - 比较存档中的 16 项预测矩及其蒙特卡洛误差。预测矩包含二元事件与同簇其他访视的三分类结果的联合概率，能检查单独拟合各响应会遗漏的依赖。
 - `jomo` 2.7-6 的混合模型用正定约束下的逐元素 Metropolis 更新抽取自由残差协方差，并在该分支用残差似然计算接受率。全连续分支使用先验尺度和 Wishart 更新。迁移时以混合分支的实际行为为准。 [jomo 2.7-6 源包](https://cran.r-project.org/src/contrib/jomo_2.7-6.tar.gz)
 
-该目录记录 R 参考，Python 混合块和实时对照测试仍待实现。
+Python 插补入口、误差口径和实时对照命令见[混合响应方法页](../../docs/methods/multilevel-mixed-jomo.md)。

@@ -49,7 +49,7 @@ class _MultivariateRandomEffects:
         )
 
     def draw(self, residual, residual_precision, group_precision, covariance, rng):
-        weighted = residual @ residual_precision
+        weighted = np.einsum("np,pq->nq", residual, residual_precision)
         right = self.zeros()
         np.add.at(right, self.group, weighted[:, :, None] * self.design[:, None, :])
         precision = group_precision + cho_solve((np.linalg.cholesky(covariance), True), self.identity)
