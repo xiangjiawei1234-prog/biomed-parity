@@ -6,6 +6,8 @@
 R_LIBS_USER="$PWD/.r-lib" Rscript --vanilla \
   validation/multilevel_mixed_jomo_reference/oracle.R > /tmp/jomo-mixed-reference.json
 cmp /tmp/jomo-mixed-reference.json validation/multilevel_mixed_jomo_reference/expected.json
+R_LIBS_USER="$PWD/.r-lib" Rscript --vanilla \
+  validation/multilevel_mixed_jomo_reference/chain.R validation/multilevel_mixed_jomo_reference/expected.json
 ```
 
 ## 迁移验收

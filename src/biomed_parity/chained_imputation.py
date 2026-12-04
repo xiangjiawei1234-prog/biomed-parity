@@ -2,7 +2,7 @@
 
 from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from numbers import Integral, Real
 
 import numpy as np
@@ -15,6 +15,7 @@ from .categorical_imputation import augment_categorical, categorical_probabiliti
 from .multilevel_binary import TwoLevelBinaryOptions, _draw_binary_for_chain
 from .multilevel_gaussian_block import TwoLevelGaussianBlockOptions, _draw_gaussian_block
 from .multilevel_imputation import TwoLevelOptions, _draw_for_chain
+from .multilevel_mixed_jomo import _sample_mixed
 from .multilevel_nominal import TwoLevelNominalOptions, _draw_nominal_for_chain
 
 
@@ -36,6 +37,15 @@ class GaussianImputationBlock:
     columns: Sequence[int]
     predictor_types: ArrayLike
     options: TwoLevelGaussianBlockOptions = TwoLevelGaussianBlockOptions(thin=1)
+
+
+@dataclass(frozen=True)
+class MixedImputationBlock:
+    """Continuous and nominal columns jointly imputed with a two-level design."""
+
+    columns: Sequence[int]
+    predictor_types: ArrayLike
+    options: TwoLevelNominalOptions = TwoLevelNominalOptions(thin=1)
 
 
 @dataclass(frozen=True)
@@ -234,31 +244,35 @@ def _two_level_settings(methods, options):
     return multilevel
 
 
-def _gaussian_block_settings(raw, blocks, levels):
+def _block_settings(raw, blocks, levels, block_type, argument):
     if blocks is None:
         return {}
     if not isinstance(blocks, Mapping):
-        raise ValueError("gaussian_blocks must map names to GaussianImputationBlock settings")
+        raise ValueError(f"{argument} must map names to {block_type.__name__} settings")
     normalized = {}
     for name, block in blocks.items():
-        if not isinstance(name, str) or not name or not isinstance(block, GaussianImputationBlock):
-            raise ValueError("gaussian_blocks must map nonempty names to GaussianImputationBlock settings")
-        columns = tuple(_positive_integer(j, "Gaussian block column", 0) for j in block.columns)
-        if (not columns or len(set(columns)) != len(columns)
-                or any(j >= raw.shape[1] or j in levels for j in columns)):
-            raise ValueError("each Gaussian block needs distinct, in-range numeric outcome columns")
+        if not isinstance(name, str) or not name or not isinstance(block, block_type):
+            raise ValueError(f"{argument} must map nonempty names to {block_type.__name__} settings")
+        columns = tuple(_positive_integer(j, "imputation block column", 0) for j in block.columns)
+        if not columns or len(set(columns)) != len(columns) or any(j >= raw.shape[1] for j in columns):
+            raise ValueError("imputation blocks need distinct, in-range outcome columns")
+        categorical = set(columns) & levels.keys()
+        if block_type is GaussianImputationBlock and categorical:
+            raise ValueError("each Gaussian block needs numeric outcome columns")
+        if block_type is MixedImputationBlock and not categorical:
+            raise ValueError("a mixed block needs a declared or labelled categorical outcome")
         codes = np.asarray(block.predictor_types)
         if (codes.shape != (raw.shape[1],) or codes.dtype.kind not in "buif"
                 or not np.isin(codes, (-2, -1, 0, 1, 2)).all() or np.any(codes[list(columns)])):
-            raise ValueError("Gaussian block needs one valid predictor code per column and zero for block outcomes")
+            raise ValueError("imputation blocks need one valid predictor code per column and zero for block outcomes")
         cluster = codes == -2
         if cluster.sum() != 1 or not np.isfinite(raw[:, cluster]).all():
-            raise ValueError("Gaussian block needs one complete cluster column coded -2")
-        normalized[name] = GaussianImputationBlock(columns, codes, block.options)
+            raise ValueError("an imputation block needs one complete cluster column coded -2")
+        normalized[name] = replace(block, columns=columns, predictor_types=codes)
     return normalized
 
 
-def _visit_gaussian_block(raw, current, block, requested, excluded, levels, contrasts, rng):
+def _visit_block(raw, current, block, requested, excluded, levels, contrasts, rng):
     columns = list(block.columns)
     codes = np.asarray(block.predictor_types)
     chosen = np.isin(codes, (-1, 1, 2))
@@ -267,8 +281,12 @@ def _visit_gaussian_block(raw, current, block, requested, excluded, levels, cont
     types = np.r_[-2, np.repeat(codes[chosen], np.asarray(repeats, dtype=int))]
     response = raw[:, columns]
     observed = np.isfinite(response) & ~excluded[:, None]
-    return _draw_gaussian_block(response, np.column_stack((raw[:, codes == -2], x)), types,
-                                observed, requested[:, columns], block.options, 1, rng)[0]
+    design = np.column_stack((raw[:, codes == -2], x))
+    target = requested[:, columns]
+    if isinstance(block, MixedImputationBlock):
+        categorical = {j: levels[column] for j, column in enumerate(columns) if column in levels}
+        return _sample_mixed(response, design, types, categorical, observed, target, block.options, 1, rng)[0]
+    return _draw_gaussian_block(response, design, types, observed, target, block.options, 1, rng)[0]
 
 
 def _mnar_settings(methods, offsets, n_rows):
@@ -522,6 +540,7 @@ def mice_impute(
     predictor_matrix: ArrayLike | None = None,
     two_level_options: Mapping[int, TwoLevelOptions | TwoLevelBinaryOptions | TwoLevelNominalOptions] | None = None,
     gaussian_blocks: Mapping[str, GaussianImputationBlock] | None = None,
+    mixed_blocks: Mapping[str, MixedImputationBlock] | None = None,
     mnar_offsets: Mapping[int, ArrayLike | PassiveImputation] | None = None,
     visit_sequence: Sequence[int | str] | None = None,
     where: ArrayLike | None = None,
@@ -550,7 +569,7 @@ def mice_impute(
     ``mnar.norm`` and ``mnar.logreg``, provide a sensitivity offset for the
     outcome in ``mnar_offsets``. Offsets can be a scalar, a row vector, or a
     callable of the current data. Column and visit indices are zero-based.
-    ``gaussian_blocks`` names joint two-level Gaussian updates. Visit them by
+    ``gaussian_blocks`` and ``mixed_blocks`` name joint two-level updates. Visit them by
     name in ``visit_sequence`` alongside individual column indices. If methods
     are omitted, block outcomes only receive their joint updates.
     """
@@ -563,7 +582,11 @@ def mice_impute(
                    for column in range(n_columns)]
     methods = _methods(methods, n_columns)
     levels = _factor_levels(raw, methods, declared_levels)
-    blocks = _gaussian_block_settings(raw, gaussian_blocks, levels)
+    gaussian = _block_settings(raw, gaussian_blocks, levels, GaussianImputationBlock, "gaussian_blocks")
+    mixed = _block_settings(raw, mixed_blocks, levels, MixedImputationBlock, "mixed_blocks")
+    if gaussian.keys() & mixed.keys():
+        raise ValueError("imputation block names must be distinct")
+    blocks = gaussian | mixed
     if use_defaults and blocks:
         block_members = {j for block in blocks.values() for j in block.columns}
         methods = tuple(None if j in block_members else method for j, method in enumerate(methods))
@@ -625,7 +648,7 @@ def mice_impute(
                 try:
                     if isinstance(visit_item, str):
                         block = blocks[visit_item]
-                        draw = _visit_gaussian_block(raw, current, block, requested, excluded, levels, contrasts, rng)
+                        draw = _visit_block(raw, current, block, requested, excluded, levels, contrasts, rng)
                         updates = [(j, draw[requested[:, j], index]) for index, j in enumerate(block.columns)
                                    if requested[:, j].any()]
                     else:

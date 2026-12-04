@@ -57,7 +57,7 @@ print(result.completed[:, 2, 1])
 
 两层结局的预测矩阵行使用 `-2` 指定唯一完整的簇 ID 列，其余编码按两层条件模型解释。簇 ID 在链中固定。通过 `two_level_options` 按列索引传入所用模型的 Gibbs 扫描或二元随机效应策略。更新会读取同一链当前的预测变量，对缺失结局、单元补插与拟合留出使用公共链式规则。 [两层高斯模型](multilevel-imputation.md) · [两层二元模型](multilevel-binary.md) · [两层名义分类模型](multilevel-nominal.md)
 
-通过 `gaussian_blocks` 定义多响应高斯联合模型。`visit_sequence` 可同时使用块名和单列索引。同一个块的所有目标单元在一次访视内更新。 [两层高斯联合插补](multilevel-gaussian-block.md)
+通过 `gaussian_blocks` 定义多响应高斯联合模型，通过 `mixed_blocks` 定义连续与分类响应的联合模型。`visit_sequence` 可同时使用块名和单列索引。同一个块的所有目标单元在一次访视内更新。 [两层高斯联合插补](multilevel-gaussian-block.md) · [两层混合响应联合插补](multilevel-mixed-jomo.md)
 
 ## 字符分类变量
 

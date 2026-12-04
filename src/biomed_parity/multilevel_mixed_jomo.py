@@ -90,6 +90,8 @@ def impute_two_level_mixed_jomo(
     types: ArrayLike,
     *,
     category_levels: Mapping[int, Sequence[float]],
+    observed: ArrayLike | None = None,
+    where: ArrayLike | None = None,
     options: TwoLevelNominalOptions = TwoLevelNominalOptions(),
     m: int = 5,
     seed: int | None = None,
@@ -98,9 +100,15 @@ def impute_two_level_mixed_jomo(
 
     Numeric category labels use the last declared level as reference. Use
     design codes -2 for cluster, -1 for random only, 1 for fixed only, 2 for
-    fixed and random, and 0 for ignored. Returns draws × rows × responses.
+    fixed and random, and 0 for ignored. Optional masks control which cells
+    enter the fit and which missing cells are filled. Returns draws × rows × responses.
     """
     m = _positive_integer(m, "m")
+    return _sample_mixed(y, predictors, types, category_levels, observed, where, options,
+                         m, np.random.default_rng(seed))
+
+
+def _sample_mixed(y, predictors, types, category_levels, observed, where, options, m, rng):
     thin, lower, upper = _sampler_settings(options)
     y, x, codes = np.asarray(y), np.asarray(predictors), np.asarray(types)
     if y.ndim != 2 or not all(y.shape) or y.dtype.kind not in "buif" or np.isinf(y).any():
@@ -123,7 +131,14 @@ def impute_two_level_mixed_jomo(
             raise ValueError("each nominal response needs 2 to 50 distinct finite labels")
         levels[column] = labels
     y, x = y.astype(float), x.astype(float)
-    target = np.isnan(y)
+    observed = np.isfinite(y) if observed is None else np.asarray(observed)
+    if observed.shape != y.shape or observed.dtype.kind != "b" or not np.isfinite(y[observed]).all():
+        raise ValueError("observed must identify finite responses with a boolean matrix matching y")
+    target = ~observed if where is None else np.asarray(where)
+    if target.shape != y.shape or target.dtype.kind != "b":
+        raise ValueError("where must be a boolean matrix matching y")
+    if np.any(target & observed):
+        raise ValueError("jomo mixed-block targets must be excluded from observed")
     complete = np.isfinite(x[:, codes != 0]).all(axis=1)
     rows = target.any(axis=1)
     if np.any(rows & ~complete):
@@ -133,7 +148,8 @@ def impute_two_level_mixed_jomo(
         raise ValueError("exactly one complete cluster column coded -2 with at least two clusters is required")
     if not rows.any():
         return np.broadcast_to(y, (m, *y.shape)).copy()
-    train = complete & (~target).any(axis=1)
+    observed = observed & complete[:, None]
+    train = observed.any(axis=1)
     fixed = x[:, (codes == 1) | (codes == 2)]
     random = x[:, (codes == -1) | (codes == 2)]
     if options.intercept:
@@ -141,26 +157,27 @@ def impute_two_level_mixed_jomo(
         random = np.column_stack((np.ones(len(x)), random))
     if not random.shape[1]:
         raise ValueError("the model requires at least one random effect")
-    return _draw_mixed(y, train, rows, fixed, random, cluster[:, 0], levels, options,
-                       thin, lower, upper, m, np.random.default_rng(seed))
+    return _draw_mixed(y, observed, target, train, rows, fixed, random, cluster[:, 0], levels,
+                       options, thin, lower, upper, m, rng)
 
 
-def _draw_mixed(y, train, rows, fixed, random, cluster, levels, options, thin, lower, upper, m, rng):
+def _draw_mixed(y, observed, target, train, rows, fixed, random, cluster, levels, options, thin, lower, upper, m, rng):
     width = [len(levels[j]) - 1 if j in levels else 1 for j in range(y.shape[1])]
     offsets = np.r_[0, np.cumsum(width)]
     size = offsets[-1]
-    training = y[train]
+    training = np.where(observed[train], y[train], np.nan)
     design = fixed[train]
-    observed = np.isfinite(training)
-    missing = np.isnan(y[rows])
-    expanded = np.repeat(observed, width, axis=1)
+    predict_known = np.repeat(observed[rows], width, axis=1)
+    training_known = np.isfinite(training)
+    missing = target[rows]
+    expanded = np.repeat(training_known, width, axis=1)
     patterns = _patterns(expanded, ~expanded)
     predict_missing = np.repeat(missing, width, axis=1)
-    predict_patterns = _patterns(~predict_missing, predict_missing)
+    predict_patterns = _patterns(predict_known, predict_missing)
     values = np.zeros((train.sum(), size))
     blocks = []
     for j in range(y.shape[1]):
-        known = observed[:, j]
+        known = training_known[:, j]
         if not known.any() or (design.shape[1] and np.linalg.matrix_rank(design[known]) < design.shape[1]):
             raise ValueError("each response needs eligible observations identifying its fixed effects")
         if j in levels:

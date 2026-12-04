@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from biomed_parity.chained_imputation import MixedImputationBlock, mice_impute
 from biomed_parity.multilevel_mixed_jomo import impute_two_level_mixed_jomo
 from biomed_parity.multilevel_nominal import TwoLevelNominalOptions
 
@@ -61,6 +62,12 @@ def test_mixed_jomo_matches_live_predictive_moments():
     _compare(json.loads(result.stdout))
 
 
+@pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="set BIOMED_R_PARITY=1")
+def test_reference_mice_completes_a_mixed_block_with_original_factor_levels():
+    subprocess.run(["Rscript", "--vanilla", str(REFERENCE / "chain.R"), str(REFERENCE / "expected.json")],
+                   check=True, capture_output=True, text=True)
+
+
 def test_mixed_jomo_with_random_slope_and_interleaved_nonconsecutive_labels():
     cluster = np.repeat([10, 40, 70, 130], 8)
     x = np.tile(np.linspace(-1, 1, 8), 4)
@@ -79,3 +86,50 @@ def test_mixed_jomo_with_random_slope_and_interleaved_nonconsecutive_labels():
         np.testing.assert_array_equal(result[:, known, column], np.broadcast_to(y[known, column], (3, known.sum())))
     with pytest.raises(ValueError, match="observed categories must cover"):
         impute_two_level_mixed_jomo(y, inputs, [-2, 2, 2], category_levels={0: [42, 0]}, options=settings)
+
+
+def test_mixed_block_visits_jointly_and_preserves_string_labels():
+    raw = np.empty((len(EXPECTED["cluster"]), 7), dtype=object)
+    raw[:, :2] = np.column_stack([EXPECTED["cluster"], EXPECTED["predictor"]])
+    for column, name in enumerate(("marker_a", "marker_b", "binary", "nominal"), 2):
+        raw[:, column] = EXPECTED["outcomes"][name]
+    raw[:, 6] = None
+    levels = {4: EXPECTED["categories"]["binary"], 5: EXPECTED["categories"]["nominal"]}
+    block = MixedImputationBlock([2, 3, 4, 5], [-2, 1, 0, 0, 0, 0, 0],
+                                 TwoLevelNominalOptions(burn_in=25, thin=2))
+
+    def score(current):
+        return current[:, 2].astype(float) + (current[:, 4] == "event")
+
+    result = mice_impute(raw, methods=[None] * 6 + [score], category_levels=levels,
+                         mixed_blocks={"outcomes": block}, visit_sequence=["outcomes", 6],
+                         m=2, iterations=2, seed=62)
+    assert result.factor_labels == {j: tuple(labels) for j, labels in levels.items()}
+    for completed in result.completed:
+        np.testing.assert_allclose(completed[:, 6].astype(float), score(completed))
+        for column, labels in levels.items():
+            assert np.isin(completed[:, column], labels).all()
+            known = np.isin(raw[:, column], labels)
+            np.testing.assert_array_equal(completed[known, column], raw[known, column])
+
+
+def test_mixed_block_masks_hold_out_one_observation_without_leakage():
+    rng = np.random.default_rng(17)
+    cluster = np.repeat([10, 40, 70], 12)
+    x = np.tile(np.linspace(-1, 1, 12), 3)
+    design = np.column_stack([cluster, x])
+    y = np.column_stack([rng.normal(x), x > -.1])
+    y[1, :] = np.nan
+    target = np.zeros(y.shape, dtype=bool)
+    target[7, 0] = True
+    observed = np.isfinite(y) & ~target
+    options = TwoLevelNominalOptions(burn_in=22, thin=2)
+    settings = dict(category_levels={1: [0, 1]}, options=options, m=2, seed=92, where=target)
+    draws = impute_two_level_mixed_jomo(y, design, [-2, 1], **settings, observed=observed)
+    altered = y.copy()
+    altered[7, 0] = 1e6
+    comparison = impute_two_level_mixed_jomo(altered, design, [-2, 1], **settings, observed=observed)
+    np.testing.assert_array_equal(draws, comparison)
+    assert np.isnan(draws[:, 1, :]).all()
+    with pytest.raises(ValueError, match="targets must be excluded"):
+        impute_two_level_mixed_jomo(y, design, [-2, 1], **settings)
