@@ -347,7 +347,8 @@
         "jomo 两层连续及多个名义响应的联合插补，核对行内关联和整簇预测，支持含字符标签的链式命名块",
         "jomo 固定与随机簇特异残差协方差，含连续和混合响应、随机结构的整簇预测、旧版缓存回放",
         "jomo2com 与 jomo2hr 的连续和名义一级及二级响应联合插补，覆盖共用、固定和随机残差结构及跨层关联",
-        "jomo 两个层级的命名链式块，含簇级共享初始化、字符标签、已观测副本、访视与留出"
+        "jomo 两个层级的命名链式块，含簇级共享初始化、字符标签、已观测副本、访视与留出",
+        "jomo.lm 与 jomo.glm 的高斯及二项 probit 分析模型相容插补，含非线性、交互项和结局缺失"
       ],
       "evidence": [
         "docs/methods/mi-pooling.md",
@@ -365,13 +366,16 @@
         "docs/methods/jomo-cluster-responses.md",
         "validation/multilevel_jomo_cluster_response/expected.json",
         "validation/multilevel_jomo_cluster_response/README.md",
+        "docs/methods/jomo-substantive.md",
+        "validation/jomo_substantive/expected.json",
+        "validation/jomo_substantive/expected-probit.json",
         "docs/methods/multilevel-imputation.md",
         "docs/methods/mnar-imputation.md",
         "docs/methods/multilevel-binary.md",
         "validation/multilevel_binary_slopes/intercept-expected.json"
       ],
       "remaining": [
-        "jomo 与实际分析模型相容的插补、其他非随机缺失机制与图形诊断",
+        "jomo 序数、混合和生存分析模型相容的插补、其他非随机缺失机制与图形诊断",
         "合并推断的自动模型对象适配"
       ]
     },
