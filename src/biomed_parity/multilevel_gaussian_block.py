@@ -2,10 +2,11 @@
 
 from dataclasses import dataclass
 from numbers import Integral, Real
+from typing import Literal
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
-from scipy.linalg import cho_solve, solve_triangular
+from scipy.linalg import block_diag, cho_solve, solve_triangular
 
 from ._multivariate_random_effects import _MultivariateRandomEffects, _prior_scale
 from .multilevel_imputation import _inverse_wishart, _positive_integer
@@ -21,7 +22,18 @@ class TwoLevelGaussianBlockOptions:
     residual_prior_scale: ArrayLike | None = None
     residual_prior_df: float | None = None
     random_prior_scale: ArrayLike | None = None
-    random_prior_df: float | None = None
+    random_prior_df: float | ArrayLike | None = None
+    random_covariance: Literal["unstructured", "block-diagonal"] = "unstructured"
+
+
+@dataclass(frozen=True)
+class GaussianBlockDraws:
+    """Completed data and retained parameter draws, with draw as the first axis."""
+
+    completed: NDArray[np.float64]
+    beta: NDArray[np.float64]
+    sigma: NDArray[np.float64]
+    psi: NDArray[np.float64]
 
 
 def _prior_df(value, dimension, name):
@@ -31,6 +43,36 @@ def _prior_df(value, dimension, name):
             or not np.isfinite(value) or value <= dimension - 1):
         raise ValueError(f"{name} must be finite and greater than dimension - 1")
     return float(value)
+
+
+class _RandomCovariancePrior:
+    def __init__(self, options, outcomes, width):
+        self.block_diagonal = options.random_covariance == "block-diagonal"
+        scale, df = options.random_prior_scale, options.random_prior_df
+        if not self.block_diagonal:
+            self.scale = _prior_scale(scale, outcomes * width, "random_prior_scale")
+            self.df = _prior_df(df, outcomes * width, "random_prior_df")
+            self.initial = self.scale / self.df
+            return
+        matrix = np.broadcast_to(np.eye(width), (outcomes, width, width)) if scale is None else np.asarray(scale)
+        if matrix.shape != (outcomes, width, width):
+            raise ValueError("block-diagonal random_prior_scale must provide one square matrix per response")
+        self.scale = [_prior_scale(block, width, "random_prior_scale") for block in matrix]
+        degrees = np.asarray(width if df is None else df)
+        if degrees.ndim == 0:
+            degrees = np.repeat(degrees, outcomes)
+        if degrees.shape != (outcomes,):
+            raise ValueError("block-diagonal random_prior_df must be scalar or have one value per response")
+        self.df = [_prior_df(value, width, "random_prior_df") for value in degrees]
+        self.initial = block_diag(*(block / value for block, value in zip(self.scale, self.df, strict=True)))
+
+    def draw(self, effects, rng):
+        if self.block_diagonal:
+            blocks = effects.transpose(1, 0, 2)
+            return block_diag(*(_inverse_wishart(scale + group.T @ group, df + len(group), rng)
+                                for scale, df, group in zip(self.scale, self.df, blocks, strict=True)))
+        stacked = effects.reshape(len(effects), -1)
+        return _inverse_wishart(self.scale + stacked.T @ stacked, self.df + len(stacked), rng)
 
 
 def _patterns(observed, target):
@@ -88,21 +130,23 @@ class _GaussianBlockSampler:
         self.predictors = fixed[rows]
         self.effects = _MultivariateRandomEffects(random, cluster[:, 0], train, rows, y.shape[1])
         self.residual_prior = _prior_scale(options.residual_prior_scale, y.shape[1], "residual_prior_scale")
-        self.random_prior = _prior_scale(options.random_prior_scale, self.effects.dimension, "random_prior_scale")
         self.residual_df = _prior_df(options.residual_prior_df, y.shape[1], "residual_prior_df")
-        self.random_df = _prior_df(options.random_prior_df, self.effects.dimension, "random_prior_df")
+        self.random_prior = _RandomCovariancePrior(options, y.shape[1], random.shape[1])
         self.residual_identity = np.eye(y.shape[1])
         self.values = y[train].copy()
         self.training_patterns = _patterns(observed[train], ~observed[train])
         self.target_patterns = _patterns((observed & ~target)[rows], target[rows])
 
-    def draws(self, y, m, burn_in, thin, rng):
+    def draws(self, y, m, burn_in, thin, rng, *, return_parameters):
         coefficients = self.coefficients
         random_effects = self.effects.zeros()
         sigma = self.residual_prior / self.residual_df
-        psi = self.random_prior / self.random_df
+        psi = self.random_prior.initial
         values = self.values.copy()
         completed = np.broadcast_to(y, (m, *y.shape)).copy()
+        if return_parameters:
+            draws = GaussianBlockDraws(completed, np.empty((m, *coefficients.shape)),
+                                       np.empty((m, *sigma.shape)), np.empty((m, *psi.shape)))
         for iteration in range(burn_in + m * thin):
             random_location = self.effects.location(random_effects)
             location = self.train @ coefficients + random_location
@@ -119,16 +163,18 @@ class _GaussianBlockSampler:
 
             error = residual - self.effects.location(random_effects)
             sigma = _inverse_wishart(self.residual_prior + error.T @ error, self.residual_df + len(values), rng)
-            stacked = random_effects.reshape(self.effects.n_groups, self.effects.dimension)
-            psi = _inverse_wishart(self.random_prior + stacked.T @ stacked,
-                                   self.random_df + len(stacked), rng)
+            psi = self.random_prior.draw(random_effects, rng)
             step = iteration + 1 - burn_in
             if step > 0 and step % thin == 0:
-                prediction = y[self.rows].copy()
-                location = self.predictors @ coefficients + self.effects.predict_location(random_effects, psi, rng)
-                _update_cells(prediction, location, sigma, self.target_patterns, rng)
-                completed[step // thin - 1, self.rows] = prediction
-        return completed
+                index = step // thin - 1
+                if len(self.target_patterns):
+                    prediction = y[self.rows].copy()
+                    location = self.predictors @ coefficients + self.effects.predict_location(random_effects, psi, rng)
+                    _update_cells(prediction, location, sigma, self.target_patterns, rng)
+                    completed[index, self.rows] = prediction
+                if return_parameters:
+                    draws.beta[index], draws.sigma[index], draws.psi[index] = coefficients, sigma, psi
+        return draws if return_parameters else completed
 
 
 def impute_two_level_gaussian_block(
@@ -141,18 +187,23 @@ def impute_two_level_gaussian_block(
     options: TwoLevelGaussianBlockOptions = TwoLevelGaussianBlockOptions(),
     m: int = 5,
     seed: int | None = None,
-) -> NDArray[np.float64]:
+    return_parameters: bool = False,
+) -> NDArray[np.float64] | GaussianBlockDraws:
     """Impute a numeric response block, returning draws × rows × responses.
 
     Design codes are -2 for cluster, -1 for random only, 0 for ignored,
     1 for fixed only and 2 for both. Observed and target masks match y.
-    The residual and random-effect covariances may both be unstructured.
+    The random-effect covariance may be unstructured or block diagonal by
+    response. ``return_parameters`` also retains beta, sigma and psi.
     """
     m = _positive_integer(m, "m")
-    return _draw_gaussian_block(y, predictors, types, observed, where, options, m, np.random.default_rng(seed))
+    if not isinstance(return_parameters, (bool, np.bool_)):
+        raise ValueError("return_parameters must be boolean")
+    return _draw_gaussian_block(y, predictors, types, observed, where, options, m, np.random.default_rng(seed),
+                                return_parameters=return_parameters)
 
 
-def _draw_gaussian_block(y, predictors, types, observed, where, options, m, rng):
+def _draw_gaussian_block(y, predictors, types, observed, where, options, m, rng, *, return_parameters=False):
     if not isinstance(options, TwoLevelGaussianBlockOptions):
         raise ValueError("options must be a TwoLevelGaussianBlockOptions")
     if (not isinstance(options.burn_in, Integral) or isinstance(options.burn_in, (bool, np.bool_))
@@ -161,6 +212,8 @@ def _draw_gaussian_block(y, predictors, types, observed, where, options, m, rng)
     thin = _positive_integer(options.thin, "thin")
     if not isinstance(options.intercept, (bool, np.bool_)):
         raise ValueError("intercept must be boolean")
+    if options.random_covariance not in ("unstructured", "block-diagonal"):
+        raise ValueError("random_covariance must be unstructured or block-diagonal")
     y, x, codes = np.asarray(y), np.asarray(predictors), np.asarray(types)
     if y.ndim != 2 or not all(y.shape) or y.dtype.kind not in "buif" or np.isinf(y).any():
         raise ValueError("y must be a nonempty numeric response matrix with no infinities")
@@ -176,7 +229,7 @@ def _draw_gaussian_block(y, predictors, types, observed, where, options, m, rng)
     if target.shape != y.shape or target.dtype.kind != "b":
         raise ValueError("where must be a boolean matrix matching y")
     y = y.astype(float)
-    if not target.any():
+    if not target.any() and not return_parameters:
         return np.broadcast_to(y, (m, *y.shape)).copy()
     sampler = _GaussianBlockSampler(y, x.astype(float), codes, observed, target, options)
-    return sampler.draws(y, m, int(options.burn_in), thin, rng)
+    return sampler.draws(y, m, int(options.burn_in), thin, rng, return_parameters=return_parameters)

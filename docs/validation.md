@@ -76,7 +76,7 @@
 | [两层条件插补](methods/multilevel-imputation.md) | mice 3.19.0、pan 2.0 | 8 组设计逐项、6 组独立抽样分布矩，以及两种模型在完整链式入口的均值 |
 | [两层二元插补](methods/multilevel-binary.md) | mice 3.19.0 与 3.20.0、lme4 2.0-1 | 8 组拟合，含相关随机斜率、秩亏协方差、显式截距与无截距，核对插补分布 |
 | [两层名义分类插补](methods/multilevel-nominal.md) | jomo 2.7-6 | 三分类随机截距及四分类随机斜率，核对散发缺失、整簇缺失和同簇预测关联 |
-| [两层多响应高斯联合插补](methods/multilevel-gaussian-block.md) | pan 2.0 | 三响应模型、独立固定与随机设计、两套协方差先验、散发与整簇缺失的 15 项预测矩 |
+| [两层多响应高斯联合插补](methods/multilevel-gaussian-block.md) | pan 2.0 | `pan` 与 `pan.bd` 三响应模型，各核对 15 项预测矩、固定系数和两套协方差参数的抽样均值 |
 | [字符分类插补](methods/chained-imputation.md#字符分类变量) | mice 3.20.0 | 二分类和有序结局各 600 份插补，同时核对声明顺序、初始化和被动回调 |
 | [插补链收敛诊断](methods/chained-imputation.md#收敛诊断) | mice 3.20.0、rstan 2.32.7 | 核对四条链在 13 轮的累积自相关和折叠分链 R-hat，含常量与缺失值 |
 | [非随机缺失插补](methods/mnar-imputation.md) | mice 3.19.0 | 3 组连续和二元偏移，对照抽样均值及固定种子下偏移的作用 |

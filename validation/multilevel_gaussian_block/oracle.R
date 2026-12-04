@@ -45,17 +45,24 @@ statistics <- function(completed) {
 }
 
 pred <- cbind(1, x, z)
-result <- pan(y, cluster, pred, 1:2, c(1, 3), prior, seed = 3599, iter = 2500)
-moments <- replicate(720, {
-  result <<- pan(y, cluster, pred, 1:2, c(1, 3), prior, seed = sample.int(10^8, 1),
-                 iter = 60, start = result$last)
-  statistics(result$y)
-})
-batches <- vapply(split(seq_len(ncol(moments)), rep(1:12, each = 60)),
-                 function(columns) rowMeans(moments[, columns]), numeric(nrow(moments)))
-cat(toJSON(list(package_version = as.character(packageVersion('pan')),
-                y = y, cluster = cluster, x = x, z = z, fixed = fixed, prior = prior,
-                systematic = systematic, within = within - 1, sibling = observed_sibling - 1,
-                absent = absent - 1, expected = rowMeans(moments),
-                mcse = apply(batches, 1, sd) / sqrt(ncol(batches))),
+reference <- function(sampler, prior) {
+  result <- sampler(y, cluster, pred, 1:2, c(1, 3), prior, seed = 3599, iter = 2500)
+  moments <- replicate(720, {
+    result <<- sampler(y, cluster, pred, 1:2, c(1, 3), prior, seed = sample.int(10^8, 1),
+                       iter = 60, start = result$last)
+    c(statistics(result$y), c(result$last$beta), c(result$last$sigma), c(result$last$psi))
+  })
+  batches <- vapply(split(seq_len(ncol(moments)), rep(1:12, each = 60)),
+                    function(columns) rowMeans(moments[, columns]), numeric(nrow(moments)))
+  list(expected = rowMeans(moments), mcse = apply(batches, 1, sd) / sqrt(ncol(batches)))
+}
+blocked_prior <- list(a = prior$a, Binv = prior$Binv, c = c(3, 5, 4),
+                      Dinv = array(c(2, .3, .3, 1, 1.6, -.2, -.2, 1.2, 1.3, .2, .2, 1), c(2, 2, 3)))
+blocks <- reference(pan.bd, blocked_prior)
+cat(toJSON(c(list(package_version = as.character(packageVersion('pan')),
+                  y = y, cluster = cluster, x = x, z = z, fixed = fixed, prior = prior,
+                  systematic = systematic, within = within - 1, sibling = observed_sibling - 1,
+                  absent = absent - 1,
+                  blocked = c(blocks, list(c = blocked_prior$c, Dinv = lapply(1:3, function(i) blocked_prior$Dinv[, , i])))),
+             reference(pan, prior)),
            auto_unbox = TRUE, null = 'null', na = 'null', digits = 15, pretty = TRUE), '\n', sep = '')

@@ -661,6 +661,7 @@
         "D3",
         "mitml::testModels(method='D4')",
         "pan::pan",
+        "pan::pan.bd",
         "mitml::panImpute",
         "mice::mice.impute.panImpute",
         "jomo::jomo",
