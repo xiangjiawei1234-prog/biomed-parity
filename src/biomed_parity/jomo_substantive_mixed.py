@@ -11,9 +11,10 @@ from scipy.linalg import cho_solve, solve_triangular
 from scipy.optimize import minimize
 from scipy.special import log_ndtr
 
+from ._jomo_ordinal_mixed import _complete_case_ordinal
 from ._multilevel_logistic import _LaplaceMixedLogistic
 from ._multivariate_random_effects import _group_cross, _MultivariateRandomEffects, _prior_scale
-from .jomo_substantive import SubstantiveModelOptions, _design_rows
+from .jomo_substantive import SubstantiveModelOptions, _design_rows, _ordinal_log_probability, _ordinal_threshold_draw
 from .multilevel_imputation import _inverse_wishart, _positive_integer, _precision_normal
 from .multilevel_mixed_jomo import _AugmentedResponses, _category_levels, _ConstrainedResidual
 from .multilevel_nominal import _truncated_normal
@@ -38,6 +39,7 @@ class SubstantiveMixedImputations:
     random_covariance: NDArray[np.float64]
     random_effects: NDArray[np.float64]
     cluster_ids: NDArray
+    thresholds: NDArray[np.float64] | None = None
 
 
 def _complete_case_reml(y, fixed, random, groups):
@@ -158,45 +160,67 @@ def impute_substantive_mixed(
     design: Callable[[NDArray[np.float64]], ArrayLike],
     random_design: Callable[[NDArray[np.float64]], ArrayLike],
     *,
-    family: Literal["gaussian", "binomial"] = "gaussian",
+    family: Literal["gaussian", "binomial", "ordinal"] = "gaussian",
+    outcome_levels: Sequence[float] | None = None,
     category_levels: Mapping[int, Sequence[float]] | None = None,
     options: SubstantiveMixedOptions = SubstantiveMixedOptions(),
     m: int = 5,
     seed: int | None = None,
 ) -> SubstantiveMixedImputations:
-    """Impute under a Gaussian or binomial probit substantive mixed model.
+    """Impute under a Gaussian, binomial or ordinal probit mixed model.
 
     ``design`` and ``random_design`` return the substantive model's fixed
     and random designs for complete candidate rows, including any intercepts.
     The separate covariate model includes random intercepts and common
-    residual covariance. For binomial outcomes use codes 0 and 1. NaN
-    marks missing outcomes or covariates.
+    residual covariance. For binomial outcomes use codes 0 and 1. For
+    ordinal outcomes declare ordered numeric ``outcome_levels`` and omit
+    the fixed intercept. NaN marks missing outcomes or covariates.
     """
     if not callable(design) or not callable(random_design):
         raise ValueError("design and random_design must be callable")
     y, x, ids, group, m, thin = _mixed_inputs(outcomes, covariates, cluster, options, m)
-    if family not in ("gaussian", "binomial"):
-        raise ValueError("family must be gaussian or binomial")
+    if family not in ("gaussian", "binomial", "ordinal"):
+        raise ValueError("family must be gaussian, binomial or ordinal")
     binomial = family == "binomial"
     if binomial and not np.array_equal(np.unique(y[np.isfinite(y)]), [0, 1]):
         raise ValueError("binomial outcomes must have both classes coded 0 and 1")
-    if binomial and options.residual_prior_scale is not None:
+    if family != "gaussian" and options.residual_prior_scale is not None:
         raise ValueError("residual_prior_scale applies to Gaussian substantive models")
+    ordinal_levels = None
+    if family == "ordinal":
+        if outcome_levels is None:
+            raise ValueError("ordinal outcomes require ordered outcome_levels")
+        ordinal_levels = _category_levels({0: outcome_levels}, 1)[0]
+        if len(ordinal_levels) < 3:
+            raise ValueError("an ordinal model requires at least three outcome levels")
+        known = np.isfinite(y)
+        if not np.array_equal(np.unique(y[known]), np.sort(ordinal_levels)):
+            raise ValueError("observed ordinal outcomes must cover the declared levels")
+        y[known] = (y[known, None] == ordinal_levels).argmax(axis=1)
+    elif outcome_levels is not None:
+        raise ValueError("outcome_levels applies to ordinal substantive models")
     levels = _category_levels({} if category_levels is None else category_levels, x.shape[1])
     return _sample_mixed(y, x, ids, group, design, random_design, levels, options, m, thin,
-                         np.random.default_rng(seed), binomial)
+                         np.random.default_rng(seed), binomial, ordinal_levels)
 
 
-def _sample_mixed(y, x, ids, group, design, random_design, levels, options, m, thin, rng, binomial):
+def _sample_mixed(y, x, ids, group, design, random_design, levels, options, m, thin, rng, binomial, ordinal_levels):
     n, group_count = len(y), len(ids)
+    ordinal = ordinal_levels is not None
     eligible = np.isfinite(y) & np.isfinite(x).all(axis=1)
     if not eligible.any() or np.unique(group[eligible]).size < 2:
         raise ValueError("the substantive mixed model needs complete cases in at least two clusters")
-    fixed_initial = _design_rows(design, x[eligible])
+    fixed_initial = _design_rows(design, x[eligible], allow_empty=ordinal)
     random_initial = _design_rows(random_design, x[eligible])
     observed = y[eligible]
+    thresholds = None
     if binomial:
         coefficient, random_covariance = _complete_case_logit(observed, fixed_initial, random_initial, group[eligible])
+        variance = 1.
+    elif ordinal:
+        coefficient, thresholds, random_covariance = _complete_case_ordinal(
+            observed, fixed_initial, random_initial, group[eligible], len(ordinal_levels),
+        )
         variance = 1.
     else:
         coefficient, variance, random_covariance = _complete_case_reml(observed, fixed_initial, random_initial, group[eligible])
@@ -234,9 +258,13 @@ def _sample_mixed(y, x, ids, group, design, random_design, levels, options, m, t
     outcome[missing_y] = np.einsum("ni,i->n", fixed_matrix[missing_y], coefficient)
     if binomial:
         outcome[missing_y] = outcome[missing_y] > 0
+    elif ordinal:
+        outcome[missing_y] = np.searchsorted(thresholds, outcome[missing_y])
+        edges = np.r_[-np.inf, thresholds, np.inf]
     output = SubstantiveMixedImputations(
         np.empty((m, n)), np.empty((m, *x.shape)), np.empty((m, len(coefficient))), np.empty(m),
         np.empty((m, random_width, random_width)), np.empty((m, group_count, random_width)), ids,
+        np.empty((m, len(thresholds))) if ordinal else None,
     )
     for iteration in range(options.burn_in + m * thin):
         root = np.linalg.cholesky(covariance)
@@ -277,6 +305,10 @@ def _sample_mixed(y, x, ids, group, design, random_design, levels, options, m, t
             if binomial:
                 signs = 2 * outcome[rows] - 1
                 difference = log_ndtr(signs * proposed_fit) - log_ndtr(signs * fitted[rows])
+            elif ordinal:
+                codes = outcome[rows].astype(int)
+                difference = (_ordinal_log_probability(proposed_fit, codes, edges)
+                              - _ordinal_log_probability(fitted[rows], codes, edges))
             else:
                 difference = (proposed_fit - fitted[rows]) * (2 * outcome[rows] - fitted[rows] - proposed_fit) / (2 * variance)
             accept = -rng.exponential(size=len(rows)) < joint_difference + difference
@@ -290,10 +322,16 @@ def _sample_mixed(y, x, ids, group, design, random_design, levels, options, m, t
             lower = np.where(outcome == 1, 0., -np.inf)
             upper = np.where(outcome == 1, np.inf, 0.)
             response = _truncated_normal(fitted, 1., lower, upper, rng)
-        random_location = np.einsum("ni,ni->n", random_matrix, random_effects[group])
-        basis, factor = np.linalg.qr(fixed_matrix, mode="reduced")
-        score = np.einsum("ni,n->i", basis, response - random_location)
-        coefficient = solve_triangular(factor, score + np.sqrt(variance) * rng.standard_normal(len(coefficient)))
+        elif ordinal:
+            codes = outcome.astype(int)
+            response = _truncated_normal(fitted, 1., edges[codes], edges[codes + 1], rng)
+            thresholds = _ordinal_threshold_draw(codes, response, len(ordinal_levels), rng)
+            edges = np.r_[-np.inf, thresholds, np.inf]
+        if coefficient.size:
+            random_location = np.einsum("ni,ni->n", random_matrix, random_effects[group])
+            basis, factor = np.linalg.qr(fixed_matrix, mode="reduced")
+            score = np.einsum("ni,n->i", basis, response - random_location)
+            coefficient = solve_triangular(factor, score + np.sqrt(variance) * rng.standard_normal(len(coefficient)))
         fixed_location = np.einsum("ni,i->n", fixed_matrix, coefficient)
         residual = response - fixed_location
         prior_precision = cho_solve((np.linalg.cholesky(random_covariance), True), random_identity)
@@ -306,6 +344,9 @@ def _sample_mixed(y, x, ids, group, design, random_design, levels, options, m, t
         fitted = fixed_location + random_location
         if binomial:
             outcome[missing_y] = fitted[missing_y] + rng.standard_normal(missing_y.sum()) > 0
+        elif ordinal:
+            prediction = fitted[missing_y] + rng.standard_normal(missing_y.sum())
+            outcome[missing_y] = np.searchsorted(thresholds, prediction)
         else:
             error = outcome - fitted
             variance = (np.sum(error ** 2) + variance_scale) / rng.chisquare(n + 1)
@@ -313,10 +354,12 @@ def _sample_mixed(y, x, ids, group, design, random_design, levels, options, m, t
         step = iteration + 1 - options.burn_in
         if step > 0 and step % thin == 0:
             index = step // thin - 1
-            output.outcomes[index] = outcome
+            output.outcomes[index] = ordinal_levels[outcome.astype(int)] if ordinal else outcome
             output.covariates[index] = np.where(missing_x, responses.decode(values), x)
             output.coefficients[index] = coefficient
             output.residual_variance[index] = variance
             output.random_covariance[index] = random_covariance
             output.random_effects[index] = random_effects
+            if ordinal:
+                output.thresholds[index] = thresholds
     return output

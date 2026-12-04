@@ -675,6 +675,7 @@
         "jomo::jomo.polr",
         "jomo::jomo.lmer",
         "jomo::jomo.glmer",
+        "jomo::jomo.clmm",
         "jomo::jomo.coxph",
         "mice::mice.impute.jomoImpute"
       ],
@@ -700,6 +701,7 @@
         "jomo.lm、jomo.glm 和 jomo.polr 的分析模型相容插补，核对二次项、交互项及序数阈值",
         "jomo.lmer 的随机斜率使用有缺失的协变量，核对完整病例先验和逐份 REML",
         "jomo.glmer 的混合 probit 插补、潜变量尺度和随机效应后验",
+        "jomo.clmm 的混合序数 probit 阈值、缺失暴露随机斜率和有序标签",
         "jomo.coxph 的非线性右删失分析模型与并列风险集",
         "多分类变量和多个插补数据集上的模型比较"
       ],

@@ -351,6 +351,7 @@
         "jomo.lm、jomo.glm 与 jomo.polr 的高斯、二项及序数分析模型相容插补，含非线性、交互项和结局缺失",
         "jomo.lmer 的共用协方差高斯混合分析模型，含缺失暴露随机斜率、完整病例 REML 与多链采样复验",
         "jomo.glmer 的共用协方差二项 probit 混合模型，核对缺失暴露随机斜率、完整病例 logit 先验和后验矩",
+        "jomo.clmm 的共用协方差序数 probit 混合模型，含四级结局、三个阈值、完整病例 Laplace 估计和随机斜率",
         "jomo.coxph 单条右删失记录的相容协变量插补，含 Cox 二次项、交互、Breslow 与原版并列风险集"
       ],
       "evidence": [
@@ -376,6 +377,7 @@
         "validation/jomo_substantive_mixed/README.md",
         "validation/jomo_substantive_mixed/expected-conditional.json",
         "validation/jomo_substantive_mixed/expected-probit.json",
+        "validation/jomo_substantive_mixed/expected-ordinal.json",
         "validation/jomo_substantive_cox/README.md",
         "validation/jomo_substantive_cox/expected.json",
         "docs/methods/multilevel-imputation.md",
@@ -384,7 +386,7 @@
         "validation/multilevel_binary_slopes/intercept-expected.json"
       ],
       "remaining": [
-        "jomo 的序数混合模型、异质残差及簇级协变量的分析模型相容插补",
+        "jomo 的异质残差及簇级协变量的分析模型相容插补",
         "Cox 相容插补中的时变协变量、左进入及不完整生存结局",
         "其他非随机缺失机制与图形诊断",
         "合并推断的自动模型对象适配"

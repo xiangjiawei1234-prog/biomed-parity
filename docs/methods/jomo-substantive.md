@@ -31,7 +31,7 @@ result = impute_substantive_linear(
 
 `impute_substantive_ordinal` 采用 `jomo.polr` 的序数 probit 模型。传入 `outcome_levels` 声明三个或更多结局等级的顺序，使用 `NaN` 表示缺失。序数设计省略截距，由有序阈值确定潜变量位置。`thresholds` 返回每次插补对应的阈值抽样，`residual_variance` 固定为 1。仅估计阈值时，设计函数可返回零列矩阵。 [jomo.polr 方法文档](https://cran.r-project.org/web/packages/jomo/refman/jomo.html#jomo.polr)
 
-## 高斯与二项混合分析模型
+## 高斯、二项与序数混合分析模型
 
 `impute_substantive_mixed` 对应 `jomo.lmer` 的高斯分析模型，协变量模型采用共用残差协方差。传入每行的簇 ID，以及分析模型的固定效应设计和随机效应设计。随机设计可以使用有缺失的协变量，接受候选值时会同时更新两个设计。 [jomo.lmer 方法文档](https://cran.r-project.org/web/packages/jomo/refman/jomo.html#jomo.lmer)
 
@@ -55,6 +55,8 @@ result = impute_substantive_mixed(
 缺失协变量的 Metropolis 更新交替使用局部随机游走和联合协变量模型的条件正态提议。后者的提议密度和联合协变量模型密度相消，接受概率由结局似然的比值决定。
 
 在同一入口加入 `family="binomial"` 对应 `jomo.glmer` 的共用协方差路径。结局用 `0`、`1` 和 `NaN` 表示。分析模型使用 probit 链接，协变量候选值按二项结局的边缘概率验收。更新固定和随机效应时使用截断正态潜在结局，残差方差固定为 1。随机效应协方差的默认先验尺度遵循 R，取完整病例 logit 混合拟合的协方差。 [jomo.glmer 方法文档](https://cran.r-project.org/web/packages/jomo/refman/jomo.html#jomo.glmer)
+
+指定 `family="ordinal"` 并用 `outcome_levels` 声明三个或更多等级的顺序，对应 `jomo.clmm` 的共用协方差路径。固定设计省略截距，随机设计仍可包含簇随机截距和斜率。完整病例的序数 probit 混合模型提供初始固定系数、阈值与随机效应先验尺度。结果的 `thresholds` 保存逐次有序阈值。 [jomo.clmm 方法文档](https://cran.r-project.org/web/packages/jomo/refman/jomo.html#jomo.clmm)
 
 ## Cox 比例风险分析模型
 
@@ -86,7 +88,9 @@ result = impute_substantive_cox(
 
 二项混合基准含 32 个簇和 592 行，仍包括使用缺失暴露的随机斜率。R 各保留 480 份插补和后验参数抽样，Python 保留 384 份，核对 9 项预测矩、6 个固定系数和 3 个随机协方差分量的后验均值。 [二项混合 R 基准](../../validation/jomo_substantive_mixed/probit.R)
 
-Cox 基准含 244 行，R 和 Python 分别保留 384 和 240 份插补，核对 7 项预测矩和逐份重拟合的 6 项统计量。序数混合模型、异质残差与簇级协变量的分析模型相容插补仍在迁移。 [Cox R 基准](../../validation/jomo_substantive_cox/oracle.R)
+Cox 基准含 244 行，R 和 Python 分别保留 384 和 240 份插补，核对 7 项预测矩和逐份重拟合的 6 项统计量。 [Cox R 基准](../../validation/jomo_substantive_cox/oracle.R)
+
+序数混合基准含四个结局等级、592 行和 32 个簇。R 各保留 480 份插补和后验参数抽样，Python 保留 384 份，核对 13 项预测矩、5 个固定系数、3 个阈值和 3 个随机协方差分量。异质残差及簇级协变量的分析模型相容插补仍在迁移。 [序数混合 R 基准](../../validation/jomo_substantive_mixed/ordinal.R)
 
 ```sh
 R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 \

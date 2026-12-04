@@ -38,4 +38,8 @@ R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 .venv/bin/python -m pytest -q -W err
 
 `probit.R` 用原版 `jomo.glmer` 与 `jomo.glmer.MCMCchain` 各运行四条独立链。第一组保存 9 项插补预测矩，第二组保存 6 个固定系数和 3 个随机协方差分量的后验均值。每组共保留 480 份抽样。验证同时涵盖二项标签、原始观测保留与固定为 1 的潜变量残差方差。R 的完整病例 logit 初始化出现最大标准化梯度约 0.0047 的警告。Python 的 Laplace 估计与 R 的随机效应先验矩阵各分量相对差均小于 0.2%。 [二项参考输出](expected-probit.json)
 
-[Python 方法文档](../../docs/methods/jomo-substantive.md) · [jomo.lmer 文档](https://cran.r-project.org/web/packages/jomo/refman/jomo.html#jomo.lmer) · [jomo.glmer 文档](https://cran.r-project.org/web/packages/jomo/refman/jomo.html#jomo.glmer)
+## 序数 probit 混合模型
+
+`ordinal.R` 用原版 `jomo.clmm` 与 `jomo.clmm.MCMCchain` 各运行四条独立链，每组保留 480 份抽样。基准含四级结局、使用缺失暴露的随机斜率和非线性固定效应。对照包括 13 项预测矩以及 5 个固定系数、3 个阈值、3 个随机协方差分量。初始 Laplace 估计直接与 `ordinal::clmm` 的完整病例结果核对。 [序数参考输出](expected-ordinal.json)
+
+[Python 方法文档](../../docs/methods/jomo-substantive.md) · [jomo.lmer 文档](https://cran.r-project.org/web/packages/jomo/refman/jomo.html#jomo.lmer) · [jomo.glmer 文档](https://cran.r-project.org/web/packages/jomo/refman/jomo.html#jomo.glmer) · [jomo.clmm 文档](https://cran.r-project.org/web/packages/jomo/refman/jomo.html#jomo.clmm)

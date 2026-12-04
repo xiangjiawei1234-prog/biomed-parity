@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from biomed_parity._jomo_ordinal_mixed import _complete_case_ordinal
 from biomed_parity.jomo_substantive_mixed import (
     SubstantiveMixedOptions,
     _complete_case_logit,
@@ -18,6 +19,7 @@ REFERENCE = Path(__file__).resolve().parents[1] / "validation" / "jomo_substanti
 EXPECTED = json.loads((REFERENCE / "expected.json").read_text())
 CONDITIONAL = json.loads((REFERENCE / "expected-conditional.json").read_text())
 PROBIT = json.loads((REFERENCE / "expected-probit.json").read_text())
+ORDINAL = json.loads((REFERENCE / "expected-ordinal.json").read_text())
 
 
 def _design(x):
@@ -27,6 +29,10 @@ def _design(x):
 
 def _random(x):
     return np.column_stack((np.ones(len(x)), x[:, 0]))
+
+
+def _ordinal_design(x):
+    return _design(x)[:, 1:]
 
 
 def _inputs(reference):
@@ -97,6 +103,10 @@ def mixed_moments():
         (treatment * marker)[:, missing_arm].mean(axis=1), outcome[:, my].mean(axis=1),
         (outcome[:, my] ** 2).mean(axis=1), (residual[:, visit == 1] * residual[:, visit == 2]).mean(axis=1), fitted,
     ))
+    return _batch_moments(moments)
+
+
+def _batch_moments(moments):
     batches = moments.reshape(12, -1, moments.shape[1]).mean(axis=1)
     return moments.mean(axis=0), batches.std(axis=0, ddof=1) / np.sqrt(len(batches))
 
@@ -171,8 +181,7 @@ def probit_moments():
         (event[:, visit == 1] * event[:, visit == 2]).mean(axis=1), result.coefficients,
         covariance[:, 0, 0], covariance[:, 0, 1], covariance[:, 1, 1],
     ))
-    batches = moments.reshape(12, -1, moments.shape[1]).mean(axis=1)
-    return moments.mean(axis=0), batches.std(axis=0, ddof=1) / np.sqrt(len(batches))
+    return _batch_moments(moments)
 
 
 def test_substantive_probit_mixed_matches_saved_jomo_moments(probit_moments):
@@ -182,3 +191,53 @@ def test_substantive_probit_mixed_matches_saved_jomo_moments(probit_moments):
 @pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="set BIOMED_R_PARITY=1")
 def test_substantive_probit_mixed_matches_live_jomo(probit_moments):
     _compare(probit_moments, _live_moments(PROBIT, "probit.R"))
+
+
+def test_complete_case_ordinal_matches_jomo_mixed_prior():
+    y, x, group = _inputs(ORDINAL)
+    eligible = np.isfinite(y) & np.isfinite(x).all(axis=1)
+    beta, thresholds, covariance = _complete_case_ordinal(y[eligible], _ordinal_design(x[eligible]), _random(x[eligible]),
+                                                           group[eligible], len(ORDINAL["outcome_labels"]))
+    np.testing.assert_allclose(beta, ORDINAL["substantive_fixed_initial"], rtol=5e-5, atol=3e-6)
+    np.testing.assert_allclose(thresholds, ORDINAL["substantive_threshold_initial"], rtol=5e-5, atol=3e-6)
+    np.testing.assert_allclose(covariance, ORDINAL["substantive_random_prior"], rtol=5e-4, atol=3e-6)
+
+
+@pytest.fixture(scope="module")
+def ordinal_moments():
+    y, x, group = _inputs(ORDINAL)
+    my, mx = np.isnan(y), np.isnan(x)
+    labels = np.array([11., 41., 7., 21.])
+    y[~my] = labels[y[~my].astype(int)]
+    draws = 384
+    result = impute_substantive_mixed(y, x, group, _ordinal_design, _random, family="ordinal", outcome_levels=labels,
+                                      category_levels={1: [0, 1]},
+                                      options=SubstantiveMixedOptions(burn_in=4500, thin=55), m=draws, seed=5903)
+    np.testing.assert_array_equal(result.residual_variance, np.ones(draws))
+    np.testing.assert_array_equal(result.outcomes[:, ~my], np.broadcast_to(y[~my], (draws, (~my).sum())))
+    np.testing.assert_array_equal(result.covariates[:, ~mx], np.broadcast_to(x[~mx], (draws, (~mx).sum())))
+    assert np.isin(result.outcomes, labels).all() and (np.diff(result.thresholds, axis=1) > 0).all()
+    marker, treatment, _ = result.covariates.transpose(2, 0, 1)
+    event = (result.outcomes[..., None] == labels).argmax(axis=-1) / (len(labels) - 1)
+    covariance = result.random_covariance
+    missing_exposure, missing_arm = mx[:, 0], mx[:, 1]
+    visit = np.asarray(ORDINAL["visit"])
+    moments = np.column_stack((
+        marker[:, missing_exposure].mean(axis=1), (marker[:, missing_exposure] ** 2).mean(axis=1),
+        (marker * event)[:, missing_exposure & ~my].mean(axis=1), treatment[:, missing_arm].mean(axis=1),
+        (treatment * marker)[:, missing_arm].mean(axis=1), event[:, my].mean(axis=1),
+        (event * treatment)[:, my].mean(axis=1), (event * marker)[:, my].mean(axis=1),
+        ((event[:, visit == 1] == 1) & (event[:, visit == 2] == 1)).mean(axis=1),
+        *((result.outcomes[:, my] == label).mean(axis=1) for label in labels), result.coefficients, result.thresholds,
+        covariance[:, 0, 0], covariance[:, 0, 1], covariance[:, 1, 1],
+    ))
+    return _batch_moments(moments)
+
+
+def test_substantive_ordinal_mixed_matches_saved_jomo_moments(ordinal_moments):
+    _compare(ordinal_moments, ORDINAL)
+
+
+@pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="set BIOMED_R_PARITY=1")
+def test_substantive_ordinal_mixed_matches_live_jomo(ordinal_moments):
+    _compare(ordinal_moments, _live_moments(ORDINAL, "ordinal.R"))
