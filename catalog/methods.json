@@ -672,6 +672,7 @@
         "jomo::jomo2hr",
         "jomo::jomo.lm",
         "jomo::jomo.glm",
+        "jomo::jomo.polr",
         "mice::mice.impute.jomoImpute"
       ],
       "license": "GPL-2.0-or-later",
@@ -693,7 +694,7 @@
         "jomo 连续、二分类及三分类混合块，核对散发和整簇缺失下的联合预测矩",
         "jomo 簇特异固定与随机残差协方差，核对原版及按簇修正后的缺失模式缓存",
         "jomo 两个层级的连续及名义联合响应，核对跨层随机效应、共用和簇特异残差及整簇预测",
-        "jomo.lm 与 jomo.glm 的分析模型相容插补，核对高斯和 probit 模型中缺失协变量的二次项及交互项",
+        "jomo.lm、jomo.glm 和 jomo.polr 的分析模型相容插补，核对二次项、交互项及序数阈值",
         "多分类变量和多个插补数据集上的模型比较"
       ],
       "sources": [

@@ -1,6 +1,6 @@
-# 与高斯或二项分析模型相容的联合插补
+# 与高斯、二项或序数分析模型相容的联合插补
 
-`impute_substantive_linear` 和 `impute_substantive_glm` 联合插补结局与缺失协变量。对应 R 入口为 `jomo.lm` 和 `jomo.glm`。候选协变量的接受概率使用指定分析模型的结局似然，因此协变量的二次项、交互项和其他逐行变换会直接约束插补。 [jomo 方法文档](https://cran.r-project.org/web/packages/jomo/refman/jomo.html#jomo.lm)
+`impute_substantive_linear`、`impute_substantive_glm` 和 `impute_substantive_ordinal` 联合插补结局与缺失协变量。对应 R 入口为 `jomo.lm`、`jomo.glm` 和 `jomo.polr`。候选协变量的接受概率使用指定分析模型的结局似然，因此协变量的二次项、交互项和其他逐行变换会直接约束插补。 [jomo 方法文档](https://cran.r-project.org/web/packages/jomo/refman/jomo.html#jomo.lm)
 
 ```python
 import numpy as np
@@ -29,9 +29,11 @@ result = impute_substantive_linear(
 
 `impute_substantive_glm(..., family="binomial")` 采用 `jomo.glm` 的 probit 链接，结局用 `0`、`1` 和 `NaN` 表示。候选协变量的接受概率用二元结局的边缘概率计算，分析系数用截断正态潜变量更新，`residual_variance` 固定为 1。`family="gaussian"` 选择与线性入口相同的模型。 [jomo.glm 方法文档](https://cran.r-project.org/web/packages/jomo/refman/jomo.html#jomo.glm)
 
+`impute_substantive_ordinal` 采用 `jomo.polr` 的序数 probit 模型。传入 `outcome_levels` 声明三个或更多结局等级的顺序，使用 `NaN` 表示缺失。序数设计省略截距，由有序阈值确定潜变量位置。`thresholds` 返回每次插补对应的阈值抽样，`residual_variance` 固定为 1。仅估计阈值时，设计函数可返回零列矩阵。 [jomo.polr 方法文档](https://cran.r-project.org/web/packages/jomo/refman/jomo.html#jomo.polr)
+
 ## 本地对照
 
-高斯和二项基准分别包含 320 行和 420 行。R 4.5.3 与 `jomo` 2.7-6 各生成 288 份插补，Python 各生成 336 份。两组模型均含缺失连续暴露的二次项，以及暴露与分类干预的交互项。每组对照 8 项插补预测矩和逐份拟合的 6 个回归系数均值，高斯组另核对残差方差均值。所有指标均在合并蒙特卡洛标准误的四倍内。混合、序数与生存分析模型仍待迁移。 [高斯 R 脚本](../../validation/jomo_substantive/oracle.R) · [二项 R 脚本](../../validation/jomo_substantive/probit.R)
+高斯、二项与序数基准分别包含 320、420 和 440 行。R 4.5.3 与 `jomo` 2.7-6 各生成 288 份插补，Python 各生成 336 份。各组模型均含缺失连续暴露的二次项，以及暴露与分类干预的交互项。每组核对 8 项插补预测矩及逐份重拟合结果。高斯另核对残差方差，序数另核对三个阈值。15、14 和 16 项指标分别在合并蒙特卡洛标准误的四倍内。混合与生存分析模型仍待迁移。 [高斯 R 脚本](../../validation/jomo_substantive/oracle.R) · [二项 R 脚本](../../validation/jomo_substantive/probit.R) · [序数 R 脚本](../../validation/jomo_substantive/ordinal.R)
 
 ```sh
 R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 \

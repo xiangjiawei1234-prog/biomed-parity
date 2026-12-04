@@ -27,6 +27,8 @@
 
 含异质二级响应的快照 `02e8eb3` 完成 2,806 项实时对照，跳过 24 项绘图测试。主要环境和最低依赖环境各通过 2,622 项默认测试，跳过 208 项。wheel 和源码包均构建成功。
 
+含二级响应链式块的快照 `0c7b119` 完成 2,811 项实时对照，跳过 24 项绘图测试。主要环境和最低依赖环境各通过 2,626 项默认测试，跳过 209 项。wheel 和源码包均构建成功，独立安装通过 5 项掩码与链式块检查，含实时 R 调用。
+
 将 CRAN 的 metafor 5.2-1 安装在独立 R 库后，八个 Meta 分析实时测试全部通过，涵盖抽样协方差、影响诊断、多层和多结局回归、预测、随机斜率、空间距离和区间。仓库内的原始参考快照保留记录的 metafor 5.0-1 版本。 [CRAN 版本](https://cran.r-project.org/web/packages/metafor/index.html)
 
 ## 方法对照
@@ -94,7 +96,7 @@
 | [两层混合响应联合插补](methods/multilevel-mixed-jomo.md) | jomo 2.7-6 | 两个连续、一个二分类和一个三分类响应，核对散发与整簇缺失下 16 项预测矩 |
 | [簇特异残差协方差](methods/multilevel-mixed-jomo.md#簇特异残差协方差) | jomo 2.7-6 原版与缓存修正版 | 固定及随机混合模型各 14 项预测矩，共用、固定及随机连续模型各 10 项。核对原版缺失模式缓存与按簇使用协方差的差异 |
 | [行级与簇级响应联合插补](methods/jomo-cluster-responses.md) | jomo 2.7-6 `jomo2com` 与 `jomo2hr` | 58 簇，共用结构核对 11 项预测矩。固定与随机结构各核对 13 项预测矩，含原版及缓存修正版 |
-| [与分析模型相容的联合插补](methods/jomo-substantive.md) | jomo 2.7-6 `jomo.lm` 和 `jomo.glm` | 高斯及二项 probit，分别核对 15 和 14 项插补预测矩及逐份分析统计量 |
+| [与分析模型相容的联合插补](methods/jomo-substantive.md) | jomo 2.7-6 `jomo.lm`、`jomo.glm`、`jomo.polr` | 高斯、二项及序数 probit，分别核对 15、14 和 16 项插补预测矩及逐份分析统计量 |
 | [字符分类插补](methods/chained-imputation.md#字符分类变量) | mice 3.20.0 | 二分类和有序结局各 600 份插补，同时核对声明顺序、初始化和被动回调 |
 | [插补链收敛诊断](methods/chained-imputation.md#收敛诊断) | mice 3.20.0、rstan 2.32.7 | 核对四条链在 13 轮的累积自相关和折叠分链 R-hat，含常量与缺失值 |
 | [非随机缺失插补](methods/mnar-imputation.md) | mice 3.19.0 | 3 组连续和二元偏移，对照抽样均值及固定种子下偏移的作用 |
