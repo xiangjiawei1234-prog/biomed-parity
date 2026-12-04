@@ -669,6 +669,7 @@
         "jomo::jomo1ranmixhr",
         "jomo::jomo1ranconhr",
         "jomo::jomo2com",
+        "jomo::jomo2hr",
         "mice::mice.impute.jomoImpute"
       ],
       "license": "GPL-2.0-or-later",
@@ -689,7 +690,7 @@
         "pan 两层多响应高斯插补块，核对行内及同簇预测矩",
         "jomo 连续、二分类及三分类混合块，核对散发和整簇缺失下的联合预测矩",
         "jomo 簇特异固定与随机残差协方差，核对原版及按簇修正后的缺失模式缓存",
-        "jomo 两个层级的连续及名义联合响应，核对跨层随机效应和整簇预测",
+        "jomo 两个层级的连续及名义联合响应，核对跨层随机效应、共用和簇特异残差及整簇预测",
         "多分类变量和多个插补数据集上的模型比较"
       ],
       "sources": [

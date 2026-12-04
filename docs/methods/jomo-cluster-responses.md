@@ -1,6 +1,6 @@
 # 行级与簇级响应的联合插补
 
-`impute_jomo_cluster_responses` 以 `jomo2com` 的模型联合插补两个层级的连续与名义响应。例如，患者的随访指标是行级响应，中心的质量指标是簇级响应。簇级响应与行级模型的随机系数共享一个协方差矩阵，因此可利用中心现有指标插补该中心的患者结果，也可根据患者结果插补缺失的中心指标。 [jomo 二级插补](https://journal.r-project.org/articles/RJ-2019-028/index.html#imputing-level-2-variables)
+`impute_jomo_cluster_responses` 按 `jomo2com` 和 `jomo2hr` 的模型联合插补两个层级的连续与名义响应。例如，患者的随访指标是行级响应，中心的质量指标是簇级响应。簇级响应与行级模型的随机系数共享一个协方差矩阵，因此可利用中心现有指标插补该中心的患者结果，也可根据患者结果插补缺失的中心指标。 [jomo 二级插补](https://journal.r-project.org/articles/RJ-2019-028/index.html#imputing-level-2-variables)
 
 ```python
 import numpy as np
@@ -27,11 +27,19 @@ result = impute_jomo_cluster_responses(
 
 `fixed`、`random` 和 `cluster_fixed` 分别对应 (X_1)、(Z) 和 (X_2)。提供设计矩阵时截距列由调用方添加。省略矩阵时按 `options.intercept` 生成默认设计。分类顺序由各层的数值标签表指定，最后一类为基准。`result.level1` 和 `result.level2` 的第一轴是插补序号，后两轴分别是各层输入的行与响应。
 
-每簇的行级随机系数与簇级响应残差联合抽样。一级误差使用共用协方差。两个层级都支持连续响应和名义响应的组合，分类潜变量块内采用 `jomo` 的识别约束。某簇两个层级都缺失时，从同一组联合抽样生成簇级响应和该簇各行的预测。
+每簇的行级随机系数与簇级响应残差联合抽样。两个层级都支持连续响应和名义响应的组合，分类潜变量块内采用 `jomo` 的识别约束。某簇两个层级都缺失时，共用与随机残差结构用同一组联合抽样生成簇级响应和该簇各行的预测。
+
+## 一级残差协方差
+
+`TwoLevelMixedJomoOptions(residual_covariance=...)` 可选择 `common`、`fixed` 或 `random`。后两项对应 `jomo2hr` 的各簇单独估计和共享逆 Wishart 层级先验。使用固定结构时，有自由残差协方差项的待预测簇需具备一级响应观测。随机结构可以插补两个层级同时缺失的簇。先验和缓存选项与单层响应块共享。 [簇特异结构的选项](multilevel-mixed-jomo.md#簇特异残差协方差)
+
+对于异质结构，二级观测非基准类别的潜变量允许无界取值，基准类别仍用 `latent_bounds`。二级固定效应默认使用 `jomo2hr` 的边缘协方差更新 `cluster_coefficient_update="marginal"`。共用残差结构默认使用 `"conditional"`，条件于一级随机系数更新二级固定效应。两种更新均可显式选择。
+
+Python 默认用当前簇的残差协方差来抽样缺失响应。设置 `residual_missing_pattern="jomo-2.7-6"` 回放原版 R 的缺失模式缓存。 [缓存修正与复验步骤](../../validation/multilevel_jomo_cluster_response/README.md)
 
 ## 本地对照
 
-用 R 4.5.3 和 `jomo` 2.7-6 比较 58 个簇，一级含连续和二分类响应，二级含连续和三分类响应。R 和 Python 各生成 360 份插补。11 项预测矩均在合并蒙特卡洛标准误的四倍内。对照覆盖簇内散发缺失、一级全部缺失但二级有观测，以及两个层级同时缺失。另检查非排序的字符簇 ID 与显式随机斜率。该入口当前覆盖 `jomo2com` 的共用残差结构，`jomo2hr` 的簇特异结构和二级响应的链式块仍待迁移。 [R 基准脚本](../../validation/multilevel_jomo_cluster_response/oracle.R)
+用 R 4.5.3 和 `jomo` 2.7-6 比较 58 个簇，一级含连续和二分类响应，二级含连续和三分类响应。R 和 Python 各生成 360 份插补。共用结构核对 11 项预测矩，固定与随机结构在原版和缓存修正版下分别核对 13 项。对照覆盖簇内散发缺失、一级全部缺失但二级有观测，以及两个层级同时缺失。另检查非排序的字符簇 ID 与显式随机斜率。二级响应的链式块仍待迁移。 [R 基准脚本](../../validation/multilevel_jomo_cluster_response/oracle.R)
 
 ```sh
 R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 \

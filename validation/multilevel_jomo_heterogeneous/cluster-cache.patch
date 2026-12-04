@@ -3,3 +3,8 @@
 @@ -674 +674 @@
 -					if (INTEGER(mpid)[j]==kk) {
 +					if (INTEGER(mpid)[j]==kk && INTEGER(clus)[j]==c) {
+--- a/src/jomo2hrC.c
++++ b/src/jomo2hrC.c
+@@ -977 +977 @@
+-					if (INTEGER(mpid)[j]==kk) {
++					if (INTEGER(mpid)[j]==kk && INTEGER(clus)[j]==c) {

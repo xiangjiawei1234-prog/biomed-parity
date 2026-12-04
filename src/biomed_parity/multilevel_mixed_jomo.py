@@ -83,7 +83,7 @@ class _LatentCategory:
         nonreference = self.categories != len(self.indices)
         values[self.rows[nonreference], self.indices[self.categories[nonreference]]] = min(.5, self.upper / 2)
 
-    def update(self, values, location, precision, rng, *, group=None):
+    def update(self, values, location, precision, rng, *, group=None, bound_reference_only=False):
         other = self.other_locations
         difference = values[other] - location[other]
         if group is None:
@@ -96,7 +96,11 @@ class _LatentCategory:
             deviation = np.einsum("ni,nji->nj", difference, np.linalg.solve(within, across))
         conditional = location[self.locations] - deviation
         utilities = values[self.locations]
-        _update_utilities(utilities, conditional, self.categories, within, self.lower, self.upper, rng)
+        lower, upper = self.lower, self.upper
+        if bound_reference_only:
+            reference = self.categories == len(self.indices)
+            lower, upper = np.where(reference, lower, -np.inf), np.where(reference, upper, np.inf)
+        _update_utilities(utilities, conditional, self.categories, within, lower, upper, rng)
         values[self.locations] = utilities
 
     def decode(self, values):
@@ -176,20 +180,25 @@ def impute_two_level_mixed_jomo(
                          m, np.random.default_rng(seed))
 
 
-def _sample_mixed(y, predictors, types, category_levels, observed, where, options, m, rng):
-    thin, lower, upper = _sampler_settings(options)
+def _mixed_options(options):
     if not isinstance(options, TwoLevelMixedJomoOptions):
-        options = TwoLevelMixedJomoOptions(options.burn_in, thin, options.intercept,
+        options = TwoLevelMixedJomoOptions(options.burn_in, options.thin, options.intercept,
                                           options.latent_bounds, options.random_prior_scale)
     if options.residual_covariance not in ("common", "fixed", "random"):
         raise ValueError("residual_covariance must be common, fixed or random")
     if options.residual_missing_pattern not in ("cluster", "jomo-2.7-6"):
         raise ValueError("residual_missing_pattern must be cluster or jomo-2.7-6")
-    legacy_patterns = options.residual_missing_pattern == "jomo-2.7-6"
-    if legacy_patterns and options.residual_covariance == "common":
+    if options.residual_missing_pattern == "jomo-2.7-6" and options.residual_covariance == "common":
         raise ValueError("the jomo-2.7-6 cache applies to cluster-specific residual covariance")
     if options.residual_covariance != "random" and (options.residual_df_start is not None or options.residual_df_prior is not None):
         raise ValueError("residual degrees of freedom settings require random covariance")
+    return options
+
+
+def _sample_mixed(y, predictors, types, category_levels, observed, where, options, m, rng):
+    thin, lower, upper = _sampler_settings(options)
+    options = _mixed_options(options)
+    legacy_patterns = options.residual_missing_pattern == "jomo-2.7-6"
     y, x, codes = np.asarray(y), np.asarray(predictors), np.asarray(types)
     if y.ndim != 2 or not all(y.shape) or y.dtype.kind not in "buif" or np.isinf(y).any():
         raise ValueError("y must be a nonempty numeric response matrix with no infinities")
@@ -238,6 +247,13 @@ def _draw_fixed_coefficients(design, by_group, group, precision, response, rng):
     return _precision_normal(joint_precision, score, rng).reshape(size, width).T
 
 
+def _legacy_cache_groups(patterns, expanded, predict_patterns, predict_known, train_group):
+    train_cache = [int(train_group[selected[0]]) for selected, _, _ in patterns]
+    groups = {mask.tobytes(): group for mask, group in zip(expanded[::-1], train_group[::-1], strict=True)}
+    predict_cache = [groups.get(predict_known[selected[0]].tobytes()) for selected, _, _ in predict_patterns]
+    return train_cache, predict_cache
+
+
 def _draw_mixed(y, observed, target, train, rows, fixed, random, cluster, levels, options, thin, lower, upper, m, rng):
     training = np.where(observed[train], y[train], np.nan)
     design = fixed[train]
@@ -262,10 +278,7 @@ def _draw_mixed(y, observed, target, train, rows, fixed, random, cluster, levels
         train_group, target_group = residual_groups.train_group, residual_groups.target_group
         design_cross = _group_cross(design, train_group, groups.n_groups)
         if options.residual_missing_pattern == "jomo-2.7-6":
-            train_cache = [int(train_group[selected[0]]) for selected, _, _ in patterns]
-            train_patterns = {column_mask.tobytes(): g for column_mask, g in zip(expanded[::-1], train_group[::-1], strict=True)}
-            predict_cache = [train_patterns.get(predict_known[selected[0]].tobytes())
-                             for selected, _, _ in predict_patterns]
+            train_cache, predict_cache = _legacy_cache_groups(patterns, expanded, predict_patterns, predict_known, train_group)
     elif not blocks:
         if len(values) <= size:
             raise ValueError("common continuous residual covariance needs more training rows than responses")
