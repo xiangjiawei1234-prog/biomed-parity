@@ -76,6 +76,12 @@ diagnostics = imputation_convergence(result, parameter="mean")
 
 使用 mice 3.20.0 和 rstan 2.32.7 核对四条链、13 轮、五种轨迹。用例涵盖常量、不更新的列、含缺失的链、链间完全分离、奇偶轮数和前几轮的维度行为。 [R 对照脚本](../../validation/imputation_convergence/oracle.R) · [参考结果](../../validation/imputation_convergence/expected.json)
 
+```sh
+R_LIBS_USER="$PWD/.r-lib/mice-diagnostics:$PWD/.r-lib/mice-3.20.0:$PWD/.r-lib" \
+  BIOMED_R_PARITY=1 .venv/bin/python -m pytest -q -W error \
+  tests/test_imputation_diagnostics.py tests/test_chained_imputation_labels.py
+```
+
 当前入口使用单列条件模型。R 与 Python 的种子分别对应各自可复现的随机链。R 的公式接口、插补块、其他非随机缺失模型和图形诊断仍待迁移。 [非随机缺失敏感性分析](mnar-imputation.md)
 
 ## 本地对照

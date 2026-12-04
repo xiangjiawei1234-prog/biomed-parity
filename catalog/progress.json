@@ -348,13 +348,14 @@
         "docs/methods/chained-imputation.md",
         "validation/chained_imputation_labels/expected.json",
         "validation/imputation_convergence/expected.json",
+        "validation/multilevel_nominal_reference/expected.json",
         "docs/methods/multilevel-imputation.md",
         "docs/methods/mnar-imputation.md",
         "docs/methods/multilevel-binary.md",
         "validation/multilevel_binary_slopes/intercept-expected.json"
       ],
       "remaining": [
-        "两层多分类结局、插补块、其他非随机缺失机制与图形诊断",
+        "jomo 潜变量两层多分类结局及联合插补块、其他非随机缺失机制与图形诊断",
         "合并推断的自动模型对象适配"
       ]
     },

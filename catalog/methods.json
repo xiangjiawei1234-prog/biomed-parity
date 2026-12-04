@@ -659,13 +659,16 @@
         "D1",
         "D2",
         "D3",
-        "mitml::testModels(method='D4')"
+        "mitml::testModels(method='D4')",
+        "jomo::jomo",
+        "mice::mice.impute.jomoImpute"
       ],
       "license": "GPL-2.0-or-later",
       "assessment": "compatibility_gap",
       "python_candidates": [
         "statsmodels.imputation.mice",
-        "miceforest.ImputationKernel"
+        "miceforest.ImputationKernel",
+        "PyMC Categorical"
       ],
       "gap": "statsmodels 已提供链式插补、预测均值匹配与合并，miceforest 提供基于 LightGBM 的插补。需核对分层条件模型、插补块和被动变量规则，以及 mice 的小样本自由度和嵌套模型合并检验。",
       "validation_targets": [
@@ -674,6 +677,7 @@
         "两层 logistic 随机斜率的显式截距和无截距设计，以及条件插补分布",
         "字符标签的二分类与有序插补，保留因子等级和插补结果",
         "mice convergence 对均值与标准差链逐轮计算自相关和分链 R-hat",
+        "jomo 两层潜在正态名义分类，覆盖簇内散发缺失和整簇缺失",
         "多分类变量和多个插补数据集上的模型比较"
       ],
       "sources": [
@@ -684,6 +688,10 @@
         {
           "label": "多层正态插补",
           "url": "https://amices.org/mice/reference/mice.impute.2l.pan.html"
+        },
+        {
+          "label": "潜在正态联合分类插补",
+          "url": "https://cran.r-project.org/web/packages/jomo/index.html"
         },
         {
           "label": "两层二元随机效应插补",

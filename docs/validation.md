@@ -9,7 +9,7 @@
 
 上述实时对照在 macOS arm64 上运行，主要环境为 Python 3.12.7、NumPy 2.1.3、SciPy 1.14.1 和 R 4.5.3，Python 警告按错误处理。两个版本均构建了 wheel 和源码包。`0.5.0` 另从 PyPI 安装验证并运行了 README 示例。[0.5.0 CI](https://github.com/xiangjiawei1234-prog/biomed-parity/actions/runs/46632088423) · [PyPI 发布记录](https://github.com/xiangjiawei1234-prog/biomed-parity/actions/runs/46632907439)
 
-开发快照 `775e0cd` 的实时对照通过 2,756 项，跳过 24 项绘图测试。主要环境和最低依赖环境的默认套件各通过 2,583 项，跳过 197 项，wheel 和源码包均构建成功。快照 `b6a515f` 在独立环境由 wheel 安装后通过 7 项稀疏模型和随机斜率等值约束检查。快照 `f6954ee` 在独立 Matplotlib 3.11.2 环境中通过四个绘图模块共 35 项，含实时 R 对照。
+开发快照 `9dfb0c8` 的实时对照通过 2,765 项，跳过 24 项绘图测试。主要环境和最低依赖环境的默认套件各通过 2,590 项，跳过 199 项，wheel 和源码包均构建成功。独立环境由 wheel 安装后通过 7 项字符分类和收敛诊断检查。快照 `b6a515f` 的独立安装通过 7 项稀疏模型和随机斜率等值约束检查。快照 `f6954ee` 在独立 Matplotlib 3.11.2 环境中通过四个绘图模块共 35 项，含实时 R 对照。
 
 将 CRAN 的 metafor 5.2-1 安装在独立 R 库后，八个 Meta 分析实时测试全部通过，涵盖抽样协方差、影响诊断、多层和多结局回归、预测、随机斜率、空间距离和区间。仓库内的原始参考快照保留记录的 metafor 5.0-1 版本。 [CRAN 版本](https://cran.r-project.org/web/packages/metafor/index.html)
 
