@@ -1,18 +1,22 @@
-"""Substantive-model-compatible imputation for Gaussian mixed models."""
+"""Substantive-model-compatible imputation for Gaussian and probit mixed models."""
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from numbers import Integral, Real
+from typing import Literal
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 from scipy.linalg import cho_solve, solve_triangular
 from scipy.optimize import minimize
+from scipy.special import log_ndtr
 
+from ._multilevel_logistic import _LaplaceMixedLogistic
 from ._multivariate_random_effects import _group_cross, _MultivariateRandomEffects, _prior_scale
 from .jomo_substantive import SubstantiveModelOptions, _design_rows
 from .multilevel_imputation import _inverse_wishart, _positive_integer, _precision_normal
 from .multilevel_mixed_jomo import _AugmentedResponses, _category_levels, _ConstrainedResidual
+from .multilevel_nominal import _truncated_normal
 
 
 @dataclass(frozen=True)
@@ -88,6 +92,39 @@ def _complete_case_reml(y, fixed, random, groups):
     return profile(result.x, return_fit=True)
 
 
+def _complete_case_logit(y, fixed, random, groups):
+    """Fit the Laplace logit model used for jomo.glmer's prior scale."""
+    if not np.array_equal(np.unique(y), [0, 1]):
+        raise ValueError("complete cases must contain both levels of the substantive binomial outcome")
+    coefficient, _, rank, _ = np.linalg.lstsq(fixed, (2 * y - 1) * np.sqrt(2 / np.pi), rcond=None)
+    if rank < fixed.shape[1] or len(y) <= rank:
+        raise ValueError("complete cases must identify the substantive mixed regression")
+    _, group = np.unique(groups, return_inverse=True)
+    order = np.argsort(group, kind="stable")
+    ordered = group[order]
+    starts = np.r_[0, np.flatnonzero(np.diff(ordered)) + 1]
+    model = _LaplaceMixedLogistic(fixed[order], random[order], y[order], ordered, starts)
+    width = len(coefficient)
+    triangle = np.tril_indices(random.shape[1])
+    diagonal = triangle[0] == triangle[1]
+    bounds = [(None, None)] * width + [(0., None) if entry else (None, None) for entry in diagonal]
+    best = None
+    for scale in (.5, 1.5):
+        try:
+            result = minimize(model.objective, np.r_[coefficient, scale * diagonal], jac=True,
+                              method="L-BFGS-B", bounds=bounds,
+                              options={"ftol": 1e-12, "gtol": 1e-8, "maxiter": 600})
+        except ArithmeticError:
+            continue
+        if result.success and (best is None or result.fun < best.fun):
+            best = result
+    if best is None or np.max(abs(best.x[:width])) > 40:
+        raise ValueError("the complete-case logit mixed model needs a stable finite fit")
+    factor = np.zeros((random.shape[1], random.shape[1]))
+    factor[triangle] = best.x[width:]
+    return best.x[:width], factor @ factor.T
+
+
 def _mixed_inputs(y, x, cluster, options, m):
     m = _positive_integer(m, "m")
     if not isinstance(options, SubstantiveMixedOptions):
@@ -121,33 +158,48 @@ def impute_substantive_mixed(
     design: Callable[[NDArray[np.float64]], ArrayLike],
     random_design: Callable[[NDArray[np.float64]], ArrayLike],
     *,
+    family: Literal["gaussian", "binomial"] = "gaussian",
     category_levels: Mapping[int, Sequence[float]] | None = None,
     options: SubstantiveMixedOptions = SubstantiveMixedOptions(),
     m: int = 5,
     seed: int | None = None,
 ) -> SubstantiveMixedImputations:
-    """Impute under a Gaussian mixed model with cluster-correlated covariates.
+    """Impute under a Gaussian or binomial probit substantive mixed model.
 
     ``design`` and ``random_design`` return the substantive model's fixed
     and random designs for complete candidate rows, including any intercepts.
     The separate covariate model includes random intercepts and common
-    residual covariance. NaN marks missing outcomes or covariates.
+    residual covariance. For binomial outcomes use codes 0 and 1. NaN
+    marks missing outcomes or covariates.
     """
     if not callable(design) or not callable(random_design):
         raise ValueError("design and random_design must be callable")
     y, x, ids, group, m, thin = _mixed_inputs(outcomes, covariates, cluster, options, m)
+    if family not in ("gaussian", "binomial"):
+        raise ValueError("family must be gaussian or binomial")
+    binomial = family == "binomial"
+    if binomial and not np.array_equal(np.unique(y[np.isfinite(y)]), [0, 1]):
+        raise ValueError("binomial outcomes must have both classes coded 0 and 1")
+    if binomial and options.residual_prior_scale is not None:
+        raise ValueError("residual_prior_scale applies to Gaussian substantive models")
     levels = _category_levels({} if category_levels is None else category_levels, x.shape[1])
-    return _sample_mixed(y, x, ids, group, design, random_design, levels, options, m, thin, np.random.default_rng(seed))
+    return _sample_mixed(y, x, ids, group, design, random_design, levels, options, m, thin,
+                         np.random.default_rng(seed), binomial)
 
 
-def _sample_mixed(y, x, ids, group, design, random_design, levels, options, m, thin, rng):
+def _sample_mixed(y, x, ids, group, design, random_design, levels, options, m, thin, rng, binomial):
     n, group_count = len(y), len(ids)
     eligible = np.isfinite(y) & np.isfinite(x).all(axis=1)
     if not eligible.any() or np.unique(group[eligible]).size < 2:
         raise ValueError("the substantive mixed model needs complete cases in at least two clusters")
     fixed_initial = _design_rows(design, x[eligible])
     random_initial = _design_rows(random_design, x[eligible])
-    coefficient, variance, random_covariance = _complete_case_reml(y[eligible], fixed_initial, random_initial, group[eligible])
+    observed = y[eligible]
+    if binomial:
+        coefficient, random_covariance = _complete_case_logit(observed, fixed_initial, random_initial, group[eligible])
+        variance = 1.
+    else:
+        coefficient, variance, random_covariance = _complete_case_reml(observed, fixed_initial, random_initial, group[eligible])
     if np.linalg.cond(random_covariance) > 1e8:
         random_covariance = np.eye(random_initial.shape[1])
     if options.substantive_random_prior_scale is None:
@@ -180,6 +232,8 @@ def _sample_mixed(y, x, ids, group, design, random_design, levels, options, m, t
     missing_y, missing_x = np.isnan(y), np.isnan(x)
     outcome = y.copy()
     outcome[missing_y] = np.einsum("ni,i->n", fixed_matrix[missing_y], coefficient)
+    if binomial:
+        outcome[missing_y] = outcome[missing_y] > 0
     output = SubstantiveMixedImputations(
         np.empty((m, n)), np.empty((m, *x.shape)), np.empty((m, len(coefficient))), np.empty(m),
         np.empty((m, random_width, random_width)), np.empty((m, group_count, random_width)), ids,
@@ -220,19 +274,28 @@ def _sample_mixed(y, x, ids, group, design, random_design, levels, options, m, t
             proposed_random = _design_rows(random_design, decoded, random_width)
             current_effects = random_effects[group[rows]]
             proposed_fit = np.einsum("ni,i->n", proposed_fixed, coefficient) + np.einsum("ni,ni->n", proposed_random, current_effects)
-            difference = (proposed_fit - fitted[rows]) * (2 * outcome[rows] - fitted[rows] - proposed_fit) / (2 * variance)
+            if binomial:
+                signs = 2 * outcome[rows] - 1
+                difference = log_ndtr(signs * proposed_fit) - log_ndtr(signs * fitted[rows])
+            else:
+                difference = (proposed_fit - fitted[rows]) * (2 * outcome[rows] - fitted[rows] - proposed_fit) / (2 * variance)
             accept = -rng.exponential(size=len(rows)) < joint_difference + difference
             selected = rows[accept]
             values[selected, j] = candidates[accept, j]
             fixed_matrix[selected] = proposed_fixed[accept]
             random_matrix[selected] = proposed_random[accept]
             fitted[selected] = proposed_fit[accept]
+        response = outcome
+        if binomial:
+            lower = np.where(outcome == 1, 0., -np.inf)
+            upper = np.where(outcome == 1, np.inf, 0.)
+            response = _truncated_normal(fitted, 1., lower, upper, rng)
         random_location = np.einsum("ni,ni->n", random_matrix, random_effects[group])
         basis, factor = np.linalg.qr(fixed_matrix, mode="reduced")
-        score = np.einsum("ni,n->i", basis, outcome - random_location)
+        score = np.einsum("ni,n->i", basis, response - random_location)
         coefficient = solve_triangular(factor, score + np.sqrt(variance) * rng.standard_normal(len(coefficient)))
         fixed_location = np.einsum("ni,i->n", fixed_matrix, coefficient)
-        residual = outcome - fixed_location
+        residual = response - fixed_location
         prior_precision = cho_solve((np.linalg.cholesky(random_covariance), True), random_identity)
         random_precision = prior_precision + _group_cross(random_matrix, group, group_count) / variance
         random_score = np.zeros_like(random_effects)
@@ -241,9 +304,12 @@ def _sample_mixed(y, x, ids, group, design, random_design, levels, options, m, t
         random_covariance = _inverse_wishart(random_prior + random_effects.T @ random_effects, group_count + random_width, rng)
         random_location = np.einsum("ni,ni->n", random_matrix, random_effects[group])
         fitted = fixed_location + random_location
-        error = outcome - fitted
-        variance = (np.sum(error ** 2) + variance_scale) / rng.chisquare(n + 1)
-        outcome[missing_y] = fitted[missing_y] + rng.normal(scale=np.sqrt(variance), size=missing_y.sum())
+        if binomial:
+            outcome[missing_y] = fitted[missing_y] + rng.standard_normal(missing_y.sum()) > 0
+        else:
+            error = outcome - fitted
+            variance = (np.sum(error ** 2) + variance_scale) / rng.chisquare(n + 1)
+            outcome[missing_y] = fitted[missing_y] + rng.normal(scale=np.sqrt(variance), size=missing_y.sum())
         step = iteration + 1 - options.burn_in
         if step > 0 and step % thin == 0:
             index = step // thin - 1

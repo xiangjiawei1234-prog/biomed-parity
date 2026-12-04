@@ -349,7 +349,8 @@
         "jomo2com 与 jomo2hr 的连续和名义一级及二级响应联合插补，覆盖共用、固定和随机残差结构及跨层关联",
         "jomo 两个层级的命名链式块，含簇级共享初始化、字符标签、已观测副本、访视与留出",
         "jomo.lm、jomo.glm 与 jomo.polr 的高斯、二项及序数分析模型相容插补，含非线性、交互项和结局缺失",
-        "jomo.lmer 的共用协方差高斯混合分析模型，含缺失暴露随机斜率、完整病例 REML 与多链采样复验"
+        "jomo.lmer 的共用协方差高斯混合分析模型，含缺失暴露随机斜率、完整病例 REML 与多链采样复验",
+        "jomo.glmer 的共用协方差二项 probit 混合模型，核对缺失暴露随机斜率、完整病例 logit 先验和后验矩"
       ],
       "evidence": [
         "docs/methods/mi-pooling.md",
@@ -373,13 +374,14 @@
         "validation/jomo_substantive/expected-ordinal.json",
         "validation/jomo_substantive_mixed/README.md",
         "validation/jomo_substantive_mixed/expected-conditional.json",
+        "validation/jomo_substantive_mixed/expected-probit.json",
         "docs/methods/multilevel-imputation.md",
         "docs/methods/mnar-imputation.md",
         "docs/methods/multilevel-binary.md",
         "validation/multilevel_binary_slopes/intercept-expected.json"
       ],
       "remaining": [
-        "jomo 的二项及序数混合模型、生存模型、异质残差及簇级协变量的分析模型相容插补",
+        "jomo 的序数混合模型、生存模型、异质残差及簇级协变量的分析模型相容插补",
         "其他非随机缺失机制与图形诊断",
         "合并推断的自动模型对象适配"
       ]

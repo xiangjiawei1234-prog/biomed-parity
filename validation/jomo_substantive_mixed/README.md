@@ -17,7 +17,7 @@ cmp /tmp/jomo-substantive-mixed.json validation/jomo_substantive_mixed/expected.
 
 ## 条件正态提议
 
-原版 R 对模型内缺失的协变量使用局部随机游走。带二次项的似然可能在候选暴露的两个区域都较高。提议补丁交替从协变量的条件正态分布取候选值，并加入正向和反向提议密度修正，保留目标分布。补丁也显式初始化源文件中的设计宽度累乘变量。在单独应用初始化改动的构建中，原版 18 项均值的最大绝对差小于 `9e-9`。 [提议补丁](conditional-proposal.patch)
+原版 R 对模型内缺失的协变量使用局部随机游走。带二次项的似然可能在候选暴露的两个区域都较高。提议补丁交替从协变量的条件正态分布取候选值，并加入正向和反向提议密度修正，保留目标分布。补丁也显式初始化源文件中的设计宽度累乘变量。早期 240 份插补基准单独应用初始化改动时，18 项均值与原版的最大绝对差小于 `9e-9`。 [提议补丁](conditional-proposal.patch)
 
 `expected.json` 保存原版结果。`expected-conditional.json` 保存隔离构建的结果。缺失暴露均值在原版各链为 0.245–0.321，在条件正态提议各链为 0.322–0.335，Python 同一汇总为 0.329。Python 的 18 项指标与原版及隔离构建的合并差异分别在 2.91 和 2.09 个蒙特卡洛标准误内。
 
@@ -34,4 +34,8 @@ export BIOMED_JOMO_MIXED_PROPOSAL_LIB="$build_dir/lib"
 R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 .venv/bin/python -m pytest -q -W error tests/test_jomo_substantive_mixed.py
 ```
 
-[Python 方法文档](../../docs/methods/jomo-substantive.md) · [jomo.lmer 文档](https://cran.r-project.org/web/packages/jomo/refman/jomo.html#jomo.lmer)
+## 二项 probit 混合模型
+
+`probit.R` 用原版 `jomo.glmer` 与 `jomo.glmer.MCMCchain` 各运行四条独立链。第一组保存 9 项插补预测矩，第二组保存 6 个固定系数和 3 个随机协方差分量的后验均值。每组共保留 480 份抽样。验证同时涵盖二项标签、原始观测保留与固定为 1 的潜变量残差方差。R 的完整病例 logit 初始化出现最大标准化梯度约 0.0047 的警告。Python 的 Laplace 估计与 R 的随机效应先验矩阵各分量相对差均小于 0.2%。 [二项参考输出](expected-probit.json)
+
+[Python 方法文档](../../docs/methods/jomo-substantive.md) · [jomo.lmer 文档](https://cran.r-project.org/web/packages/jomo/refman/jomo.html#jomo.lmer) · [jomo.glmer 文档](https://cran.r-project.org/web/packages/jomo/refman/jomo.html#jomo.glmer)

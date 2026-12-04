@@ -674,6 +674,7 @@
         "jomo::jomo.glm",
         "jomo::jomo.polr",
         "jomo::jomo.lmer",
+        "jomo::jomo.glmer",
         "mice::mice.impute.jomoImpute"
       ],
       "license": "GPL-2.0-or-later",
@@ -697,6 +698,7 @@
         "jomo 两个层级的连续及名义联合响应，核对跨层随机效应、共用和簇特异残差及整簇预测",
         "jomo.lm、jomo.glm 和 jomo.polr 的分析模型相容插补，核对二次项、交互项及序数阈值",
         "jomo.lmer 的随机斜率使用有缺失的协变量，核对完整病例先验和逐份 REML",
+        "jomo.glmer 的混合 probit 插补、潜变量尺度和随机效应后验",
         "多分类变量和多个插补数据集上的模型比较"
       ],
       "sources": [

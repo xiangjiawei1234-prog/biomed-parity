@@ -31,7 +31,7 @@ result = impute_substantive_linear(
 
 `impute_substantive_ordinal` 采用 `jomo.polr` 的序数 probit 模型。传入 `outcome_levels` 声明三个或更多结局等级的顺序，使用 `NaN` 表示缺失。序数设计省略截距，由有序阈值确定潜变量位置。`thresholds` 返回每次插补对应的阈值抽样，`residual_variance` 固定为 1。仅估计阈值时，设计函数可返回零列矩阵。 [jomo.polr 方法文档](https://cran.r-project.org/web/packages/jomo/refman/jomo.html#jomo.polr)
 
-## 高斯混合分析模型
+## 高斯与二项混合分析模型
 
 `impute_substantive_mixed` 对应 `jomo.lmer` 的高斯分析模型，协变量模型采用共用残差协方差。传入每行的簇 ID，以及分析模型的固定效应设计和随机效应设计。随机设计可以使用有缺失的协变量，接受候选值时会同时更新两个设计。 [jomo.lmer 方法文档](https://cran.r-project.org/web/packages/jomo/refman/jomo.html#jomo.lmer)
 
@@ -54,11 +54,15 @@ result = impute_substantive_mixed(
 
 缺失协变量的 Metropolis 更新交替使用局部随机游走和联合协变量模型的条件正态提议。后者的提议密度和联合协变量模型密度相消，接受概率由结局似然的比值决定。
 
+在同一入口加入 `family="binomial"` 对应 `jomo.glmer` 的共用协方差路径。结局用 `0`、`1` 和 `NaN` 表示。分析模型使用 probit 链接，协变量候选值按二项结局的边缘概率验收。更新固定和随机效应时使用截断正态潜在结局，残差方差固定为 1。随机效应协方差的默认先验尺度遵循 R，取完整病例 logit 混合拟合的协方差。 [jomo.glmer 方法文档](https://cran.r-project.org/web/packages/jomo/refman/jomo.html#jomo.glmer)
+
 ## 本地对照
 
 单层高斯、二项与序数基准分别包含 320、420 和 440 行。R 4.5.3 与 `jomo` 2.7-6 各生成 288 份插补，Python 各生成 336 份。各组模型均含缺失连续暴露的二次项，以及暴露与分类干预的交互项。每组核对 8 项插补预测矩及逐份重拟合结果。高斯另核对残差方差，序数另核对三个阈值。15、14 和 16 项指标分别在合并蒙特卡洛标准误的四倍内。 [高斯 R 脚本](../../validation/jomo_substantive/oracle.R) · [二项 R 脚本](../../validation/jomo_substantive/probit.R) · [序数 R 脚本](../../validation/jomo_substantive/ordinal.R)
 
-混合分析基准含 29 个簇和 390 行，将有缺失的暴露同时用于固定项和随机斜率。原版 R 与引入条件正态提议的隔离构建各运行六条链，各生成 1,440 份插补。Python 生成 288 份，核对 8 项预测矩和逐份混合模型重拟合所得的 10 项指标，并另行核对完整病例 REML 先验。二项和序数混合模型、生存分析模型以及异质或含簇级协变量的分析模型相容插补仍在迁移。 [混合模型 R 基准](../../validation/jomo_substantive_mixed/README.md)
+高斯混合基准含 29 个簇和 390 行，将有缺失的暴露同时用于固定项和随机斜率。原版 R 与引入条件正态提议的隔离构建各运行六条链，各生成 1,440 份插补。Python 生成 288 份，核对 8 项预测矩和逐份混合模型重拟合所得的 10 项指标，并另行核对完整病例 REML 先验。 [混合模型 R 基准](../../validation/jomo_substantive_mixed/README.md)
+
+二项混合基准含 32 个簇和 592 行，仍包括使用缺失暴露的随机斜率。R 各保留 480 份插补和后验参数抽样，Python 保留 384 份，核对 9 项预测矩、6 个固定系数和 3 个随机协方差分量的后验均值。序数混合模型、生存模型、异质残差与簇级协变量的分析模型相容插补仍在迁移。 [二项混合 R 基准](../../validation/jomo_substantive_mixed/probit.R)
 
 ```sh
 R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 \
