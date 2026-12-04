@@ -21,6 +21,13 @@ def _prior_scale(value, dimension, name):
     return matrix
 
 
+def _group_cross(values, group, n_groups):
+    width = values.shape[1]
+    cross = np.zeros((n_groups, width, width))
+    np.add.at(cross, group, values[:, :, None] * values[:, None, :])
+    return cross
+
+
 class _MultivariateRandomEffects:
     def __init__(self, random, cluster, observed, target, outcomes):
         groups, self.group = np.unique(cluster[observed], return_inverse=True)
@@ -31,9 +38,7 @@ class _MultivariateRandomEffects:
         self.outcomes = outcomes
         self.dimension = outcomes * self.width
         self.identity = np.eye(self.dimension)
-        cross = np.zeros((self.n_groups, self.width, self.width))
-        np.add.at(cross, self.group, self.design[:, :, None] * self.design[:, None, :])
-        self.cross = cross
+        self.cross = _group_cross(self.design, self.group, self.n_groups)
 
         target_groups, self.predict_group = np.unique(cluster[target], return_inverse=True)
         self.target_seen = np.isin(target_groups, groups)
@@ -44,12 +49,16 @@ class _MultivariateRandomEffects:
         return np.zeros((self.n_groups, self.outcomes, self.width))
 
     def group_precision(self, residual_precision):
-        return np.einsum("pq,gij->gpiqj", residual_precision, self.cross).reshape(
+        shape = (self.n_groups, self.outcomes, self.outcomes)
+        return np.einsum("gpq,gij->gpiqj", np.broadcast_to(residual_precision, shape), self.cross).reshape(
             self.n_groups, self.dimension, self.dimension,
         )
 
     def draw(self, residual, residual_precision, group_precision, covariance, rng):
-        weighted = np.einsum("np,pq->nq", residual, residual_precision)
+        if residual_precision.ndim == 2:
+            weighted = np.einsum("np,pq->nq", residual, residual_precision)
+        else:
+            weighted = np.einsum("np,npq->nq", residual, residual_precision[self.group])
         right = self.zeros()
         np.add.at(right, self.group, weighted[:, :, None] * self.design[:, None, :])
         precision = group_precision + cho_solve((np.linalg.cholesky(covariance), True), self.identity)

@@ -1,16 +1,30 @@
 """Joint multilevel continuous and nominal imputation via latent responses."""
 
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from numbers import Integral
+from typing import Literal
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 from scipy.linalg import cho_solve, solve_triangular
 
-from ._multivariate_random_effects import _MultivariateRandomEffects, _prior_scale
+from ._jomo_heterogeneous import _ClusterResidual
+from ._multivariate_random_effects import _MultivariateRandomEffects, _group_cross, _prior_scale
 from .multilevel_gaussian_block import _patterns, _update_cells
-from .multilevel_imputation import _inverse_wishart, _positive_integer
+from .multilevel_imputation import _inverse_wishart, _positive_integer, _precision_normal
 from .multilevel_nominal import TwoLevelNominalOptions, _sampler_settings, _update_utilities
+
+
+@dataclass(frozen=True)
+class TwoLevelMixedJomoOptions(TwoLevelNominalOptions):
+    """Control the common or cluster-specific level-one covariance model."""
+
+    residual_covariance: Literal["common", "fixed", "random"] = "common"
+    residual_prior_scale: ArrayLike | None = None
+    residual_df_start: float | None = None
+    residual_df_prior: float | None = None
+    residual_missing_pattern: Literal["cluster", "jomo-2.7-6"] = "cluster"
 
 
 def _residual_log_likelihood(covariance, cross, n):
@@ -57,10 +71,10 @@ class _LatentCategory:
         self.rows = np.flatnonzero(np.isfinite(y[:, column]))
         self.indices = indices
         self.locations = np.ix_(self.rows, indices)
-        outside = np.setdiff1d(np.arange(size), indices, assume_unique=True)
-        self.other_locations = np.ix_(self.rows, outside)
+        self.outside = np.setdiff1d(np.arange(size), indices, assume_unique=True)
+        self.other_locations = np.ix_(self.rows, self.outside)
         self.within = np.ix_(indices, indices)
-        self.across = np.ix_(indices, outside)
+        self.across = np.ix_(indices, self.outside)
         self.categories = (y[self.rows, column, None] == levels).argmax(axis=1)
         self.lower, self.upper = lower, upper
 
@@ -69,10 +83,17 @@ class _LatentCategory:
         nonreference = self.categories != len(self.indices)
         values[self.rows[nonreference], self.indices[self.categories[nonreference]]] = min(.5, self.upper / 2)
 
-    def update(self, values, location, precision, rng):
-        within = precision[self.within]
+    def update(self, values, location, precision, rng, *, group=None):
         other = self.other_locations
-        deviation = (values[other] - location[other]) @ np.linalg.solve(within, precision[self.across]).T
+        difference = values[other] - location[other]
+        if group is None:
+            within = precision[self.within]
+            deviation = difference @ np.linalg.solve(within, precision[self.across]).T
+        else:
+            covariance_group = group[self.rows]
+            within = precision[np.ix_(covariance_group, self.indices, self.indices)]
+            across = precision[np.ix_(covariance_group, self.indices, self.outside)]
+            deviation = np.einsum("ni,nji->nj", difference, np.linalg.solve(within, across))
         conditional = location[self.locations] - deviation
         utilities = values[self.locations]
         _update_utilities(utilities, conditional, self.categories, within, self.lower, self.upper, rng)
@@ -92,7 +113,7 @@ def impute_two_level_mixed_jomo(
     category_levels: Mapping[int, Sequence[float]],
     observed: ArrayLike | None = None,
     where: ArrayLike | None = None,
-    options: TwoLevelNominalOptions = TwoLevelNominalOptions(),
+    options: TwoLevelNominalOptions = TwoLevelMixedJomoOptions(),
     m: int = 5,
     seed: int | None = None,
 ) -> NDArray[np.float64]:
@@ -101,7 +122,8 @@ def impute_two_level_mixed_jomo(
     Numeric category labels use the last declared level as reference. Use
     design codes -2 for cluster, -1 for random only, 1 for fixed only, 2 for
     fixed and random, and 0 for ignored. Optional masks control which cells
-    enter the fit and which missing cells are filled. Returns draws × rows × responses.
+    enter the fit and which missing cells are filled. An empty category map
+    selects a joint Gaussian model. Returns draws × rows × responses.
     """
     m = _positive_integer(m, "m")
     return _sample_mixed(y, predictors, types, category_levels, observed, where, options,
@@ -110,6 +132,18 @@ def impute_two_level_mixed_jomo(
 
 def _sample_mixed(y, predictors, types, category_levels, observed, where, options, m, rng):
     thin, lower, upper = _sampler_settings(options)
+    if not isinstance(options, TwoLevelMixedJomoOptions):
+        options = TwoLevelMixedJomoOptions(options.burn_in, thin, options.intercept,
+                                          options.latent_bounds, options.random_prior_scale)
+    if options.residual_covariance not in ("common", "fixed", "random"):
+        raise ValueError("residual_covariance must be common, fixed or random")
+    if options.residual_missing_pattern not in ("cluster", "jomo-2.7-6"):
+        raise ValueError("residual_missing_pattern must be cluster or jomo-2.7-6")
+    legacy_patterns = options.residual_missing_pattern == "jomo-2.7-6"
+    if legacy_patterns and options.residual_covariance == "common":
+        raise ValueError("the jomo-2.7-6 cache applies to cluster-specific residual covariance")
+    if options.residual_covariance != "random" and (options.residual_df_start is not None or options.residual_df_prior is not None):
+        raise ValueError("residual degrees of freedom settings require random covariance")
     y, x, codes = np.asarray(y), np.asarray(predictors), np.asarray(types)
     if y.ndim != 2 or not all(y.shape) or y.dtype.kind not in "buif" or np.isinf(y).any():
         raise ValueError("y must be a nonempty numeric response matrix with no infinities")
@@ -118,8 +152,8 @@ def _sample_mixed(y, predictors, types, category_levels, observed, where, option
     if (codes.shape != (x.shape[1],) or codes.dtype.kind not in "buif"
             or not np.isin(codes, (-2, -1, 0, 1, 2)).all()):
         raise ValueError("types must code each predictor as -2, -1, 0, 1 or 2")
-    if not isinstance(category_levels, Mapping) or not len(category_levels):
-        raise ValueError("category_levels must identify at least one nominal response")
+    if not isinstance(category_levels, Mapping):
+        raise ValueError("category_levels must map outcome columns to their nominal levels")
     levels = {}
     for column, labels in category_levels.items():
         if not isinstance(column, Integral) or isinstance(column, (bool, np.bool_)) or not 0 <= column < y.shape[1]:
@@ -149,7 +183,7 @@ def _sample_mixed(y, predictors, types, category_levels, observed, where, option
     if not rows.any():
         return np.broadcast_to(y, (m, *y.shape)).copy()
     observed = observed & complete[:, None]
-    train = observed.any(axis=1)
+    train = complete if legacy_patterns else observed.any(axis=1)
     fixed = x[:, (codes == 1) | (codes == 2)]
     random = x[:, (codes == -1) | (codes == 2)]
     if options.intercept:
@@ -159,6 +193,14 @@ def _sample_mixed(y, predictors, types, category_levels, observed, where, option
         raise ValueError("the model requires at least one random effect")
     return _draw_mixed(y, observed, target, train, rows, fixed, random, cluster[:, 0], levels,
                        options, thin, lower, upper, m, rng)
+
+
+def _draw_fixed_coefficients(design, by_group, group, precision, response, rng):
+    width, size = design.shape[1], response.shape[1]
+    joint_precision = np.einsum("gij,gkl->ikjl", precision, by_group).reshape(size * width, size * width)
+    weighted = np.einsum("ni,nij->nj", response, precision[group])
+    score = (weighted.T @ design).ravel()
+    return _precision_normal(joint_precision, score, rng).reshape(size, width).T
 
 
 def _draw_mixed(y, observed, target, train, rows, fixed, random, cluster, levels, options, thin, lower, upper, m, rng):
@@ -195,6 +237,22 @@ def _draw_mixed(y, observed, target, train, rows, fixed, random, cluster, levels
     basis, factor = np.linalg.qr(design, mode="reduced")
     coefficients = np.zeros((design.shape[1], size))
     groups = _MultivariateRandomEffects(random, cluster, train, rows, size)
+    heterogeneous = options.residual_covariance != "common"
+    residual_groups = None
+    train_group = target_group = train_cache = predict_cache = None
+    if heterogeneous:
+        residual_groups = _ClusterResidual(sigma, residual_model.entries, bool(blocks), groups, options)
+        train_group, target_group = residual_groups.train_group, residual_groups.target_group
+        design_cross = _group_cross(design, train_group, groups.n_groups)
+        if options.residual_missing_pattern == "jomo-2.7-6":
+            train_cache = [int(train_group[selected[0]]) for selected, _, _ in patterns]
+            train_patterns = {column_mask.tobytes(): g for column_mask, g in zip(expanded[::-1], train_group[::-1], strict=True)}
+            predict_cache = [train_patterns.get(predict_known[selected[0]].tobytes())
+                             for selected, _, _ in predict_patterns]
+    elif not blocks:
+        if len(values) <= size:
+            raise ValueError("common continuous residual covariance needs more training rows than responses")
+        residual_scale = _prior_scale(options.residual_prior_scale, size, "residual_prior_scale")
     effects = groups.zeros()
     prior = _prior_scale(options.random_prior_scale, groups.dimension, "random_prior_scale")
     psi = prior.copy()
@@ -205,27 +263,43 @@ def _draw_mixed(y, observed, target, train, rows, fixed, random, cluster, levels
     for iteration in range(options.burn_in + m * thin):
         group_location = groups.location(effects)
         location = design @ coefficients + group_location
-        root = np.linalg.cholesky(sigma)
-        precision = cho_solve((root, True), identity)
+        if residual_groups is None:
+            root = np.linalg.cholesky(sigma)
+            precision = cho_solve((root, True), identity)
+            train_covariance = sigma
+        else:
+            train_covariance = residual_groups.covariance[:groups.n_groups]
+            precision = np.linalg.inv(train_covariance)
         for block in blocks:
-            block.update(values, location, precision, rng)
-        _update_cells(values, location, sigma, patterns, rng)
+            block.update(values, location, precision, rng, group=train_group)
+        _update_cells(values, location, train_covariance, patterns, rng, group=train_group, pattern_groups=train_cache)
         if factor.size:
-            score = basis.T @ (values - group_location)
-            noise = rng.standard_normal(score.shape) @ root.T
-            coefficients = solve_triangular(factor, score + noise)
+            if residual_groups is None:
+                score = basis.T @ (values - group_location)
+                noise = rng.standard_normal(score.shape) @ root.T
+                coefficients = solve_triangular(factor, score + noise)
+            else:
+                coefficients = _draw_fixed_coefficients(design, design_cross, train_group, precision,
+                                                       values - group_location, rng)
         residual = values - design @ coefficients
         effects = groups.draw(residual, precision, groups.group_precision(precision), psi, rng)
         stacked = effects.reshape(groups.n_groups, groups.dimension)
         psi = _inverse_wishart(prior + stacked.T @ stacked, groups.dimension + groups.n_groups, rng)
         error = residual - groups.location(effects)
-        residual_model.draw(sigma, error.T @ error, rng)
+        if residual_groups is not None:
+            residual_groups.draw(error, precision, rng)
+        elif blocks:
+            residual_model.draw(sigma, error.T @ error, rng)
+        else:
+            sigma = _inverse_wishart(residual_scale + error.T @ error, len(values) - 1, rng)
         step = iteration + 1 - options.burn_in
         if step > 0 and step % thin == 0:
             predicted = np.zeros((len(missing), size))
             predicted[train_at_target] = values[training_index]
             location = predict_design @ coefficients + groups.predict_location(effects, psi, rng)
-            _update_cells(predicted, location, sigma, predict_patterns, rng)
+            covariance = sigma if residual_groups is None else residual_groups.covariance
+            _update_cells(predicted, location, covariance, predict_patterns, rng,
+                          group=target_group, pattern_groups=predict_cache)
             completed = predicted[:, offsets[:-1]].copy()
             for block in blocks:
                 completed[:, block.column] = block.decode(predicted)

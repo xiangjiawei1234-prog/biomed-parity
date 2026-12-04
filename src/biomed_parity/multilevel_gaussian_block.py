@@ -81,19 +81,32 @@ def _patterns(observed, target):
             for position, (known, missing) in enumerate(patterns) if missing.any()]
 
 
-def _update_cells(values, location, covariance, patterns, rng):
-    for rows, known, target in patterns:
+def _update_cells(values, location, covariance, patterns, rng, *, group=None, pattern_groups=None):
+    for index, (rows, known, target) in enumerate(patterns):
         columns = np.r_[known, target]
-        root = np.linalg.cholesky(covariance[np.ix_(columns, columns)])
+        covariance_group = None if pattern_groups is None else pattern_groups[index]
+        by_row = covariance_group is None and group is not None
+        if by_row:
+            covariance_group = group[rows]
+        shape = np.ix_(columns, columns)
+        if by_row:
+            root = np.linalg.cholesky(covariance[np.ix_(covariance_group, columns, columns)])
+        else:
+            matrix = covariance if covariance_group is None else covariance[covariance_group]
+            root = np.broadcast_to(np.linalg.cholesky(matrix[shape]), (len(rows), len(columns), len(columns)))
         boundary = len(known)
         missing = np.ix_(rows, target)
-        noise = rng.standard_normal((len(rows), len(target))) @ root[boundary:, boundary:].T
+        noise = np.einsum("nij,nj->ni", root[:, boundary:, boundary:], rng.standard_normal((len(rows), len(target))))
         draw = location[missing] + noise
         if boundary:
             observed = np.ix_(rows, known)
-            standardized = solve_triangular(root[:boundary, :boundary], (values[observed] - location[observed]).T,
-                                            lower=True)
-            draw += standardized.T @ root[boundary:, :boundary].T
+            difference = values[observed] - location[observed]
+            observed_root = root[..., :boundary, :boundary]
+            if by_row:
+                standardized = np.linalg.solve(observed_root, difference[..., None])[..., 0]
+            else:
+                standardized = solve_triangular(observed_root[0], difference.T, lower=True).T
+            draw += np.einsum("nij,nj->ni", root[:, boundary:, :boundary], standardized)
         values[missing] = draw
 
 

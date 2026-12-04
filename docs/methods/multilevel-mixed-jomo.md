@@ -40,9 +40,34 @@ result = mice_impute(
 
 ## 对照结果
 
-插补使用同一行的已知响应、同簇其他行和群体分布。R 4.5.3 与 `jomo` 2.7-6 对两个连续响应、一个二分类和一个三分类响应生成 480 份插补。Python 生成 360 份插补。包含散发缺失和三个整簇缺失，16 项预测矩的差异均在合并蒙特卡洛标准误的四倍内，其中包含行内和同簇跨访视关联。另单独检查非连续数值标签、显式截距、随机斜率、留出掩码以及链式访视中的字符标签。簇特异协方差以及二级响应仍待迁移。 [基准目录](../../validation/multilevel_mixed_jomo_reference/README.md)
+插补使用同一行的已知响应、同簇其他行和群体分布。R 4.5.3 与 `jomo` 2.7-6 对两个连续响应、一个二分类和一个三分类响应生成 480 份插补。Python 生成 360 份插补。包含散发缺失和三个整簇缺失，16 项预测矩的差异均在合并蒙特卡洛标准误的四倍内，其中包含行内和同簇跨访视关联。另单独检查非连续数值标签、显式截距、随机斜率、留出掩码以及链式访视中的字符标签。二级响应仍待迁移。 [基准目录](../../validation/multilevel_mixed_jomo_reference/README.md)
 
 R `mice` 3.19.0 的 `jomoImpute` 以两轮访视生成两份完整数据。Python 和 R 各自验证了原始观测值与分类等级的保留。 [R 链式脚本](../../validation/multilevel_mixed_jomo_reference/chain.R)
+
+## 簇特异残差协方差
+
+使用 `TwoLevelMixedJomoOptions` 选择一级残差结构。同一个选项也可传给 `MixedImputationBlock` 用于链式访视。`category_levels={}` 选择连续联合模型，链式入口接受全部连续响应的块。
+
+```python
+from biomed_parity.multilevel_mixed_jomo import TwoLevelMixedJomoOptions, impute_two_level_mixed_jomo
+
+result = impute_two_level_mixed_jomo(
+    y, predictors, [-2, 1, 2], category_levels={2: [0, 1]},
+    options=TwoLevelMixedJomoOptions(residual_covariance="random", burn_in=2500, thin=100),
+    m=20,
+    seed=46,
+)
+```
+
+| `residual_covariance` | 估计结构 |
+| --- | --- |
+| `common` | 所有簇共用一套残差协方差，默认选项。 |
+| `fixed` | 每簇分别估计残差协方差。存在自由协方差项时，待预测的簇需有可用于估计的观测。 |
+| `random` | 簇残差协方差共享逆 Wishart 层级先验，允许有目标簇的结果全部缺失。 |
+
+簇特异结构对固定效应、随机效应、分类潜变量与缺失单元都使用其所属簇的残差协方差。随机结构的 `residual_prior_scale` 对应 R 的 `l1cov.prior`，`residual_df_start` 与 `residual_df_prior` 对应 `a` 和 `a.prior`，默认分别为潜在响应维度加 50、潜在响应维度。Python 对边缘自由度使用切片抽样，随后在更新后的自由度下抽取共同尺度。连续模型对每个无约束协方差执行逆 Wishart 更新。混合模型逐项更新自由协方差，保留每个分类响应的潜变量约束。 [jomo 模型论文](https://journal.r-project.org/articles/RJ-2019-028/index.html)
+
+原版 `jomo` 2.7-6 从全表第一个匹配行取缺失模式的协方差。这会影响不同簇共享同一缺失模式时的预测分布。Python 默认按簇计算，使用 `residual_missing_pattern="jomo-2.7-6"` 可回放原版规则。固定及随机混合模型各对照 14 项预测矩，分别检查原版与只修正缓存的 R 构建。连续模型另对照三种残差结构，各核对 10 项预测矩。 [基准、修正补丁与复验命令](../../validation/multilevel_jomo_heterogeneous/README.md)
 
 ```sh
 R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 \

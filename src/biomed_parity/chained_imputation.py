@@ -41,7 +41,7 @@ class GaussianImputationBlock:
 
 @dataclass(frozen=True)
 class MixedImputationBlock:
-    """Continuous and nominal columns jointly imputed with a two-level design."""
+    """Joint jomo updates for continuous and nominal columns in a two-level design."""
 
     columns: Sequence[int]
     predictor_types: ArrayLike
@@ -259,8 +259,6 @@ def _block_settings(raw, blocks, levels, block_type, argument):
         categorical = set(columns) & levels.keys()
         if block_type is GaussianImputationBlock and categorical:
             raise ValueError("each Gaussian block needs numeric outcome columns")
-        if block_type is MixedImputationBlock and not categorical:
-            raise ValueError("a mixed block needs a declared or labelled categorical outcome")
         codes = np.asarray(block.predictor_types)
         if (codes.shape != (raw.shape[1],) or codes.dtype.kind not in "buif"
                 or not np.isin(codes, (-2, -1, 0, 1, 2)).all() or np.any(codes[list(columns)])):

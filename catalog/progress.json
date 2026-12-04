@@ -344,7 +344,8 @@
         "mice 2l.bin 两层二元随机效应、秩亏协方差、三种部分缺失簇抽样策略、显式与无截距设计及链式集成",
         "jomo 单个两层名义结局的潜在正态插补，含随机截距与斜率、散发及整簇缺失、链式集成",
         "pan/pan.bd 多响应两层高斯插补，含非结构化与分块对角随机协方差、参数抽样、整簇缺失和链式命名块",
-        "jomo 两层连续及多个名义响应的联合插补，核对行内关联和整簇预测，支持含字符标签的链式命名块"
+        "jomo 两层连续及多个名义响应的联合插补，核对行内关联和整簇预测，支持含字符标签的链式命名块",
+        "jomo 固定与随机簇特异残差协方差，含连续和混合响应、随机结构的整簇预测、旧版缓存回放"
       ],
       "evidence": [
         "docs/methods/mi-pooling.md",
@@ -357,13 +358,15 @@
         "validation/multilevel_gaussian_block/expected.json",
         "docs/methods/multilevel-mixed-jomo.md",
         "validation/multilevel_mixed_jomo_reference/expected.json",
+        "validation/multilevel_jomo_heterogeneous/README.md",
+        "validation/multilevel_jomo_heterogeneous/expected-cluster-cache.json",
         "docs/methods/multilevel-imputation.md",
         "docs/methods/mnar-imputation.md",
         "docs/methods/multilevel-binary.md",
         "validation/multilevel_binary_slopes/intercept-expected.json"
       ],
       "remaining": [
-        "jomo 簇特异协方差和二级响应、其他非随机缺失机制与图形诊断",
+        "jomo 二级响应、与实际分析模型相容的插补、其他非随机缺失机制与图形诊断",
         "合并推断的自动模型对象适配"
       ]
     },

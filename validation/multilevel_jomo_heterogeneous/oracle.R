@@ -20,10 +20,20 @@ anchor <- visit %in% c(5L, 13L, 22L)
 y[anchor | visit %% 7L == 1L, 1L] <- NA
 y[anchor | visit %% 7L == 2L, 2L] <- NA
 y[anchor | visit %% 7L == 3L, 3L] <- NA
+arguments <- commandArgs(trailingOnly = TRUE)
+continuous_only <- "--continuous" %in% arguments
+if (continuous_only) y <- y[, 1:2]
 missing <- is.na(y)
 
 predictive_stats <- function(completed) {
     continuous <- as.matrix(completed[, 1:2]) - fixed[, 1:2]
+    if (continuous_only) {
+        summarize <- function(mask) {
+            values <- continuous[mask & anchor, ]
+            c(colMeans(values), colMeans(values ^ 2), mean(values[, 1L] * values[, 2L]))
+        }
+        return(c(summarize(!high), summarize(high)))
+    }
     signal <- cbind(continuous, completed$event == "event")
     summarize <- function(mask) {
         wanted <- mask & anchor
@@ -39,7 +49,8 @@ run <- function(method, seed) {
     draws <- 240L
     set.seed(seed)
     invisible(capture.output(imputed <- jomo::jomo(Y = y, X = data.frame(intercept = 1, x = x),
-        clus = data.frame(cluster), meth = method, nburn = 2700L, nbetween = 45L, nimp = draws, output = 0L)))
+        clus = data.frame(cluster), meth = method, a = if (continuous_only && method == "random") ncol(y) + 50 else NULL,
+        nburn = 2700L, nbetween = 45L, nimp = draws, output = 0L)))
     chunks <- split(imputed[imputed$Imputation > 0, names(y)], imputed$Imputation[imputed$Imputation > 0])
     stopifnot(length(chunks) == draws)
     moments <- vapply(chunks, function(completed) {
@@ -48,13 +59,18 @@ run <- function(method, seed) {
             all(completed[[column]][known] == y[[column]][known])
         }, logical(1))))
         predictive_stats(completed)
-    }, numeric(14L))
+    }, numeric(if (continuous_only) 10L else 14L))
     batches <- vapply(split(seq_len(draws), rep(seq_len(12L), each = draws / 12L)),
                       function(i) rowMeans(moments[, i]), numeric(nrow(moments)))
     list(draws = draws, expected = rowMeans(moments), mcse = apply(batches, 1L, sd) / sqrt(ncol(batches)))
 }
 
-cat(jsonlite::toJSON(list(R = as.character(getRversion()), jomo = as.character(packageVersion("jomo")),
-    cluster = cluster, x = x, fixed = fixed[, 1:2], high = high, anchor = anchor, y = as.list(y),
-    fixed_covariance = run("fixed", 717L), random_covariance = run("random", 718L)),
-    auto_unbox = TRUE, digits = 17, na = "null", null = "null", pretty = TRUE), "\n", sep = "")
+result <- list(R = as.character(getRversion()), jomo = as.character(packageVersion("jomo")))
+if (!"--moments-only" %in% arguments) {
+    result <- c(result, list(cluster = cluster, x = x, fixed = fixed[, 1:2], high = high, anchor = anchor, y = as.list(y)))
+}
+result$fixed_covariance <- run("fixed", 717L)
+result$random_covariance <- run("random", 718L)
+if (continuous_only) result$common_covariance <- run("common", 719L)
+cat(jsonlite::toJSON(result, auto_unbox = TRUE, digits = 17, na = "null", null = "null", pretty = TRUE),
+    "\n", sep = "")

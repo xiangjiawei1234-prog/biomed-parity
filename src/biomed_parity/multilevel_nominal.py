@@ -58,13 +58,14 @@ def _update_utilities(latent, location, categories, precision, lower, upper, rng
     for j in range(dimension):
         winner = categories == j
         other = np.arange(dimension) != j
-        weights = precision[j, other] / precision[j, j]
-        conditional = location[:, j] - (latent[:, other] - location[:, other]) @ weights
+        diagonal = precision[..., j, j]
+        weights = precision[..., j, other] / diagonal[..., None]
+        conditional = location[:, j] - ((latent[:, other] - location[:, other]) * weights).sum(axis=1)
         competing = np.maximum(0., latent[:, other].max(axis=1, initial=0.))
         lo = np.where(winner, competing, lower)
         observed_winner = latent[np.arange(len(latent)), np.minimum(categories, dimension - 1)]
         hi = np.where(winner, upper, np.where(categories == dimension, 0., observed_winner))
-        latent[:, j] = _truncated_normal(conditional, 1 / np.sqrt(precision[j, j]), lo, hi, rng)
+        latent[:, j] = _truncated_normal(conditional, 1 / np.sqrt(diagonal), lo, hi, rng)
 
 
 class _NominalSampler:

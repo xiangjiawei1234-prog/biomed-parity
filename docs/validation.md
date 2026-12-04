@@ -86,6 +86,7 @@
 | [两层名义分类插补](methods/multilevel-nominal.md) | jomo 2.7-6 | 三分类随机截距及四分类随机斜率，核对散发缺失、整簇缺失和同簇预测关联 |
 | [两层多响应高斯联合插补](methods/multilevel-gaussian-block.md) | pan 2.0 | `pan` 与 `pan.bd` 三响应模型，各核对 15 项预测矩、固定系数和两套协方差参数的抽样均值 |
 | [两层混合响应联合插补](methods/multilevel-mixed-jomo.md) | jomo 2.7-6 | 两个连续、一个二分类和一个三分类响应，核对散发与整簇缺失下 16 项预测矩 |
+| [簇特异残差协方差](methods/multilevel-mixed-jomo.md#簇特异残差协方差) | jomo 2.7-6 原版与缓存修正版 | 固定及随机混合模型各 14 项预测矩，共用、固定及随机连续模型各 10 项。核对原版缺失模式缓存与按簇使用协方差的差异 |
 | [字符分类插补](methods/chained-imputation.md#字符分类变量) | mice 3.20.0 | 二分类和有序结局各 600 份插补，同时核对声明顺序、初始化和被动回调 |
 | [插补链收敛诊断](methods/chained-imputation.md#收敛诊断) | mice 3.20.0、rstan 2.32.7 | 核对四条链在 13 轮的累积自相关和折叠分链 R-hat，含常量与缺失值 |
 | [非随机缺失插补](methods/mnar-imputation.md) | mice 3.19.0 | 3 组连续和二元偏移，对照抽样均值及固定种子下偏移的作用 |
