@@ -1,4 +1,4 @@
-# 与高斯、二项或序数分析模型相容的联合插补
+# 与回归分析模型相容的联合插补
 
 `impute_substantive_linear`、`impute_substantive_glm` 和 `impute_substantive_ordinal` 联合插补结局与缺失协变量。对应 R 入口为 `jomo.lm`、`jomo.glm` 和 `jomo.polr`。候选协变量的接受概率使用指定分析模型的结局似然，因此协变量的二次项、交互项和其他逐行变换会直接约束插补。 [jomo 方法文档](https://cran.r-project.org/web/packages/jomo/refman/jomo.html#jomo.lm)
 
@@ -31,13 +31,36 @@ result = impute_substantive_linear(
 
 `impute_substantive_ordinal` 采用 `jomo.polr` 的序数 probit 模型。传入 `outcome_levels` 声明三个或更多结局等级的顺序，使用 `NaN` 表示缺失。序数设计省略截距，由有序阈值确定潜变量位置。`thresholds` 返回每次插补对应的阈值抽样，`residual_variance` 固定为 1。仅估计阈值时，设计函数可返回零列矩阵。 [jomo.polr 方法文档](https://cran.r-project.org/web/packages/jomo/refman/jomo.html#jomo.polr)
 
+## 高斯混合分析模型
+
+`impute_substantive_mixed` 对应 `jomo.lmer` 的高斯分析模型，协变量模型采用共用残差协方差。传入每行的簇 ID，以及分析模型的固定效应设计和随机效应设计。随机设计可以使用有缺失的协变量，接受候选值时会同时更新两个设计。 [jomo.lmer 方法文档](https://cran.r-project.org/web/packages/jomo/refman/jomo.html#jomo.lmer)
+
+```python
+from biomed_parity.jomo_substantive_mixed import SubstantiveMixedOptions, impute_substantive_mixed
+
+def random_design(covariates):
+    return np.column_stack([np.ones(len(covariates)), covariates[:, 0]])
+
+result = impute_substantive_mixed(
+    outcome, covariates, site, design, random_design,
+    category_levels={1: [0, 1]},
+    options=SubstantiveMixedOptions(burn_in=5000, thin=100),
+    m=20,
+    seed=46,
+)
+```
+
+协变量联合模型和结局分析模型分别估计随机效应。协变量模型为每个潜在或连续协变量设一个簇随机截距。分析残差和随机效应协方差的先验尺度默认取完整病例 REML，可通过 `residual_prior_scale` 和 `substantive_random_prior_scale` 指定。协变量随机截距的先验尺度可用 `covariate_random_prior_scale` 指定。`random_effects` 的三个轴依次为抽样、按 `cluster_ids` 排列的簇和随机设计列。`random_covariance` 保存每次抽样的分析随机效应协方差矩阵。字符串和数值簇 ID 均可使用。 [多层分析模型相容插补方法](https://doi.org/10.1002/sim.9549)
+
+缺失协变量的 Metropolis 更新交替使用局部随机游走和联合协变量模型的条件正态提议。后者的提议密度和联合协变量模型密度相消，接受概率由结局似然的比值决定。
+
 ## 本地对照
 
-高斯、二项与序数基准分别包含 320、420 和 440 行。R 4.5.3 与 `jomo` 2.7-6 各生成 288 份插补，Python 各生成 336 份。各组模型均含缺失连续暴露的二次项，以及暴露与分类干预的交互项。每组核对 8 项插补预测矩及逐份重拟合结果。高斯另核对残差方差，序数另核对三个阈值。15、14 和 16 项指标分别在合并蒙特卡洛标准误的四倍内。混合与生存分析模型仍待迁移。 [高斯 R 脚本](../../validation/jomo_substantive/oracle.R) · [二项 R 脚本](../../validation/jomo_substantive/probit.R) · [序数 R 脚本](../../validation/jomo_substantive/ordinal.R)
+单层高斯、二项与序数基准分别包含 320、420 和 440 行。R 4.5.3 与 `jomo` 2.7-6 各生成 288 份插补，Python 各生成 336 份。各组模型均含缺失连续暴露的二次项，以及暴露与分类干预的交互项。每组核对 8 项插补预测矩及逐份重拟合结果。高斯另核对残差方差，序数另核对三个阈值。15、14 和 16 项指标分别在合并蒙特卡洛标准误的四倍内。 [高斯 R 脚本](../../validation/jomo_substantive/oracle.R) · [二项 R 脚本](../../validation/jomo_substantive/probit.R) · [序数 R 脚本](../../validation/jomo_substantive/ordinal.R)
 
-混合分析模型的 R 基准已固定。该场景将有缺失的暴露同时用于固定项和随机斜率，存档 240 份 R 插补的 18 项摘要。 [混合模型 R 基准](../../validation/jomo_substantive_mixed/README.md)
+混合分析基准含 29 个簇和 390 行，将有缺失的暴露同时用于固定项和随机斜率。原版 R 与引入条件正态提议的隔离构建各运行六条链，各生成 1,440 份插补。Python 生成 288 份，核对 8 项预测矩和逐份混合模型重拟合所得的 10 项指标，并另行核对完整病例 REML 先验。二项和序数混合模型、生存分析模型以及异质或含簇级协变量的分析模型相容插补仍在迁移。 [混合模型 R 基准](../../validation/jomo_substantive_mixed/README.md)
 
 ```sh
 R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 \
-  .venv/bin/python -m pytest -q -W error tests/test_jomo_substantive.py
+  .venv/bin/python -m pytest -q -W error tests/test_jomo_substantive.py tests/test_jomo_substantive_mixed.py
 ```

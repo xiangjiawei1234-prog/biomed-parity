@@ -1,0 +1,130 @@
+import json
+import os
+import subprocess
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from biomed_parity.jomo_substantive_mixed import SubstantiveMixedOptions, _complete_case_reml, impute_substantive_mixed
+
+
+REFERENCE = Path(__file__).resolve().parents[1] / "validation" / "jomo_substantive_mixed"
+EXPECTED = json.loads((REFERENCE / "expected.json").read_text())
+CONDITIONAL = json.loads((REFERENCE / "expected-conditional.json").read_text())
+
+
+def _design(x):
+    exposure, arm, adjustment = x.T
+    return np.column_stack((np.ones(len(x)), exposure, arm, exposure ** 2, adjustment, exposure * arm))
+
+
+def _random(x):
+    return np.column_stack((np.ones(len(x)), x[:, 0]))
+
+
+def _inputs(reference):
+    data = reference["data"]
+    label = {"control": 0., "active": 1., None: np.nan}
+    y = np.asarray(data["outcome"], dtype=float)
+    x = np.column_stack((np.asarray(data["exposure"], dtype=float), [label[v] for v in data["arm"]], data["adjustment"]))
+    return y, x, np.asarray(data["site"])
+
+
+def test_complete_case_reml_matches_jomo_mixed_prior():
+    y, x, group = _inputs(EXPECTED)
+    eligible = np.isfinite(y) & np.isfinite(x).all(axis=1)
+    _, residual, covariance = _complete_case_reml(y[eligible], _design(x[eligible]), _random(x[eligible]), group[eligible])
+    np.testing.assert_allclose(residual, EXPECTED["substantive_residual_prior"], rtol=2e-5)
+    np.testing.assert_allclose(covariance, EXPECTED["substantive_random_prior"], rtol=3e-5, atol=1e-6)
+
+
+def test_substantive_mixed_continuous_covariates_and_string_groups():
+    y, mixed, group = _inputs(EXPECTED)
+    x = mixed[:, [0, 2]]
+    labels = np.asarray([f"site-{g:02}" for g in group])
+
+    def design(values):
+        return np.column_stack((np.ones(len(values)), values, values[:, 0] ** 2))
+
+    options = SubstantiveMixedOptions(burn_in=30, thin=5, covariate_prior_scale=np.diag([1., 2.]),
+                                      covariate_random_prior_scale=np.eye(2), substantive_random_prior_scale=np.eye(2))
+    result = impute_substantive_mixed(y, x, labels, design, _random, options=options, m=2, seed=821)
+    relabeled = impute_substantive_mixed(y, x, group, design, _random, options=options, m=2, seed=821)
+    np.testing.assert_array_equal(result.cluster_ids, np.unique(labels))
+    np.testing.assert_array_equal(result.outcomes, relabeled.outcomes)
+    np.testing.assert_array_equal(result.covariates, relabeled.covariates)
+    np.testing.assert_array_equal(result.random_effects, relabeled.random_effects)
+    assert result.random_effects.shape == (2, len(np.unique(labels)), 2)
+    assert np.isfinite(result.covariates).all() and np.isfinite(result.random_effects).all()
+
+
+@pytest.fixture(scope="module")
+def mixed_moments():
+    y, x, group = _inputs(EXPECTED)
+    result = impute_substantive_mixed(y, x, group, _design, _random, category_levels={1: [0, 1]},
+                                      options=SubstantiveMixedOptions(burn_in=2800, thin=40), m=288, seed=718)
+    my, mx = np.isnan(y), np.isnan(x)
+    assert np.isfinite(result.outcomes).all() and np.isfinite(result.covariates).all()
+    assert (result.residual_variance > 0).all() and (np.linalg.eigvalsh(result.random_covariance) > 0).all()
+    np.testing.assert_array_equal(result.outcomes[:, ~my], np.broadcast_to(y[~my], (288, (~my).sum())))
+    np.testing.assert_array_equal(result.covariates[:, ~mx], np.broadcast_to(x[~mx], (288, (~mx).sum())))
+    np.testing.assert_array_equal(result.cluster_ids, np.unique(group))
+
+    fitted = []
+    for values, outcome in zip(result.covariates, result.outcomes, strict=True):
+        beta, residual, covariance = _complete_case_reml(outcome, _design(values), _random(values), group)
+        fitted.append(np.r_[beta, residual, covariance[0, 0], covariance[0, 1], covariance[1, 1]])
+    marker, treatment, adjustment = result.covariates.transpose(2, 0, 1)
+    outcome = result.outcomes
+    residual = outcome - (.55 + .46 * marker + .52 * marker ** 2 + .4 * treatment + .55 * marker * treatment
+                          + .28 * adjustment)
+    visit = np.asarray(EXPECTED["visit"])
+    missing_exposure, missing_arm = mx[:, 0], mx[:, 1]
+    moments = np.column_stack((
+        marker[:, missing_exposure].mean(axis=1), (marker[:, missing_exposure] ** 2).mean(axis=1),
+        (marker * outcome)[:, missing_exposure & ~my].mean(axis=1), treatment[:, missing_arm].mean(axis=1),
+        (treatment * marker)[:, missing_arm].mean(axis=1), outcome[:, my].mean(axis=1),
+        (outcome[:, my] ** 2).mean(axis=1), (residual[:, visit == 1] * residual[:, visit == 2]).mean(axis=1), fitted,
+    ))
+    batches = moments.reshape(12, -1, moments.shape[1]).mean(axis=1)
+    return moments.mean(axis=0), batches.std(axis=0, ddof=1) / np.sqrt(len(batches))
+
+
+def _compare(python_moments, reference):
+    mean, mcse = python_moments
+    error = np.hypot(mcse, reference["mcse"])
+    np.testing.assert_array_less(abs(mean - reference["expected"]) / error, 4.)
+
+
+@pytest.mark.parametrize("reference", [EXPECTED, CONDITIONAL], ids=["cran", "conditional"])
+def test_substantive_mixed_matches_saved_jomo_moments(mixed_moments, reference):
+    _compare(mixed_moments, reference)
+
+
+def _live_moments(env=None):
+    result = subprocess.run(["Rscript", "--vanilla", str(REFERENCE / "oracle.R")], check=True, capture_output=True,
+                            text=True, env=env)
+    data = json.loads(result.stdout)
+    y, x, group = _inputs(data)
+    expected_y, expected_x, expected_group = _inputs(EXPECTED)
+    np.testing.assert_allclose(y, expected_y, rtol=1e-13, atol=1e-14)
+    np.testing.assert_allclose(x, expected_x, rtol=1e-13, atol=1e-14)
+    np.testing.assert_array_equal(group, expected_group)
+    return data
+
+
+@pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="set BIOMED_R_PARITY=1")
+def test_substantive_mixed_matches_live_jomo(mixed_moments):
+    _compare(mixed_moments, _live_moments())
+
+
+@pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="set BIOMED_R_PARITY=1")
+def test_substantive_mixed_matches_live_conditional_proposal(mixed_moments):
+    library = os.environ.get("BIOMED_JOMO_MIXED_PROPOSAL_LIB")
+    if not library:
+        pytest.skip("set BIOMED_JOMO_MIXED_PROPOSAL_LIB to the isolated jomo reference library")
+    paths = os.pathsep.join(filter(None, (library, os.environ.get("R_LIBS_USER"))))
+    result = _live_moments(dict(os.environ, R_LIBS_USER=paths))
+    _compare(mixed_moments, result)
+    np.testing.assert_allclose(result["expected"], CONDITIONAL["expected"], rtol=.012, atol=1e-4)

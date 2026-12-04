@@ -1,6 +1,6 @@
 # 与混合分析模型相容的 R 插补基准
 
-`jomo.lmer` 2.7-6 对含 29 个簇的合成数据生成 240 份插补。高斯分析模型含暴露的二次项、暴露与分类干预的交互，以及相关的簇随机截距和暴露随机斜率。进入随机斜率的暴露有缺失。数据也包含缺失的分类干预和高斯结局。脚本核对观测值及分类标签，并保存 8 项预测矩、每份插补的 6 个固定系数、残差方差和随机效应协方差的 3 个分量，经批次计算均值和蒙特卡洛标准误。
+`jomo.lmer` 2.7-6 对含 390 行和 29 个簇的合成数据运行六条独立链，每条保留 240 份插补。高斯分析模型含暴露的二次项、暴露与分类干预的交互，以及相关的簇随机截距和暴露随机斜率。进入随机斜率的暴露有缺失，分类干预和高斯结局也有缺失。脚本核对原观测和分类标签，并保存 8 项预测矩、用 lme4 重拟合所得的 6 个固定系数、残差方差和随机效应协方差的 3 个分量。蒙特卡洛标准误取批次估计与独立链估计中较大的一项。
 
 ```sh
 R_LIBS_USER="$PWD/.r-lib" Rscript --vanilla \
@@ -15,4 +15,23 @@ cmp /tmp/jomo-substantive-mixed.json validation/jomo_substantive_mixed/expected.
 - R 的分析随机效应协方差更新使用逆 Wishart，自由度为簇数加随机系数维度。分析残差更新的自由度为行数加 1。协变量随机效应协方差采用同样的簇数加维度规则。 [jomo 2.7-6 源包](https://cran.r-project.org/src/contrib/jomo_2.7-6.tar.gz)
 - 参考脚本用数值簇 ID。以因子形式传给 `jomo.lmer` 时，原版一级分支先删簇列，再尝试从原分类维数数组中删除该列，实际在当前数据上报出维数缺失。数值 ID 在 R 内转换为分组因子，输出的 `clus` 列重命名为输入的 `site`。
 
-本目录为 R 基准，Python 混合分析模型相容插补仍待实现。 [jomo.lmer 文档](https://cran.r-project.org/web/packages/jomo/refman/jomo.html#jomo.lmer)
+## 条件正态提议
+
+原版 R 对模型内缺失的协变量使用局部随机游走。带二次项的似然可能在候选暴露的两个区域都较高。提议补丁交替从协变量的条件正态分布取候选值，并加入正向和反向提议密度修正，保留目标分布。补丁也显式初始化源文件中的设计宽度累乘变量。在单独应用初始化改动的构建中，原版 18 项均值的最大绝对差小于 `9e-9`。 [提议补丁](conditional-proposal.patch)
+
+`expected.json` 保存原版结果。`expected-conditional.json` 保存隔离构建的结果。缺失暴露均值在原版各链为 0.245–0.321，在条件正态提议各链为 0.322–0.335，Python 同一汇总为 0.329。Python 的 18 项指标与原版及隔离构建的合并差异分别在 2.91 和 2.09 个蒙特卡洛标准误内。
+
+上述补丁可应用到 `jomo_2.7-6.tar.gz` 的隔离解包目录。`source_tar` 指向 CRAN 源包。
+
+```sh
+reference_dir="$PWD/validation/jomo_substantive_mixed"
+build_dir=$(mktemp -d)
+tar -xzf "$source_tar" -C "$build_dir"
+patch -l -d "$build_dir/jomo" -p1 < "$reference_dir/conditional-proposal.patch"
+mkdir "$build_dir/lib"
+R_LIBS_USER="$PWD/.r-lib" R CMD INSTALL -l "$build_dir/lib" "$build_dir/jomo"
+export BIOMED_JOMO_MIXED_PROPOSAL_LIB="$build_dir/lib"
+R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 .venv/bin/python -m pytest -q -W error tests/test_jomo_substantive_mixed.py
+```
+
+[Python 方法文档](../../docs/methods/jomo-substantive.md) · [jomo.lmer 文档](https://cran.r-project.org/web/packages/jomo/refman/jomo.html#jomo.lmer)

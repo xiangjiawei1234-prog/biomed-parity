@@ -1,0 +1,18 @@
+--- a/src/jomo1ransmcC.c
++++ b/src/jomo1ransmcC.c
+@@ -18 +18 @@
+-double maxx,maxim,maxim2, *sumxy, *sumxi, *uj, *xi, *ziu, *incrxx, *incrxy, *newu, *mu3,  *mu4, *newomega2, *Xsub, *Zsub, *Xsubprop, *Zsubprop;
++double maxx=1,maxim,maxim2, *sumxy, *sumxi, *uj, *xi, *ziu, *incrxx, *incrxy, *newu, *mu3,  *mu4, *newomega2, *Xsub, *Zsub, *Xsubprop, *Zsubprop;
+@@ -724 +724,8 @@
+-					Ymiss[0]=r8_normal_sample(yi[k],sqrt(omegamm[0]/10),0);
++					double correction = 0;
++                    if (i % 2) {
++                        Ymiss[0]=r8_normal_sample(mumiss[0],sqrt(omegadrawmiss[0]),0);
++                        double proposed=Ymiss[0]-mumiss[0], previous=yi[k]-mumiss[0];
++                        correction=(proposed*proposed-previous*previous)/(2*omegadrawmiss[0]);
++                    } else {
++                        Ymiss[0]=r8_normal_sample(yi[k],sqrt(omegamm[0]/10),0);
++                    }
+@@ -846 +853 @@
+-					if ((( double ) unif_rand ( ) )<exp(newlogLH-logLH)) {
++					if ((( double ) unif_rand ( ) )<exp(newlogLH-logLH+correction)) {

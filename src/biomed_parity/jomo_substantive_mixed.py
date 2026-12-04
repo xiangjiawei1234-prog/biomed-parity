@@ -1,0 +1,256 @@
+"""Substantive-model-compatible imputation for Gaussian mixed models."""
+
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from numbers import Integral, Real
+
+import numpy as np
+from numpy.typing import ArrayLike, NDArray
+from scipy.linalg import cho_solve, solve_triangular
+from scipy.optimize import minimize
+
+from ._multivariate_random_effects import _group_cross, _MultivariateRandomEffects, _prior_scale
+from .jomo_substantive import SubstantiveModelOptions, _design_rows
+from .multilevel_imputation import _inverse_wishart, _positive_integer, _precision_normal
+from .multilevel_mixed_jomo import _AugmentedResponses, _category_levels, _ConstrainedResidual
+
+
+@dataclass(frozen=True)
+class SubstantiveMixedOptions(SubstantiveModelOptions):
+    """Chain controls and prior scales for the separate random effects models."""
+
+    covariate_random_prior_scale: ArrayLike | None = None
+    substantive_random_prior_scale: ArrayLike | None = None
+
+
+@dataclass(frozen=True)
+class SubstantiveMixedImputations:
+    """Completed draws and substantive mixed model draws."""
+
+    outcomes: NDArray[np.float64]
+    covariates: NDArray[np.float64]
+    coefficients: NDArray[np.float64]
+    residual_variance: NDArray[np.float64]
+    random_covariance: NDArray[np.float64]
+    random_effects: NDArray[np.float64]
+    cluster_ids: NDArray
+
+
+def _complete_case_reml(y, fixed, random, groups):
+    """Profile a common residual scale from a grouped Gaussian REML fit."""
+    width = random.shape[1]
+    df = len(y) - fixed.shape[1]
+    if df <= 0 or np.linalg.matrix_rank(fixed) != fixed.shape[1]:
+        raise ValueError("complete cases must identify the substantive mixed regression")
+    _, group = np.unique(groups, return_inverse=True)
+    group_count = int(group.max()) + 1
+    design = np.column_stack((fixed, y))
+    cross = design.T @ design
+    random_cross = _group_cross(random, group, group_count)
+    random_design_cross = np.zeros((group_count, width, design.shape[1]))
+    np.add.at(random_design_cross, group, random[:, :, None] * design[:, None, :])
+    triangle = np.tril_indices(width)
+    diagonal = triangle[0] == triangle[1]
+    identity = np.eye(width)
+
+    def profile(parameters, *, return_fit=False):
+        scale = np.zeros_like(identity)
+        scale[triangle] = parameters
+        inner = identity + scale.T @ random_cross @ scale
+        kernel = scale @ np.linalg.solve(inner, np.broadcast_to(scale.T, inner.shape))
+        adjust = kernel @ random_design_cross
+        weighted = cross - np.einsum("gij,gik->jk", random_design_cross, adjust)
+        information, score = weighted[:-1, :-1], weighted[:-1, -1]
+        coef = np.linalg.solve(information, score)
+        variance = (weighted[-1, -1] - score @ coef) / df
+        if variance <= 0:
+            raise ValueError("the complete-case fit needs a positive residual variance")
+        if return_fit:
+            return coef, variance, variance * (scale @ scale.T)
+        loss = .5 * (df * np.log(variance) + np.linalg.slogdet(inner)[1].sum() + np.linalg.slogdet(information)[1])
+        rz = random_design_cross - random_cross @ adjust
+        fixed_cross = rz[:, :, :-1]
+        fixed_adjust = np.linalg.solve(information, fixed_cross.transpose(0, 2, 1)).transpose(0, 2, 1)
+        group_score = rz[:, :, -1] - np.einsum("gip,p->gi", fixed_cross, coef)
+        residual_cross = random_cross - (random_cross @ kernel @ random_cross)
+        trace_term = residual_cross.sum(axis=0) - np.einsum("gip,gjp->ij", fixed_adjust, fixed_cross)
+        gradient = (trace_term - group_score.T @ group_score / variance) @ scale
+        return loss, gradient[triangle]
+
+    initial = diagonal.astype(float)
+    result = minimize(profile, initial, jac=True, method="L-BFGS-B",
+                      bounds=[(0., None) if is_diagonal else (None, None) for is_diagonal in diagonal],
+                      options={"ftol": 1e-13, "gtol": 1e-8, "maxiter": 250, "maxls": 60})
+    active = diagonal & (result.x <= np.finfo(float).eps) & (result.jac > 0)
+    gradient = np.where(active, 0., result.jac)
+    if not result.success and np.max(np.abs(gradient)) > 1e-5:
+        raise ArithmeticError(f"complete-case mixed REML failed: {result.message}")
+    return profile(result.x, return_fit=True)
+
+
+def _mixed_inputs(y, x, cluster, options, m):
+    m = _positive_integer(m, "m")
+    if not isinstance(options, SubstantiveMixedOptions):
+        raise ValueError("options must be SubstantiveMixedOptions")
+    if (not isinstance(options.burn_in, Integral) or isinstance(options.burn_in, (bool, np.bool_))
+            or options.burn_in < 0):
+        raise ValueError("burn_in must be a nonnegative integer")
+    thin = _positive_integer(options.thin, "thin")
+    prior = options.residual_prior_scale
+    if prior is not None and (not isinstance(prior, Real) or isinstance(prior, (bool, np.bool_))
+                              or not np.isfinite(prior) or prior <= 0):
+        raise ValueError("residual_prior_scale must be finite and positive")
+    y, x, cluster = np.asarray(y), np.asarray(x), np.asarray(cluster)
+    if y.ndim != 1 or not len(y) or y.dtype.kind not in "buif" or np.isinf(y).any():
+        raise ValueError("outcomes must be a numeric vector with no infinities")
+    if (x.ndim != 2 or len(x) != len(y) or not x.shape[1] or x.dtype.kind not in "buif" or np.isinf(x).any()):
+        raise ValueError("covariates must be a numeric matrix with one row per outcome and no infinities")
+    if (cluster.shape != y.shape or cluster.dtype.kind not in "buifUS"
+            or cluster.dtype.kind in "buif" and not np.isfinite(cluster).all()):
+        raise ValueError("cluster must contain complete numeric or string IDs, one per outcome")
+    ids, group = np.unique(cluster, return_inverse=True)
+    if len(ids) < 2:
+        raise ValueError("a substantive mixed model needs at least two clusters")
+    return y.astype(float), x.astype(float), ids, group, m, thin
+
+
+def impute_substantive_mixed(
+    outcomes: ArrayLike,
+    covariates: ArrayLike,
+    cluster: ArrayLike,
+    design: Callable[[NDArray[np.float64]], ArrayLike],
+    random_design: Callable[[NDArray[np.float64]], ArrayLike],
+    *,
+    category_levels: Mapping[int, Sequence[float]] | None = None,
+    options: SubstantiveMixedOptions = SubstantiveMixedOptions(),
+    m: int = 5,
+    seed: int | None = None,
+) -> SubstantiveMixedImputations:
+    """Impute under a Gaussian mixed model with cluster-correlated covariates.
+
+    ``design`` and ``random_design`` return the substantive model's fixed
+    and random designs for complete candidate rows, including any intercepts.
+    The separate covariate model includes random intercepts and common
+    residual covariance. NaN marks missing outcomes or covariates.
+    """
+    if not callable(design) or not callable(random_design):
+        raise ValueError("design and random_design must be callable")
+    y, x, ids, group, m, thin = _mixed_inputs(outcomes, covariates, cluster, options, m)
+    levels = _category_levels({} if category_levels is None else category_levels, x.shape[1])
+    return _sample_mixed(y, x, ids, group, design, random_design, levels, options, m, thin, np.random.default_rng(seed))
+
+
+def _sample_mixed(y, x, ids, group, design, random_design, levels, options, m, thin, rng):
+    n, group_count = len(y), len(ids)
+    eligible = np.isfinite(y) & np.isfinite(x).all(axis=1)
+    if not eligible.any() or np.unique(group[eligible]).size < 2:
+        raise ValueError("the substantive mixed model needs complete cases in at least two clusters")
+    fixed_initial = _design_rows(design, x[eligible])
+    random_initial = _design_rows(random_design, x[eligible])
+    coefficient, variance, random_covariance = _complete_case_reml(y[eligible], fixed_initial, random_initial, group[eligible])
+    if np.linalg.cond(random_covariance) > 1e8:
+        random_covariance = np.eye(random_initial.shape[1])
+    if options.substantive_random_prior_scale is None:
+        random_prior = random_covariance.copy()
+    else:
+        random_prior = _prior_scale(options.substantive_random_prior_scale, len(random_covariance), "substantive_random_prior_scale")
+    variance_scale = variance if options.residual_prior_scale is None else options.residual_prior_scale
+    random_width = random_initial.shape[1]
+    random_effects = np.zeros((group_count, random_width))
+    random_identity = np.eye(random_width)
+    responses = _AugmentedResponses(x, np.ones((n, 1)), levels, -np.inf, np.inf)
+    size, values, categorical = responses.size, responses.values, responses.categorical
+    if not categorical and n <= size:
+        raise ValueError("continuous covariates need more rows than covariate columns")
+    model = _ConstrainedResidual(size, [block.indices for block in categorical], n)
+    covariance = model.initial
+    scale = _prior_scale(options.covariate_prior_scale, size, "covariate_prior_scale")
+    covariate_random_prior = _prior_scale(options.covariate_random_prior_scale, size, "covariate_random_prior_scale")
+    covariate_random_cov = covariate_random_prior.copy()
+    covariate_effects = _MultivariateRandomEffects(np.ones((n, 1)), group, np.ones(n, dtype=bool),
+                                                   np.zeros(n, dtype=bool), size)
+    covariate_b = covariate_effects.zeros()
+    identity = np.eye(size)
+    for j, known in enumerate(responses.expanded.T):
+        values[~known, j] = values[known, j].mean()
+    unknown = [(j, np.flatnonzero(~known)) for j, known in enumerate(responses.expanded.T) if not known.all()]
+    completed = responses.decode(values)
+    fixed_matrix = _design_rows(design, completed, len(coefficient))
+    random_matrix = _design_rows(random_design, completed, random_width)
+    missing_y, missing_x = np.isnan(y), np.isnan(x)
+    outcome = y.copy()
+    outcome[missing_y] = np.einsum("ni,i->n", fixed_matrix[missing_y], coefficient)
+    output = SubstantiveMixedImputations(
+        np.empty((m, n)), np.empty((m, *x.shape)), np.empty((m, len(coefficient))), np.empty(m),
+        np.empty((m, random_width, random_width)), np.empty((m, group_count, random_width)), ids,
+    )
+    for iteration in range(options.burn_in + m * thin):
+        root = np.linalg.cholesky(covariance)
+        precision = cho_solve((root, True), identity)
+        covariate_location = covariate_effects.location(covariate_b)
+        mean = (values - covariate_location).mean(axis=0) + np.einsum("ij,j->i", root, rng.standard_normal(size)) / np.sqrt(n)
+        for block in categorical:
+            block.update(values, mean + covariate_location, precision, rng)
+        covariate_b = covariate_effects.draw(values - mean, precision, covariate_effects.group_precision(precision),
+                                             covariate_random_cov, rng)
+        stacked = covariate_b.reshape(group_count, size)
+        covariate_random_cov = _inverse_wishart(covariate_random_prior + stacked.T @ stacked, group_count + size, rng)
+        location = mean + covariate_effects.location(covariate_b)
+        residual = values - location
+        cross = np.einsum("ni,nj->ij", residual, residual)
+        if categorical:
+            model.draw(covariance, cross, rng)
+        else:
+            covariance = _inverse_wishart(scale + cross, n - 1, rng)
+        precision = cho_solve((np.linalg.cholesky(covariance), True), identity)
+        fitted = np.einsum("ni,i->n", fixed_matrix, coefficient) + np.einsum("ni,ni->n", random_matrix, random_effects[group])
+        for j, rows in unknown:
+            candidates = values[rows]
+            score = np.einsum("ni,i->n", candidates - location[rows], precision[:, j])
+            if iteration % 2:
+                # The covariate density cancels the forward and reverse proposal densities.
+                delta = rng.normal(-score / precision[j, j], np.sqrt(1 / precision[j, j]))
+                joint_difference = 0.
+            else:
+                delta = rng.normal(scale=np.sqrt(covariance[j, j] / 10), size=len(rows))
+                joint_difference = -delta * (score + .5 * delta * precision[j, j])
+            candidates[:, j] += delta
+            decoded = responses.decode(candidates)
+            proposed_fixed = _design_rows(design, decoded, len(coefficient))
+            proposed_random = _design_rows(random_design, decoded, random_width)
+            current_effects = random_effects[group[rows]]
+            proposed_fit = np.einsum("ni,i->n", proposed_fixed, coefficient) + np.einsum("ni,ni->n", proposed_random, current_effects)
+            difference = (proposed_fit - fitted[rows]) * (2 * outcome[rows] - fitted[rows] - proposed_fit) / (2 * variance)
+            accept = -rng.exponential(size=len(rows)) < joint_difference + difference
+            selected = rows[accept]
+            values[selected, j] = candidates[accept, j]
+            fixed_matrix[selected] = proposed_fixed[accept]
+            random_matrix[selected] = proposed_random[accept]
+            fitted[selected] = proposed_fit[accept]
+        random_location = np.einsum("ni,ni->n", random_matrix, random_effects[group])
+        basis, factor = np.linalg.qr(fixed_matrix, mode="reduced")
+        score = np.einsum("ni,n->i", basis, outcome - random_location)
+        coefficient = solve_triangular(factor, score + np.sqrt(variance) * rng.standard_normal(len(coefficient)))
+        fixed_location = np.einsum("ni,i->n", fixed_matrix, coefficient)
+        residual = outcome - fixed_location
+        prior_precision = cho_solve((np.linalg.cholesky(random_covariance), True), random_identity)
+        random_precision = prior_precision + _group_cross(random_matrix, group, group_count) / variance
+        random_score = np.zeros_like(random_effects)
+        np.add.at(random_score, group, random_matrix * (residual / variance)[:, None])
+        random_effects = _precision_normal(random_precision, random_score, rng)
+        random_covariance = _inverse_wishart(random_prior + random_effects.T @ random_effects, group_count + random_width, rng)
+        random_location = np.einsum("ni,ni->n", random_matrix, random_effects[group])
+        fitted = fixed_location + random_location
+        error = outcome - fitted
+        variance = (np.sum(error ** 2) + variance_scale) / rng.chisquare(n + 1)
+        outcome[missing_y] = fitted[missing_y] + rng.normal(scale=np.sqrt(variance), size=missing_y.sum())
+        step = iteration + 1 - options.burn_in
+        if step > 0 and step % thin == 0:
+            index = step // thin - 1
+            output.outcomes[index] = outcome
+            output.covariates[index] = np.where(missing_x, responses.decode(values), x)
+            output.coefficients[index] = coefficient
+            output.residual_variance[index] = variance
+            output.random_covariance[index] = random_covariance
+            output.random_effects[index] = random_effects
+    return output
