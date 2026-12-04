@@ -64,7 +64,19 @@ print(result.completed[:, 2, 1])
 
 含字符预测变量的二分类与有序结局在 mice 3.20.0 中各以 600 份插补核对目标行的类别概率。使用相同 Python 种子时，字符输入与显式编码的数值输入逐行对应。 [R 对照脚本](../../validation/chained_imputation_labels/oracle.R) · [参考结果](../../validation/chained_imputation_labels/expected.json)
 
-当前入口使用单列条件模型。R 与 Python 的种子分别对应各自可复现的随机链。R 的公式接口、插补块、其他非随机缺失模型和诊断仍待迁移。 [非随机缺失敏感性分析](mnar-imputation.md)
+## 收敛诊断
+
+```python
+from biomed_parity.imputation_diagnostics import imputation_convergence
+
+diagnostics = imputation_convergence(result, parameter="mean")
+```
+
+`parameter="mean"` 使用插补链的均值，`"sd"` 使用每条链当轮插补值的标准差。`autocorrelation` 对相邻两轮在各链上的 Pearson 相关取累积平均。`psrf` 对每轮及之前的记录计算秩归一化分链 R-hat 与折叠分链 R-hat 的较大值。两个结果均按「迭代 × 输入列」排列，`iterations` 从 1 开始。`diagnostic="ac"` 或 `"psrf"` 可单独计算。接口需要至少两条链和三轮迭代。 [mice 收敛诊断](https://amices.org/mice/reference/convergence.html) · [RStan 计算口径](https://github.com/stan-dev/rstan/blob/develop/rstan/rstan/R/monitor.R)
+
+使用 mice 3.20.0 和 rstan 2.32.7 核对四条链、13 轮、五种轨迹。用例涵盖常量、不更新的列、含缺失的链、链间完全分离、奇偶轮数和前几轮的维度行为。 [R 对照脚本](../../validation/imputation_convergence/oracle.R) · [参考结果](../../validation/imputation_convergence/expected.json)
+
+当前入口使用单列条件模型。R 与 Python 的种子分别对应各自可复现的随机链。R 的公式接口、插补块、其他非随机缺失模型和图形诊断仍待迁移。 [非随机缺失敏感性分析](mnar-imputation.md)
 
 ## 本地对照
 

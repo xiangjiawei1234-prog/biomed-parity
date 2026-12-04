@@ -336,6 +336,7 @@
         "pool_scalar 的 Rubin 和 Reiter 规则",
         "mice 连续、二元、无序及有序多分类插补链、预测矩阵、访问顺序、被动变量与重插补",
         "字符分类标签、声明顺序、分类对比、带标签初值和被动变量",
+        "mice convergence 的逐轮累积自相关和秩归一化折叠分链 R-hat，覆盖均值与标准差",
         "向量 Rubin 协方差合并、D1 联合 Wald、D2 重复统计量合并",
         "mice 2l.pan/2l.norm 两层高斯条件插补、分布矩验收与链式集成",
         "mnar.norm/mnar.logreg 的非随机缺失偏移，可逐行或随链内预测变量变化",
@@ -346,13 +347,14 @@
         "docs/methods/mi-pooling.md",
         "docs/methods/chained-imputation.md",
         "validation/chained_imputation_labels/expected.json",
+        "validation/imputation_convergence/expected.json",
         "docs/methods/multilevel-imputation.md",
         "docs/methods/mnar-imputation.md",
         "docs/methods/multilevel-binary.md",
         "validation/multilevel_binary_slopes/intercept-expected.json"
       ],
       "remaining": [
-        "两层多分类结局、插补块、其他非随机缺失机制与诊断",
+        "两层多分类结局、插补块、其他非随机缺失机制与图形诊断",
         "合并推断的自动模型对象适配"
       ]
     },
