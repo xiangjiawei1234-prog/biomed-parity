@@ -14,12 +14,13 @@ from ._contrasts import _factor_contrasts
 from .categorical_imputation import augment_categorical, categorical_probabilities
 from .multilevel_binary import TwoLevelBinaryOptions, _draw_binary_for_chain
 from .multilevel_imputation import TwoLevelOptions, _draw_for_chain
+from .multilevel_nominal import TwoLevelNominalOptions, _draw_nominal_for_chain
 
 
 PassiveImputation = Callable[[NDArray], ArrayLike]
 ImputationMethod = str | PassiveImputation | None
-_CATEGORICAL_METHODS = {"polyreg", "polr"}
-_TWO_LEVEL_METHODS = {"2l.pan", "2l.norm", "2l.bin"}
+_CATEGORICAL_METHODS = {"polyreg", "polr", "2l.nominal"}
+_TWO_LEVEL_METHODS = {"2l.pan", "2l.norm", "2l.bin", "2l.nominal"}
 _MNAR_METHODS = {"mnar.norm", "mnar.logreg"}
 _METHODS = (
     {"pmm", "norm", "norm.predict", "mean", "logreg"}
@@ -208,7 +209,8 @@ def _predictor_codes(raw, predictor_matrix, multilevel):
 
 
 def _two_level_settings(methods, options):
-    multilevel = {column: (TwoLevelBinaryOptions() if method == "2l.bin" else TwoLevelOptions())
+    defaults = {"2l.bin": TwoLevelBinaryOptions(), "2l.nominal": TwoLevelNominalOptions(thin=1)}
+    multilevel = {column: defaults.get(method, TwoLevelOptions())
                   for column, method in enumerate(methods)
                   if isinstance(method, str) and method in _TWO_LEVEL_METHODS}
     if options is not None:
@@ -440,6 +442,10 @@ def _visit_column(
             return _draw_binary_for_chain(
                 raw[:, column], predictors, types, train, target, options, rng,
             )
+        if method == "2l.nominal":
+            return _draw_nominal_for_chain(
+                raw[:, column], predictors, types, train, target, levels[column], options, rng,
+            )
         return _draw_for_chain(
             raw[:, column], predictors, types, train, target, method, options, rng,
         )
@@ -467,7 +473,7 @@ def mice_impute(
     methods: Sequence[ImputationMethod] | None = None,
     category_levels: Mapping[int, Sequence[float | str]] | None = None,
     predictor_matrix: ArrayLike | None = None,
-    two_level_options: Mapping[int, TwoLevelOptions | TwoLevelBinaryOptions] | None = None,
+    two_level_options: Mapping[int, TwoLevelOptions | TwoLevelBinaryOptions | TwoLevelNominalOptions] | None = None,
     mnar_offsets: Mapping[int, ArrayLike | PassiveImputation] | None = None,
     visit_sequence: Sequence[int] | None = None,
     where: ArrayLike | None = None,
@@ -490,7 +496,7 @@ def mice_impute(
     Category predictors use treatment contrasts or orthogonal polynomials for
     ``"polr"`` columns. A callable passive method receives the current data and
     returns one value per row. Predictor rows index outcomes and columns index
-    input variables. Rows for ``"2l.pan"``, ``"2l.norm"``, and ``"2l.bin"`` require cluster code
+    input variables. Rows for ``"2l.pan"``, ``"2l.norm"``, ``"2l.bin"`` and ``"2l.nominal"`` require cluster code
     -2 and use the effect codes of ``impute_two_level_normal``. Inner sampler
     settings can be supplied per outcome in ``two_level_options``. For
     ``mnar.norm`` and ``mnar.logreg``, provide a sensitivity offset for the

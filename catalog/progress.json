@@ -341,7 +341,8 @@
         "mice 2l.pan/2l.norm 两层高斯条件插补、分布矩验收与链式集成",
         "mnar.norm/mnar.logreg 的非随机缺失偏移，可逐行或随链内预测变量变化",
         "mice D3 和 mitml D4 的嵌套模型似然比合并及可选 ARIV",
-        "mice 2l.bin 两层二元随机效应、秩亏协方差、三种部分缺失簇抽样策略、显式与无截距设计及链式集成"
+        "mice 2l.bin 两层二元随机效应、秩亏协方差、三种部分缺失簇抽样策略、显式与无截距设计及链式集成",
+        "jomo 单个两层名义结局的潜在正态插补，含随机截距与斜率、散发及整簇缺失、链式集成"
       ],
       "evidence": [
         "docs/methods/mi-pooling.md",
@@ -349,13 +350,14 @@
         "validation/chained_imputation_labels/expected.json",
         "validation/imputation_convergence/expected.json",
         "validation/multilevel_nominal_reference/expected.json",
+        "docs/methods/multilevel-nominal.md",
         "docs/methods/multilevel-imputation.md",
         "docs/methods/mnar-imputation.md",
         "docs/methods/multilevel-binary.md",
         "validation/multilevel_binary_slopes/intercept-expected.json"
       ],
       "remaining": [
-        "jomo 潜变量两层多分类结局及联合插补块、其他非随机缺失机制与图形诊断",
+        "jomo 多结局联合插补块、连续与分类混合结局、簇特异协方差、其他非随机缺失机制与图形诊断",
         "合并推断的自动模型对象适配"
       ]
     },
