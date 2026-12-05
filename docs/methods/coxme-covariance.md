@@ -12,11 +12,14 @@ fit = coxme_covariance(
     start=entry,
     strata=cohort,
     weights=case_weights,
+    offset=known_log_risk,
     ties="efron",
 )
 ```
 
 固定效应设计省略截距。核矩阵行列使用 `cluster_order`，省略时取排序后的簇标签。`kernel_scales` 的每个 `None` 对应一个待估参数。模型的随机效应协方差为各核乘以相应尺度后求和。`coefficients` 和 `covariance` 给出固定系数及其协方差，`random_effects` 是按 `cluster_ids` 排列的条件后验众数，`linear_predictor` 包含每行固定与随机贡献。`integrated_log_likelihood` 用于比较方差结构；`partial_log_likelihood` 与 R 的 `logLik(type="penalized")` 字段对应，实际的惩罚后值另由 `penalized_log_likelihood` 返回。 [coxme 对象及似然说明](https://cran.r-project.org/web/packages/coxme/refman/coxme.html#coxme.object)
+
+`offset` 指定每行进入风险集的已知对数风险。它参与完整模型和零模型的部分似然。`risk_linear_predictor` 合并固定效应、随机效应和偏移量。`linear_predictor` 保留 R 预测接口的固定与随机效应口径。 [含偏移的 R 基准](../../validation/coxme_covariance/README.md)
 
 ## 独立分组随机效应
 

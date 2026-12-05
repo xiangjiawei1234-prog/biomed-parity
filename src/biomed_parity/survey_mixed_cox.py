@@ -35,7 +35,7 @@ class SurveyMixedCoxFit:
 
 class _SurveyMixedCoxData:
     def __init__(self, time, status, covariates, cluster, covariance_kernels, kernel_scales,
-                 cluster_order, start, model_strata, ties, count):
+                 cluster_order, start, model_strata, ties, count, offset):
         self.time, self.event = _numeric_vector(time, "time"), _event_vector(status)
         self.covariates = np.asarray(covariates)
         if (self.time.shape != (count,) or self.event.shape != (count,) or self.covariates.ndim != 2
@@ -54,6 +54,9 @@ class _SurveyMixedCoxData:
         self.start = None if start is None else _numeric_vector(start, "start")
         if self.start is not None and self.start.shape != (count,):
             raise ValueError("start must match the survey design")
+        self.offset = None if offset is None else _numeric_vector(offset, "offset")
+        if self.offset is not None and self.offset.shape != (count,):
+            raise ValueError("offset must match the survey design")
         self.model_strata = None if model_strata is None else _encode_labels(model_strata, None, count, "model_strata")[1]
 
     def fit(self, rows, weights):
@@ -61,10 +64,11 @@ class _SurveyMixedCoxData:
         kernel = self.kernels[:, active[:, None], active]
         start = None if self.start is None else self.start[rows]
         strata = None if self.model_strata is None else self.model_strata[rows]
+        offset = None if self.offset is None else self.offset[rows]
         result = coxme_covariance(
             self.time[rows], self.event[rows], self.covariates[rows], group, kernel,
             cluster_order=tuple(range(len(active))), kernel_scales=self.kernel_scales,
-            start=start, strata=strata, weights=weights, ties=self.ties,
+            start=start, strata=strata, weights=weights, offset=offset, ties=self.ties,
         )
         labels = tuple(self.labels[index] for index in active)
         return replace(result, cluster_ids=labels), group
@@ -75,11 +79,13 @@ class _SurveyMixedCoxData:
         coefficient = np.r_[result.coefficients, result.random_effects]
         strata = np.zeros(len(design), dtype=int) if self.model_strata is None else self.model_strata[rows]
         start = None if self.start is None else self.start[rows]
+        offset = None if self.offset is None else self.offset[rows]
         time, event = self.time[rows], self.event[rows]
         linearized = np.empty_like(fixed, dtype=float)
         width = fixed.shape[1]
         for stratum in np.unique(strata):
-            risk_set = _RiskSets.build(time, event, design, weights, np.flatnonzero(strata == stratum), entry=start)
+            risk_set = _RiskSets.build(time, event, design, weights, np.flatnonzero(strata == stratum),
+                                       entry=start, offset=offset)
             score = risk_set.evaluate(coefficient, self.ties, linearize=True)[:, :width]
             linearized[risk_set.order] = np.einsum("ni,ij->nj", score, result.covariance)
         return linearized
@@ -97,6 +103,7 @@ def svycoxme(
     cluster_order: Sequence | None = None,
     case_weights: ArrayLike | None = None,
     start: ArrayLike | None = None,
+    offset: ArrayLike | None = None,
     psu: ArrayLike | None = None,
     strata: ArrayLike | None = None,
     model_strata: ArrayLike | None = None,
@@ -110,7 +117,8 @@ def svycoxme(
     """Fit a Gaussian mixed Cox model and recursive Taylor survey variance.
 
     Optional case weights multiply the sampling weights after the survey
-    weight normalization. Sampling design metadata uses the original rows.
+    weight normalization. Offsets and sampling design metadata use the
+    original rows.
     """
     weights = _numeric_vector(weights, "weights")
     if np.any(weights < 0):
@@ -125,7 +133,7 @@ def svycoxme(
     if not rows.any():
         raise ValueError("the domain must contain positive sampling weights")
     data = _SurveyMixedCoxData(time, status, covariates, cluster, covariance_kernels, kernel_scales,
-                               cluster_order, start, model_strata, ties, count)
+                               cluster_order, start, model_strata, ties, count, offset)
     design_clusters, design_strata, fractions = _design_codes(psu, strata, fpc, count)
     model_weight = weights[rows] / weights[domain].mean() if rescale else weights[rows]
     if case_weights is not None:
@@ -154,6 +162,7 @@ def svycoxme_replicates(
     kernel_scales: Sequence[float | None] | None = None,
     cluster_order: Sequence | None = None,
     start: ArrayLike | None = None,
+    offset: ArrayLike | None = None,
     model_strata: ArrayLike | None = None,
     subset: ArrayLike | None = None,
     rescale: bool | None = True,
@@ -173,7 +182,7 @@ def svycoxme_replicates(
     count = len(design.sampling_weights)
     domain = _domain(subset, count)
     data = _SurveyMixedCoxData(time, status, covariates, cluster, covariance_kernels, kernel_scales,
-                               cluster_order, start, model_strata, ties, count)
+                               cluster_order, start, model_strata, ties, count, offset)
     if subset is not None:
         design = design.subset(domain)
     weights = design.sampling_weights

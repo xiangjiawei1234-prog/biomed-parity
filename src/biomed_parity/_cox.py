@@ -20,9 +20,10 @@ class _RiskSets:
     starts: np.ndarray
     order: np.ndarray
     entry: _EntryWindows | None = None
+    offset: np.ndarray | None = None
 
     @classmethod
-    def build(cls, times, status, design, weights, indices, *, entry=None):
+    def build(cls, times, status, design, weights, indices, *, entry=None, offset=None):
         order = indices[np.argsort(-times[indices], kind="stable")]
         sorted_times = times[order]
         starts = np.r_[0, np.flatnonzero(np.diff(sorted_times)) + 1, len(order)]
@@ -36,10 +37,13 @@ class _RiskSets:
                 by_entry, np.r_[0, np.searchsorted(-entry[by_entry], -group_times, side="right")],
                 np.searchsorted(-group_times, -entry, side="left"),
             )
-        return cls(design[order], status[order], weights[order], starts, order, windows)
+        return cls(design[order], status[order], weights[order], starts, order, windows,
+                   None if offset is None else offset[order])
 
     def evaluate(self, beta, ties, *, linearize=False):
         eta = np.einsum("ni,i->n", self.design, beta)
+        if self.offset is not None:
+            eta += self.offset
         log_risk = eta + np.log(self.weights)
         shift = log_risk.max()
         risk = np.exp(log_risk - shift)

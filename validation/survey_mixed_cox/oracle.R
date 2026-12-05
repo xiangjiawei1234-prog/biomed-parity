@@ -34,6 +34,9 @@ fit_combined <- svycoxme::svycoxme(survival::Surv(time, event) ~ x + z + (1 | si
                                    ties = "breslow", control = control, multicore = FALSE)
 fit_uncombined <- svycoxme::svycoxme(survival::Surv(time, event) ~ x + z + (1 | site), uncombined, return.replicates = TRUE, rescale = TRUE,
                                      ties = "breslow", control = control, multicore = FALSE)
+fit_offset_replicates <- svycoxme::svycoxme(survival::Surv(time, event) ~ x + z + offset(known_offset) + (1 | site), combined,
+                                           return.replicates = TRUE, rescale = NULL, ties = "breslow", control = control, vfixed = .65,
+                                           multicore = FALSE)
 tail_covariance <- function(info, width) {
     indices <- tail(seq_len(nrow(info)), width)
     as.matrix(info)[indices, indices, drop = FALSE]
@@ -43,16 +46,19 @@ summarize <- function(fit) {
          design_df = fit$degf.resid, naive_covariance = if(is.null(fit$inv.info)) NULL else tail_covariance(fit$inv.info, length(coef(fit))),
          replicates = unname(fit$replicates))
 }
-stratified_fixture <- function() {
+stratified_fixture <- function(with_offset = FALSE) {
     frame <- data
     frame$case_weight <- frame$sample_weight / mean(frame$sample_weight)
     kernel <- input$kernel
     dimnames(kernel) <- list(levels(frame$site), levels(frame$site))
-    fit <- coxme::coxme(survival::Surv(start, stop, event) ~ x + z + strata(cohort) + (1 | site),
+    model <- survival::Surv(start, stop, event) ~ x + z + strata(cohort) + (1 | site)
+    if (with_offset) model <- update(model, . ~ . + offset(known_offset))
+    fit <- coxme::coxme(model,
                         data = frame, weights = case_weight, ties = "efron", control = control,
                         varlist = coxme::coxmeMlist(list(kernel)))
-    frame$known_offset <- predict(fit, type = "lp") - drop(as.matrix(frame[c("x", "z")]) %*% coef(fit))
-    fixed_at_mode <- survival::coxph(survival::Surv(start, stop, event) ~ x + z + strata(cohort) + offset(known_offset),
+    frame$conditional_offset <- predict(fit, type = "lp") - drop(as.matrix(frame[c("x", "z")]) %*% coef(fit))
+    if (with_offset) frame$conditional_offset <- frame$conditional_offset + frame$known_offset
+    fixed_at_mode <- survival::coxph(survival::Surv(start, stop, event) ~ x + z + strata(cohort) + offset(conditional_offset),
                                     data = frame, weights = case_weight, init = coef(fit), ties = "efron",
                                     control = survival::coxph.control(iter.max = 0))
     linearized <- residuals(fixed_at_mode, type = "score", weighted = TRUE) %*% vcov(fit)
@@ -62,8 +68,9 @@ stratified_fixture <- function() {
          linearized = unname(linearized), integrated = as.numeric(logLik(fit, type = "integrated")))
 }
 cases <- lapply(list(taylor = taylor, counting = counting, analytic = analytic,
-                     combined = fit_combined, uncombined = fit_uncombined), summarize)
+                     combined = fit_combined, uncombined = fit_uncombined, offset_replicates = fit_offset_replicates), summarize)
 cases$stratified <- stratified_fixture()
+cases$offset_taylor <- stratified_fixture(with_offset = TRUE)
 cat(jsonlite::toJSON(list(R = as.character(getRversion()), survey = as.character(packageVersion("survey")),
     svycoxme = as.character(packageVersion("svycoxme")), data = as.list(data), kernel = input$kernel, replicates = reps,
     scale = scale, rscales = rscales, cases = cases),

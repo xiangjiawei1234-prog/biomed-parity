@@ -29,6 +29,12 @@ class CoxCovarianceFit:
     partial_log_likelihood: float
     penalized_log_likelihood: float
     null_log_likelihood: float
+    offset: NDArray[np.float64] | None = None
+
+    @property
+    def risk_linear_predictor(self) -> NDArray[np.float64]:
+        """Log-risk predictor including the supplied offsets."""
+        return self.linear_predictor if self.offset is None else self.linear_predictor + self.offset
 
 
 def _kernels(covariance_kernels, cluster_count, scales):
@@ -114,6 +120,7 @@ def coxme_covariance(
     start: ArrayLike | None = None,
     strata: ArrayLike | None = None,
     weights: ArrayLike | None = None,
+    offset: ArrayLike | None = None,
     ties: Literal["breslow", "efron"] = "efron",
 ) -> CoxCovarianceFit:
     """Fit a Cox model with correlated Gaussian cluster intercepts.
@@ -123,6 +130,7 @@ def coxme_covariance(
     by the integrated partial likelihood with a Laplace approximation.
     ``start`` supplies the open entry times of counting-process records.
     Fixed covariates exclude the intercept. Case weights must be positive.
+    ``offset`` contains fixed contributions to the log risks.
     """
     if ties not in ("breslow", "efron"):
         raise ValueError("ties must be breslow or efron")
@@ -150,7 +158,11 @@ def coxme_covariance(
     weights = np.ones(n) if weights is None else _numeric_vector(weights, "weights")
     if weights.shape != time.shape or np.any(weights <= 0):
         raise ValueError("weights must supply one positive case weight per time")
-    sets = [_RiskSets.build(time, event, design, weights, np.flatnonzero(codes == code), entry=start)
+    if offset is not None:
+        offset = _numeric_vector(offset, "offset")
+        if offset.shape != time.shape:
+            raise ValueError("offset must supply one log-risk contribution per time")
+    sets = [_RiskSets.build(time, event, design, weights, np.flatnonzero(codes == code), entry=start, offset=offset)
             for code in np.unique(codes)]
     initial = np.zeros(dimension + count)
     null = sum(risk.evaluate(initial, ties)[0] for risk in sets)
@@ -172,7 +184,7 @@ def coxme_covariance(
             joint_inverse = cho_solve(cho_factor(information, lower=True), np.eye(len(beta)))
             linear = np.einsum("ni,i->n", design, beta)
             return CoxCovarianceFit(beta[:dimension], joint_inverse[:dimension, :dimension], labels, beta[dimension:],
-                                    current_scales, covariance, linear, integrated, partial, penalized, null)
+                                    current_scales, covariance, linear, integrated, partial, penalized, null, offset)
         return -integrated
 
     parameters = np.zeros(estimate.sum())

@@ -15,7 +15,8 @@ start <- floor(entry * 4) / 4
 ward <- interaction(center, rep(rep(1:3, each = 6L), groups), drop = TRUE)
 cohort <- factor(rep(c("north", "south", "south", "north"), length.out = n))
 case_weight <- rep(c(.75, 1.25, 1.5, 1), length.out = n)
-data <- data.frame(center, ward, x, z, entry, time, start, stop, event, cohort, case_weight)
+known_offset <- .52 * sin(seq_len(n) / 7) + .3 * x
+data <- data.frame(center, ward, x, z, entry, time, start, stop, event, cohort, case_weight, known_offset)
 strata <- survival::strata
 k <- outer(seq_len(groups), seq_len(groups), function(i, j) .47^abs(i - j))
 dimnames(k) <- list(levels(center), levels(center))
@@ -34,6 +35,9 @@ fit_cases <- list(
     stratified_weighted = coxme::coxme(survival::Surv(start, stop, event) ~ x + z + strata(cohort) + (1 | center), data,
                                         ties = "efron", control = control, weights = case_weight,
                                         varlist = coxme::coxmeMlist(list(k))),
+    offset_weighted = coxme::coxme(survival::Surv(start, stop, event) ~ x + z + offset(known_offset) + strata(cohort) + (1 | center),
+                                    data, ties = "efron", control = control, weights = case_weight,
+                                    varlist = coxme::coxmeMlist(list(k))),
     fixed_kernel = coxme::coxme(survival::Surv(time, event) ~ x + z + (1 | center), data, ties = "breslow", control = control,
                                  varlist = coxme::coxmeMlist(list(k)), vfixed = .48)
 )

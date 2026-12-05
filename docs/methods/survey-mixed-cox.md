@@ -15,6 +15,8 @@ result = svycoxme(
 
 `result.coefficients` 给出固定系数，`result.covariance` 给出抽样方差，`linearized` 给出按原始行序排列的固定效应影响量。`result.fit.covariance` 是加权部分似然提供的模型协方差。Taylor 入口的 `case_weights` 在抽样权重归一后逐行相乘。可用 `covariance_kernels` 与 `kernel_scales` 拟合相关随机截距。残差自由度为设计自由度减固定系数数目加一。 [相关随机截距方法](coxme-covariance.md)
 
+Taylor 与重复权重入口都支持 `offset=`，按原设计行传入已知对数风险。Taylor 得分残差在含偏移量的风险集中计算。对应的 R 方差对照使用 `survival::coxph` 的得分残差和 `survey::svyrecvar`。 [含偏移的抽样基准](../../validation/survey_mixed_cox/README.md)
+
 ## 重复权重
 
 已有发布权重表时，先用 `svrepdesign` 构建设计，再调用 `svycoxme_replicates(stop, event, design_matrix, hospital, replicate_design)`。每列重复权重都重拟合模型并排除权重为零的行。结果保留 `replicate_estimates` 和方差中心 `variance_center`。
