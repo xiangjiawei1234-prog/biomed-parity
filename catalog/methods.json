@@ -663,6 +663,27 @@
       ]
     },
     {
+      "id": "svycoxme-mixed-design",
+      "category": "epidemiology",
+      "priority": "P1",
+      "r_package": "svycoxme",
+      "r_entrypoints": ["svycoxme::svycoxme", "svycoxme.survey.design", "svycoxme.svyrep.design"],
+      "license": "GPL-3.0-or-later",
+      "assessment": "workflow_gap",
+      "python_candidates": ["svy", "surpyval.CoxMixedEffects", "biomed_parity.coxme_covariance"],
+      "gap": "抽样设计工具和病例加权混合 Cox 可分别使用，仍需把随机效应下的固定得分、递归 Taylor 协方差和重复权重归一化连接成同一工作流。",
+      "validation_targets": [
+        "多阶段有限总体修正、亚总体、延迟入组及 Breslow/Efron 并列",
+        "合并与非合并重复权重、零权重省略及逐列参数",
+        "分层基线和相关随机截距下的固定效应影响量、抽样方差及自由度"
+      ],
+      "sources": [
+        {"label": "CRAN svycoxme 手册", "url": "https://cran.r-project.org/web/packages/svycoxme/refman/svycoxme.html"},
+        {"label": "svy 项目", "url": "https://github.com/samplics-org/svy"},
+        {"label": "SurPyval 文档", "url": "https://surpyval.readthedocs.io/en/latest/changelog.html"}
+      ]
+    },
+    {
       "id": "mice-multiple-imputation",
       "category": "epidemiology",
       "priority": "P1",

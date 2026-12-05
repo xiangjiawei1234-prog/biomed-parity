@@ -1,0 +1,202 @@
+"""Mixed-effects Cox regression with Taylor and replicate survey covariance."""
+
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
+import warnings
+
+import numpy as np
+from numpy.typing import ArrayLike, NDArray
+
+from ._cox import _RiskSets
+from ._survey_taylor import _design_codes, _design_df, _recursive_variance
+from ._survival_inputs import _encode_labels, _event_vector, _numeric_vector
+from .coxme_covariance import CoxCovarianceFit, coxme_covariance
+from .survey_cox import _domain
+from .survey_replicates import SurveyReplicateDesign, _replicate_covariance
+
+
+@dataclass(frozen=True)
+class SurveyMixedCoxFit:
+    """Weighted mixed Cox fit and sampling-design covariance for its fixed effects."""
+
+    fit: CoxCovarianceFit
+    covariance: NDArray[np.float64]
+    design_df: float
+    residual_df: float
+    included: NDArray[np.bool_]
+    linearized: NDArray[np.float64] | None = None
+    replicate_estimates: NDArray[np.float64] | None = None
+    variance_center: NDArray[np.float64] | None = None
+
+    @property
+    def coefficients(self):
+        return self.fit.coefficients
+
+
+class _SurveyMixedCoxData:
+    def __init__(self, time, status, covariates, cluster, covariance_kernels, kernel_scales,
+                 cluster_order, start, model_strata, ties, count):
+        self.time, self.event = _numeric_vector(time, "time"), _event_vector(status)
+        self.covariates = np.asarray(covariates)
+        if (self.time.shape != (count,) or self.event.shape != (count,) or self.covariates.ndim != 2
+                or len(self.covariates) != count or self.covariates.shape[1] == 0):
+            raise ValueError("time, status and fixed covariates must match the survey design")
+        self.labels, self.group = _encode_labels(cluster, cluster_order, count, "cluster")
+        size = len(self.labels)
+        kernels = np.eye(size) if covariance_kernels is None else np.asarray(covariance_kernels)
+        if kernels.ndim == 2:
+            kernels = kernels[None, :, :]
+        if kernels.ndim != 3 or kernels.shape[1:] != (size, size):
+            raise ValueError("each covariance kernel must use the full cluster order")
+        if ties not in ("breslow", "efron"):
+            raise ValueError("ties must be breslow or efron")
+        self.kernels, self.kernel_scales, self.ties = kernels, kernel_scales, ties
+        self.start = None if start is None else _numeric_vector(start, "start")
+        if self.start is not None and self.start.shape != (count,):
+            raise ValueError("start must match the survey design")
+        self.model_strata = None if model_strata is None else _encode_labels(model_strata, None, count, "model_strata")[1]
+
+    def fit(self, rows, weights):
+        active, group = np.unique(self.group[rows], return_inverse=True)
+        kernel = self.kernels[:, active[:, None], active]
+        start = None if self.start is None else self.start[rows]
+        strata = None if self.model_strata is None else self.model_strata[rows]
+        result = coxme_covariance(
+            self.time[rows], self.event[rows], self.covariates[rows], group, kernel,
+            cluster_order=tuple(range(len(active))), kernel_scales=self.kernel_scales,
+            start=start, strata=strata, weights=weights, ties=self.ties,
+        )
+        labels = tuple(self.labels[index] for index in active)
+        return replace(result, cluster_ids=labels), group
+
+    def influence(self, rows, weights, result, group):
+        fixed = self.covariates[rows]
+        design = np.column_stack((fixed, np.eye(len(result.cluster_ids))[group]))
+        coefficient = np.r_[result.coefficients, result.random_effects]
+        strata = np.zeros(len(design), dtype=int) if self.model_strata is None else self.model_strata[rows]
+        start = None if self.start is None else self.start[rows]
+        time, event = self.time[rows], self.event[rows]
+        linearized = np.empty_like(fixed, dtype=float)
+        width = fixed.shape[1]
+        for stratum in np.unique(strata):
+            risk_set = _RiskSets.build(time, event, design, weights, np.flatnonzero(strata == stratum), entry=start)
+            score = risk_set.evaluate(coefficient, self.ties, linearize=True)[:, :width]
+            linearized[risk_set.order] = np.einsum("ni,ij->nj", score, result.covariance)
+        return linearized
+
+
+def svycoxme(
+    time: ArrayLike,
+    status: ArrayLike,
+    covariates: ArrayLike,
+    cluster: ArrayLike,
+    weights: ArrayLike,
+    *,
+    covariance_kernels: ArrayLike | None = None,
+    kernel_scales: Sequence[float | None] | None = None,
+    cluster_order: Sequence | None = None,
+    start: ArrayLike | None = None,
+    psu: ArrayLike | None = None,
+    strata: ArrayLike | None = None,
+    model_strata: ArrayLike | None = None,
+    fpc: ArrayLike | None = None,
+    subset: ArrayLike | None = None,
+    rescale: bool = True,
+    ultimate_cluster: bool = False,
+    lonely_psu: str = "fail",
+    ties: str = "efron",
+) -> SurveyMixedCoxFit:
+    """Fit a Gaussian mixed Cox model and recursive Taylor survey variance."""
+    weights = _numeric_vector(weights, "weights")
+    if np.any(weights < 0):
+        raise ValueError("sampling weights must be nonnegative")
+    if not isinstance(rescale, (bool, np.bool_)) or not isinstance(ultimate_cluster, (bool, np.bool_)):
+        raise ValueError("rescale and ultimate_cluster must be Boolean")
+    if lonely_psu not in ("fail", "remove", "certainty", "adjust", "average"):
+        raise ValueError("lonely_psu must be fail, remove, certainty, adjust or average")
+    count = len(weights)
+    domain = _domain(subset, count)
+    rows = domain & (weights > 0)
+    if not rows.any():
+        raise ValueError("the domain must contain positive sampling weights")
+    data = _SurveyMixedCoxData(time, status, covariates, cluster, covariance_kernels, kernel_scales,
+                               cluster_order, start, model_strata, ties, count)
+    design_clusters, design_strata, fractions = _design_codes(psu, strata, fpc, count)
+    model_weight = weights[rows] / weights[domain].mean() if rescale else weights[rows]
+    result, group = data.fit(rows, model_weight)
+    width = len(result.coefficients)
+    influence = np.zeros((count, width))
+    influence[rows] = data.influence(rows, model_weight, result, group)
+    covariance = _recursive_variance(influence, domain, design_clusters, design_strata, fractions,
+                                     ultimate_cluster, lonely_psu)
+    degrees = _design_df(design_clusters, design_strata, domain)
+    return SurveyMixedCoxFit(result, covariance, degrees, degrees - width + 1, domain, linearized=influence)
+
+
+def svycoxme_replicates(
+    time: ArrayLike,
+    status: ArrayLike,
+    covariates: ArrayLike,
+    cluster: ArrayLike,
+    design: SurveyReplicateDesign,
+    *,
+    covariance_kernels: ArrayLike | None = None,
+    kernel_scales: Sequence[float | None] | None = None,
+    cluster_order: Sequence | None = None,
+    start: ArrayLike | None = None,
+    model_strata: ArrayLike | None = None,
+    subset: ArrayLike | None = None,
+    rescale: bool | None = True,
+    ties: str = "efron",
+) -> SurveyMixedCoxFit:
+    """Refit a mixed Cox model for each replicate-weight column.
+
+    ``rescale=True`` uses full weights summing to one. With ``None`` the
+    full weights have mean one. With ``False`` the full weights are used
+    directly. Combined replicate columns share the first column's mean
+    scaling, as in svycoxme 1.0.0.
+    """
+    if not isinstance(design, SurveyReplicateDesign):
+        raise TypeError("design must be a SurveyReplicateDesign")
+    if rescale is not None and not isinstance(rescale, (bool, np.bool_)):
+        raise ValueError("rescale must be Boolean or None")
+    count = len(design.sampling_weights)
+    domain = _domain(subset, count)
+    data = _SurveyMixedCoxData(time, status, covariates, cluster, covariance_kernels, kernel_scales,
+                               cluster_order, start, model_strata, ties, count)
+    if subset is not None:
+        design = design.subset(domain)
+    weights = design.sampling_weights
+    if np.any(weights <= 0):
+        raise ValueError("the model domain must have strictly positive sampling weights")
+    divisor = weights.mean() if rescale is None else weights.sum() if rescale else 1.
+    full, _ = data.fit(domain, weights / divisor)
+    if design.combined_weights:
+        first_mean = design.replicate_weights[:, 0].mean()
+        if first_mean <= 0:
+            raise ValueError("combined replicate weights need a positive first column mean")
+        replicate_weights = design.replicate_weights / first_mean
+    else:
+        replicate_weights = design.replicate_weights * (weights / divisor)[:, None]
+    replicates = np.full((replicate_weights.shape[1], len(full.coefficients)), np.nan)
+    for index, replicate_weight in enumerate(replicate_weights.T):
+        keep = replicate_weight > 0
+        if not keep.any():
+            continue
+        included = domain.copy()
+        included[domain] = keep
+        try:
+            fit, _ = data.fit(included, replicate_weight[keep])
+        except (ValueError, ArithmeticError):
+            continue
+        replicates[index] = fit.coefficients
+    valid = np.isfinite(replicates).all(axis=1)
+    if not valid.any():
+        raise ValueError("no replicate produced a finite full-rank mixed Cox fit")
+    if not valid.all():
+        warnings.warn(f"{np.count_nonzero(~valid)} invalid mixed Cox replicates were discarded", RuntimeWarning, stacklevel=2)
+    covariance, center = _replicate_covariance(replicates[valid], full.coefficients, design.scale,
+                                               design.rscales[valid], design.mse)
+    degrees = design.design_df
+    return SurveyMixedCoxFit(full, covariance, degrees, degrees - len(full.coefficients) + 1, domain,
+                             replicate_estimates=replicates, variance_center=center)

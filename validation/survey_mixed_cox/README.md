@@ -1,0 +1,18 @@
+# 复杂抽样混合 Cox 基准
+
+基准从仓库的合成 Cox 随访生成两阶段抽样设计。432 行来自 24 个中心，抽样分三层。R `svycoxme` 1.0.0 运行两阶段 Taylor、含延迟入组的亚总体、合并重复权重及非合并重复权重。比较固定系数、抽样协方差和残差自由度。Taylor 场景另核对模型协方差，重复权重场景核对逐列系数。 [R 参考脚本](oracle.R) · [参考输出](expected.json)
+
+在模型使用独立基线风险层时，原版 Taylor 残差入口会将模型层变量纳入普通固定设计，测试中报列名维数错误。分层参考用 `coxme` 拟合相关随机截距，将随机预测量作为偏移交给 `survival::coxph`，在固定系数众数处取加权得分残差，再交给 `survey::svyrecvar` 计算抽样方差。另用 R 估计到的尺度比较影响量和抽样协方差。
+
+非合并重复权重的基准使用 `rescale=TRUE`，方差尺度接近零。Python 和 R 的优化器停在不同的近零尺度，此时逐列系数与固定效应抽样协方差仍在测试容差内。
+
+```sh
+export BIOMED_COXME_REFERENCE_LIB="$PWD/.r-lib/coxme-reference"
+export BIOMED_SVYCOXME_REFERENCE_LIB="$PWD/.r-lib/svycoxme-reference"
+R_LIBS_USER="$BIOMED_SVYCOXME_REFERENCE_LIB:$BIOMED_COXME_REFERENCE_LIB:$PWD/.r-lib" \
+  Rscript --vanilla validation/survey_mixed_cox/oracle.R > /tmp/svycoxme-reference.json
+R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 .venv/bin/python -m pytest -q -W error \
+  tests/test_survey_mixed_cox.py
+```
+
+[Python 方法说明](../../docs/methods/survey-mixed-cox.md) · [CRAN svycoxme 1.0.0](https://cran.r-project.org/web/packages/svycoxme/index.html)

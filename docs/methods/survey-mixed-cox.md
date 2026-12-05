@@ -1,0 +1,22 @@
+# 复杂抽样下的混合效应 Cox 回归
+
+`svycoxme` 将病例加权的高斯混合 Cox 拟合、固定效应得分残差及多阶段 Taylor 方差组合在一起。抽样单位由 `psu` 给出，模型随机截距由 `cluster` 给出，两者可来自不同的分类。抽样分层用 `strata`，模型基线风险分层用 `model_strata`。`start` 支持开放入组时间，`fpc` 采用逐阶段抽样比例，`subset` 从原设计选择亚总体。 [CRAN svycoxme 手册](https://cran.r-project.org/web/packages/svycoxme/refman/svycoxme.html#svycoxme)
+
+```python
+from biomed_parity.survey_mixed_cox import svycoxme
+
+result = svycoxme(
+    stop, event, design, hospital, sampling_weights,
+    start=entry, psu=sampling_units, strata=sampling_strata,
+    model_strata=baseline_strata, fpc=sampling_fractions,
+    subset=domain, ties="efron",
+)
+```
+
+`result.coefficients` 给出固定系数，`result.covariance` 给出抽样方差，`linearized` 给出按原始行序排列的固定效应影响量。`result.fit.covariance` 是加权部分似然提供的模型协方差。可用 `covariance_kernels` 与 `kernel_scales` 拟合相关随机截距。残差自由度为设计自由度减固定系数数目加一。 [相关随机截距方法](coxme-covariance.md)
+
+## 重复权重
+
+已有发布权重表时，先用 `svrepdesign` 构建设计，再调用 `svycoxme_replicates(stop, event, design_matrix, hospital, replicate_design)`。每列重复权重都重拟合模型并排除权重为零的行。结果保留 `replicate_estimates` 和方差中心 `variance_center`。
+
+R 1.0.0 的重复权重入口默认将全样本权重归一到和为 1。指定 `rescale=None` 时归一到均值为 1。合并权重的各列共用第一列的均值归一化，非合并权重先乘全样本权重。混合模型的方差参数和固定系数会随这一归一化变化。Python 另接受 `rescale=False` 使用原始权重。 [抽样重复权重方法](survey-replicates.md) · [R 参考及源代码核验](../../validation/survey_mixed_cox/README.md)
