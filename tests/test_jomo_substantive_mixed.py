@@ -28,6 +28,7 @@ CLUSTER_NOMINAL = json.loads((REFERENCE / "expected-cluster-nominal.json").read_
 CLUSTER_PROBIT = json.loads((REFERENCE / "expected-cluster-probit.json").read_text())
 CLUSTER_PROBIT_HETEROGENEOUS = json.loads((REFERENCE / "expected-cluster-probit-heterogeneous-corrected.json").read_text())
 CLUSTER_ORDINAL = json.loads((REFERENCE / "expected-cluster-ordinal.json").read_text())
+CLUSTER_ORDINAL_HETEROGENEOUS = json.loads((REFERENCE / "expected-cluster-ordinal-heterogeneous-corrected.json").read_text())
 CLUSTER_PARAMETERS = json.loads((REFERENCE / "expected-cluster-parameters.json").read_text())
 
 
@@ -143,8 +144,8 @@ def test_substantive_mixed_matches_saved_jomo_moments(mixed_moments, reference):
     _compare(mixed_moments, reference)
 
 
-def _live_moments(expected=EXPECTED, script="oracle.R", env=None):
-    result = subprocess.run(["Rscript", "--vanilla", str(REFERENCE / script)], check=True, capture_output=True,
+def _live_moments(expected=EXPECTED, script="oracle.R", env=None, args=()):
+    result = subprocess.run(["Rscript", "--vanilla", str(REFERENCE / script), *args], check=True, capture_output=True,
                             text=True, env=env)
     data = json.loads(result.stdout)
     y, x, group = _inputs(data)
@@ -473,14 +474,15 @@ def test_substantive_nominal_cluster_covariates_match_live_jomo(site_nominal_mom
     _compare(site_nominal_moments, reference)
 
 
-@pytest.fixture(scope="module", params=["binomial", "ordinal", "binomial-heterogeneous"])
+@pytest.fixture(scope="module", params=["binomial", "ordinal", "binomial-heterogeneous", "ordinal-heterogeneous"])
 def categorical_site_moments(request):
-    ordinal = request.param == "ordinal"
-    heterogeneous = request.param == "binomial-heterogeneous"
+    ordinal = request.param.startswith("ordinal")
+    heterogeneous = request.param.endswith("heterogeneous")
     reference, script = {
         "binomial": (CLUSTER_PROBIT, "cluster-probit.R"),
         "ordinal": (CLUSTER_ORDINAL, "cluster-ordinal.R"),
-        "binomial-heterogeneous": (CLUSTER_PROBIT_HETEROGENEOUS, "cluster-probit-heterogeneous.R"),
+        "binomial-heterogeneous": (CLUSTER_PROBIT_HETEROGENEOUS, "cluster-heterogeneous.R"),
+        "ordinal-heterogeneous": (CLUSTER_ORDINAL_HETEROGENEOUS, "cluster-heterogeneous.R"),
     }[request.param]
     y, x, cluster = _inputs(reference)
     ids, first, group = np.unique(cluster, return_index=True, return_inverse=True)
@@ -547,13 +549,16 @@ def test_substantive_categorical_outcome_cluster_matches_saved_jomo(categorical_
 def test_substantive_categorical_outcome_cluster_matches_live_jomo(categorical_site_moments):
     moments, expected, script = categorical_site_moments
     env = None
-    if script == "cluster-probit-heterogeneous.R":
+    args = ()
+    if script == "cluster-heterogeneous.R":
         library = os.environ.get("BIOMED_JOMO_LEVEL2_SMC_LIB")
         if not library:
             pytest.skip("set BIOMED_JOMO_LEVEL2_SMC_LIB to the isolated jomo reference library")
         paths = os.pathsep.join(filter(None, (library, os.environ.get("R_LIBS_USER"))))
         env = dict(os.environ, R_LIBS_USER=paths)
-    reference = _live_moments(expected, script, env=env)
+        if expected is CLUSTER_ORDINAL_HETEROGENEOUS:
+            args = ("--ordinal",)
+    reference = _live_moments(expected, script, env=env, args=args)
     np.testing.assert_allclose(np.asarray(reference["data"]["risk"], dtype=float),
                                np.asarray(expected["data"]["risk"], dtype=float), rtol=1e-13, atol=1e-14)
     _compare(moments, reference)

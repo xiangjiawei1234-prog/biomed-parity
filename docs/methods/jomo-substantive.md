@@ -64,7 +64,7 @@ result = impute_substantive_mixed(
 
 Python 默认贯穿整条链更新层级自由度。`restart_covariate_residual_df=True` 可复现 R 在烧入结束后及相邻保留抽样之间重新使用初始自由度的规则。高斯随机斜率参考数据含高、低两个簇内暴露方差组，并同时核对 CRAN 原版和保存自由度状态的隔离构建。 [簇特异残差 R 基准](../../validation/jomo_substantive_mixed/README.md#簇特异协变量残差)
 
-Python 默认先从边缘分布更新自由度，再据此抽取尺度矩阵。`covariate_residual_scale_update="previous_df"` 可回放原版 R 先按旧自由度抽尺度的顺序。用于对照该顺序的二项长链出现了极端暴露抽样，合并蒙特卡洛标准误也随之增大。采用默认顺序与隔离 R 基准对照，含簇级风险的 23 项预测和后验量均在 4 个合并蒙特卡洛标准误内。 [二项异质残差与簇级协变量基准](../../validation/jomo_substantive_mixed/README.md#簇级协变量与异质残差)
+Python 默认先从边缘分布更新自由度，再据此抽取尺度矩阵。`covariate_residual_scale_update="previous_df"` 可回放原版 R 先按旧自由度抽尺度的顺序。用于对照该顺序的二项长链出现了极端暴露抽样，合并蒙特卡洛标准误也随之增大。采用默认顺序与隔离 R 基准对照，含簇级风险的二项 23 项和序数 29 项预测及后验量均在 4 个合并蒙特卡洛标准误内。 [异质残差与簇级协变量基准](../../validation/jomo_substantive_mixed/README.md#簇级协变量与异质残差)
 
 ### 簇级协变量
 

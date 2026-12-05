@@ -48,3 +48,25 @@
 @@ -480 +480 @@
 -      if (is.null(a.prior)) a.prior=a.start
 +      if (is.null(a.prior)) a.prior=a.start + 0
+--- a/R/jomo.clmm.R
++++ b/R/jomo.clmm.R
+@@ -478 +478 @@
+-    if (is.null(a.prior)) a.prior=a.start
++    if (is.null(a.prior)) a.prior=a.start + 0
+--- a/R/jomo.clmm.MCMCchain.R
++++ b/R/jomo.clmm.MCMCchain.R
+@@ -475 +475 @@
+-    if (is.null(a.prior)) a.prior=a.start
++    if (is.null(a.prior)) a.prior=a.start + 0
+@@ -597 +597,3 @@
+-    dimnames(omegapost)[1] <- list(cnamycomp)
++    residual_names <- if (meth == "common") cnamycomp else
++      paste(cnamycomp, rep(previous_levels_clus, each = length(cnamycomp)), sep = ".")
++    dimnames(omegapost)[1] <- list(residual_names)
+@@ -799,5 +801 @@
+-    if (meth=="random") {
+-      dimnames(omegapost)[1] <- list(paste(rep(cnamycomp, nrow(u.start)),rep(previous_levels_clus,each=ncol(omegapost))))
+-    } else  {
+-      dimnames(omegapost)[1] <- list(cnamycomp)
+-    }
++    dimnames(omegapost)[1] <- list(residual_names)
