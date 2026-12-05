@@ -1,0 +1,60 @@
+base <- commandArgs(trailingOnly = TRUE)
+if (!length(base)) base <- "validation/coxme_covariance/expected-random-design.json"
+reference <- jsonlite::fromJSON(base)
+data <- as.data.frame(reference$data)
+data$site <- factor(data$site)
+data$lab <- factor(data$lab)
+site_index <- as.integer(data$site)
+site_design <- model.matrix(~ site - 1, data)
+random_design <- cbind(site_design, site_design * data$x, model.matrix(~ lab - 1, data))
+labels <- reference$labels
+colnames(random_design) <- labels
+data <- cbind(data, random_design)
+data$patient <- seq_len(nrow(data))
+data$sample_stratum <- 1L + (site_index - 1L) %/% 7L
+data$psu_total <- 10L
+data$person_total <- 25L
+data$sample_weight <- .85 + .1 * data$x + .09 * (site_index %% 4L) + .16 * (data$z > 0)
+data$in_domain <- data$patient %% 7L != 0L
+
+variance <- c(1.15, .7)
+kernels <- lapply(1:2, function(k) structure(reference$kernels[k, , ], dimnames = list(labels, labels)))
+varlist <- coxme::coxmeMlist(kernels)
+random_term <- paste0("(", paste(labels, collapse = " + "), " | 1)")
+formula <- reformulate(c("x", "z", "offset(known_offset)", random_term), "survival::Surv(entry, time, event)")
+control <- coxme::coxme.control(eps = 1e-11, toler.chol = 1e-12, optpar = list(method = "BFGS", control = list(reltol = 1e-9)))
+design <- survey::svydesign(ids = ~site + patient, strata = ~sample_stratum, weights = ~sample_weight,
+                            fpc = ~psu_total + person_total, data = data, nest = TRUE)
+domain <- design[data$in_domain, ]
+frame <- data[data$in_domain, ]
+frame$case_weight <- frame$sample_weight / mean(frame$sample_weight)
+fit <- coxme::coxme(formula, frame, weights = case_weight, varlist = varlist, vfixed = variance, control = control, ties = "breslow")
+frame$conditional_offset <- frame$known_offset + predict(fit, type = "lp") - drop(as.matrix(frame[c("x", "z")]) %*% coef(fit))
+fixed_at_mode <- survival::coxph(survival::Surv(entry, time, event) ~ x + z + offset(conditional_offset), frame,
+                                weights = case_weight, init = coef(fit), control = survival::coxph.control(iter.max = 0), ties = "breslow")
+influence <- residuals(fixed_at_mode, type = "score", weighted = TRUE) %*% vcov(fit)
+linearized <- matrix(0, nrow(data), ncol(influence))
+linearized[data$in_domain, ] <- influence
+taylor <- list(beta = unname(coef(fit)), covariance = unname(survey::svyrecvar(influence, domain$cluster, domain$strata, domain$fpc)),
+               naive_covariance = unname(vcov(fit)), linearized = linearized, design_df = survey::degf(domain),
+               random = unname(coxme::ranef(fit)[[1L]]))
+
+factors <- vapply(seq_len(7L), function(i) {
+    removed <- ((i + 2L * data$sample_stratum) %% 7L) + 1L + 7L * (data$sample_stratum - 1L)
+    ifelse(site_index == removed, 0, 7/6)
+}, numeric(nrow(data)))
+scale <- 6/7
+rscales <- rep(1, ncol(factors))
+rep_design <- survey::svrepdesign(data = data, weights = ~sample_weight, repweights = factors * data$sample_weight,
+                                  scale = scale, rscales = rscales, type = "other", combined.weights = TRUE, mse = TRUE)
+rep_call <- substitute(svycoxme::svycoxme(model, rep_design, varlist = varlist, vfixed = variance, return.replicates = TRUE,
+                                           rescale = NULL, control = control, ties = "breslow", multicore = FALSE),
+                       list(model = call("~", formula[[2L]], formula[[3L]])))
+rep_fit <- eval(rep_call)
+replicate <- list(beta = unname(coef(rep_fit)), covariance = unname(vcov(rep_fit)), estimates = unname(rep_fit$replicates),
+                  residual_df = rep_fit$degf.resid)
+columns <- c("patient", "sample_stratum", "psu_total", "person_total", "sample_weight", "in_domain")
+cat(jsonlite::toJSON(list(R = as.character(getRversion()), survey = as.character(packageVersion("survey")),
+    svycoxme = as.character(packageVersion("svycoxme")), design = as.list(data[columns]), kernel_scales = variance,
+    taylor = taylor, replicate = replicate, factors = factors, scale = scale, rscales = rscales),
+    auto_unbox = TRUE, digits = 17, pretty = TRUE), "\n", sep = "")

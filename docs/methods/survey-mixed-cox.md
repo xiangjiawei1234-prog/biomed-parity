@@ -17,6 +17,8 @@ result = svycoxme(
 
 Taylor 与重复权重入口都支持 `offset=`，按原设计行传入已知对数风险。Taylor 得分残差在含偏移量的风险集中计算。对应的 R 方差对照使用 `survival::coxph` 的得分残差和 `survey::svyrecvar`。 [含偏移的抽样基准](../../validation/survey_mixed_cox/README.md)
 
+两个入口都可用 `cluster=None` 和 `random_design=` 指定随机斜率或交叉效应。`random_effect_ids` 标记设计列，`covariance_kernels` 按设计列排列。亚总体与重复权重只筛选设计行，保留完整核矩阵以维持各随机效应间的相关性。 [显式随机设计](coxme-covariance.md#相关斜率与交叉效应) · [复杂抽样对照](../../validation/survey_mixed_cox/random-design.R)
+
 ## 重复权重
 
 已有发布权重表时，先用 `svrepdesign` 构建设计，再调用 `svycoxme_replicates(stop, event, design_matrix, hospital, replicate_design)`。每列重复权重都重拟合模型并排除权重为零的行。结果保留 `replicate_estimates` 和方差中心 `variance_center`。

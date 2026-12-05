@@ -47,6 +47,8 @@ Cox 快照 `da604d6` 完成 2,831 项实时对照，跳过 24 项绘图测试。
 
 复杂抽样混合 Cox 快照 `f3c3bf6` 完成 2,864 项实时对照，跳过 24 项绘图测试。主要和最低依赖环境各通过 2,662 项默认测试，跳过 226 项。wheel 和源码包均构建成功。wheel 在最低依赖环境独立安装后通过 14 项 Cox 检查，包含两套混合效应 R 参考。附加病例权重快照 `62b7b84` 在两套环境各通过 7 项复杂抽样混合 Cox 检查，含实时 R 对照。
 
+含异质簇级 probit 插补的快照 `727dc00` 完成 2,869 项实时对照，跳过 24 项绘图测试。主要和最低依赖环境各通过 2,665 项默认测试，跳过 228 项。wheel 和源码包均已构建。
+
 将 CRAN 的 metafor 5.2-1 安装在独立 R 库后，八个 Meta 分析实时测试全部通过，涵盖抽样协方差、影响诊断、多层和多结局回归、预测、随机斜率、空间距离和区间。仓库内的原始参考快照保留记录的 metafor 5.0-1 版本。 [CRAN 版本](https://cran.r-project.org/web/packages/metafor/index.html)
 
 ## 方法对照
@@ -125,6 +127,7 @@ Cox 快照 `da604d6` 完成 2,831 项实时对照，跳过 24 项绘图测试。
 | [复杂抽样混合 Cox](methods/survey-mixed-cox.md) | svycoxme 1.0.0、coxme 2.2-22、survey 4.5 | 两阶段 Taylor、亚总体、附加病例权重、两类重复权重、分层模型影响量和相关随机截距。主要和最低依赖环境各通过 7 项检查，含实时 R |
 | [混合 Cox 的已知偏移](methods/coxme-covariance.md) | coxme 2.2-22、survival 3.8-6、svycoxme 1.0.0、survey 4.5 | 两套环境各通过 19 项常规与复杂抽样混合 Cox 检查，含偏移的零模型、Taylor 与重复权重。共享风险集另通过 129 项 Cox 和多状态回归 |
 | [混合 Cox 的显式随机设计](methods/coxme-covariance.md#相关斜率与交叉效应) | coxme 2.2-22 `coxmeMlist` | 相关中心随机截距及斜率、交叉实验室效应和核重排。两套环境各通过 22 项常规与复杂抽样混合 Cox 检查，含实时 R |
+| [显式随机设计的复杂抽样混合 Cox](methods/survey-mixed-cox.md) | coxme 2.2-22、svycoxme 1.0.0、survey 4.5 | 含相关中心随机斜率及交叉实验室效应的 Taylor 亚总体与整簇复制。两套环境各通过 25 项混合 Cox 检查，含实时 R |
 | [字符分类插补](methods/chained-imputation.md#字符分类变量) | mice 3.20.0 | 二分类和有序结局各 600 份插补，同时核对声明顺序、初始化和被动回调 |
 | [插补链收敛诊断](methods/chained-imputation.md#收敛诊断) | mice 3.20.0、rstan 2.32.7 | 核对四条链在 13 轮的累积自相关和折叠分链 R-hat，含常量与缺失值 |
 | [非随机缺失插补](methods/mnar-imputation.md) | mice 3.19.0 | 3 组连续和二元偏移，对照抽样均值及固定种子下偏移的作用 |

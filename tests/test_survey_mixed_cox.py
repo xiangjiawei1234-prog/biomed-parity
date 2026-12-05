@@ -12,6 +12,9 @@ from biomed_parity.survey_replicates import svrepdesign
 
 REFERENCE = Path(__file__).resolve().parents[1] / "validation" / "survey_mixed_cox"
 EXPECTED = json.loads((REFERENCE / "expected.json").read_text())
+RANDOM_DESIGN_SOURCE = REFERENCE.with_name("coxme_covariance") / "expected-random-design.json"
+RANDOM_DESIGN = json.loads(RANDOM_DESIGN_SOURCE.read_text())
+CROSSED = json.loads((REFERENCE / "expected-random-design.json").read_text())
 CASES = ("taylor", "counting", "analytic", "combined", "uncombined", "stratified", "offset_taylor", "offset_replicates")
 
 
@@ -78,16 +81,72 @@ def test_svycoxme_matches_saved_r(fits, case):
     _check(fits[case], EXPECTED, case)
 
 
-@pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="set BIOMED_R_PARITY=1")
-def test_svycoxme_matches_live_r(fits):
+def _live_survey_reference(script, source):
     library = os.environ.get("BIOMED_SVYCOXME_REFERENCE_LIB")
     if not library:
         pytest.skip("set BIOMED_SVYCOXME_REFERENCE_LIB to the svycoxme R library")
     paths = os.pathsep.join(filter(None, (library, os.environ.get("BIOMED_COXME_REFERENCE_LIB"),
                                            os.environ.get("R_LIBS_USER"))))
-    source = REFERENCE.with_name("coxme_covariance") / "expected.json"
-    result = subprocess.run(["Rscript", "--vanilla", str(REFERENCE / "oracle.R"), str(source)], check=True,
+    result = subprocess.run(["Rscript", "--vanilla", str(REFERENCE / script), str(source)], check=True,
                             capture_output=True, text=True, env=dict(os.environ, R_LIBS_USER=paths))
-    reference = json.loads(result.stdout)
+    return json.loads(result.stdout)
+
+
+@pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="set BIOMED_R_PARITY=1")
+def test_svycoxme_matches_live_r(fits):
+    reference = _live_survey_reference("oracle.R", REFERENCE.with_name("coxme_covariance") / "expected.json")
     for case in CASES:
         _check(fits[case], reference, case)
+
+
+@pytest.fixture(scope="module")
+def crossed_survey_fits():
+    data = RANDOM_DESIGN["data"]
+    metadata = CROSSED["design"]
+    x = np.column_stack((data["x"], data["z"]))
+    sites, site_code = np.unique(data["site"], return_inverse=True)
+    labs, lab_code = np.unique(data["lab"], return_inverse=True)
+    site_design = np.eye(len(sites))[site_code]
+    random_design = np.column_stack((site_design, site_design * x[:, :1], np.eye(len(labs))[lab_code]))
+    args = (data["time"], data["event"], x, None)
+    options = dict(random_design=random_design, random_effect_ids=RANDOM_DESIGN["labels"], start=data["entry"],
+                   covariance_kernels=RANDOM_DESIGN["kernels"], kernel_scales=CROSSED["kernel_scales"],
+                   offset=data["known_offset"], ties="breslow")
+    weight = np.asarray(metadata["sample_weight"])
+    psu = np.column_stack((site_code, metadata["patient"]))
+    fpc = np.column_stack((7 / np.asarray(metadata["psu_total"]), 18 / np.asarray(metadata["person_total"])))
+    taylor = svycoxme(*args, weight, psu=psu, strata=metadata["sample_stratum"], fpc=fpc,
+                       subset=metadata["in_domain"], **options)
+    repweights = np.asarray(CROSSED["factors"]) * weight[:, None]
+    design = svrepdesign(repweights, weight, type="other", combined_weights=True, mse=True,
+                         scale=CROSSED["scale"], rscales=CROSSED["rscales"])
+    replicate = svycoxme_replicates(*args, design, rescale=None, **options)
+    return {"taylor": taylor, "replicate": replicate}
+
+
+def _check_crossed(fit, reference, method):
+    expected = reference[method]
+    assert fit.fit.random_effect_ids == tuple(RANDOM_DESIGN["labels"])
+    np.testing.assert_allclose(fit.coefficients, expected["beta"], atol=1e-8, rtol=0)
+    np.testing.assert_allclose(fit.covariance, expected["covariance"], atol=1e-8, rtol=0)
+    if method == "taylor":
+        assert fit.design_df == expected["design_df"]
+        np.testing.assert_array_equal(fit.included, reference["design"]["in_domain"])
+        np.testing.assert_allclose(fit.linearized, expected["linearized"], atol=1e-8, rtol=0)
+        np.testing.assert_allclose(fit.fit.covariance, expected["naive_covariance"], atol=1e-8, rtol=0)
+        np.testing.assert_allclose(fit.fit.random_effects, expected["random"], atol=1e-8, rtol=0)
+    else:
+        assert fit.residual_df == expected["residual_df"]
+        np.testing.assert_allclose(fit.replicate_estimates, expected["estimates"], atol=1e-8, rtol=0)
+
+
+@pytest.mark.parametrize("method", ["taylor", "replicate"])
+def test_crossed_survey_cox_matches_saved_r(crossed_survey_fits, method):
+    _check_crossed(crossed_survey_fits[method], CROSSED, method)
+
+
+@pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="set BIOMED_R_PARITY=1")
+def test_crossed_survey_cox_matches_live_r(crossed_survey_fits):
+    reference = _live_survey_reference("random-design.R", RANDOM_DESIGN_SOURCE)
+    for method, fit in crossed_survey_fits.items():
+        _check_crossed(fit, reference, method)

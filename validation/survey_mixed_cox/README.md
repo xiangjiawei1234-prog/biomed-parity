@@ -6,6 +6,8 @@
 
 原版 `svycoxme` 的 Taylor 得分使用 `coxme` 对象中仅含固定与随机效应的 `linear.predictor`。加入已知偏移的 Taylor 对照在 `survival::coxph` 中合并随机效应和已知偏移，再以 `svyrecvar` 验证抽样协方差。含偏移的合并重复权重使用原版 `svycoxme` 重拟合，在两边固定随机效应方差为 0.65 以核对各列系数和权重归一化。 [R 参考脚本](oracle.R)
 
+显式随机设计场景有 14 个中心、5 个交叉实验室和 252 行，Taylor 亚总体保留 216 行。两个核共同编码中心截距、中心随机斜率和实验室效应，固定尺度分别为 1.15 和 0.70。Taylor 对照复算影响量及两阶段方差。重复权重每列删去两座中心的整簇记录，逐列与 `svycoxme` 的系数最大绝对差为 `3.6e-13`。 [显式设计 R 脚本](random-design.R) · [参考输出](expected-random-design.json)
+
 非合并重复权重的基准使用 `rescale=TRUE`，方差尺度接近零。Python 和 R 的优化器停在不同的近零尺度，此时逐列系数与固定效应抽样协方差仍在测试容差内。
 
 ```sh
