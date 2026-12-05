@@ -1,0 +1,38 @@
+# 高斯混合效应 Cox 回归
+
+多中心或家系生存分析可用高斯随机效应表示同簇或相关簇的风险差异。`coxme_covariance` 迁移 `coxme::coxme` 和 `coxmeMlist` 的相关随机截距路径，使用给定的一个或多个协方差核。每个核可使用指定尺度，也可用拉普拉斯积分部分似然估计尺度。支持右删失记录、开放入组区间、分层基线、正病例权重，以及 Breslow 和 Efron 并列规则。 [coxme 方法手册](https://cran.r-project.org/web/packages/coxme/refman/coxme.html#coxme) · [协方差核接口](https://cran.r-project.org/web/packages/coxme/refman/coxme.html#coxmeMlist)
+
+```python
+from biomed_parity.coxme_covariance import coxme_covariance
+
+fit = coxme_covariance(
+    stop, event, design, site, [family_covariance, independent_covariance],
+    cluster_order=site_ids,
+    kernel_scales=[None, .25],
+    start=entry,
+    strata=cohort,
+    weights=case_weights,
+    ties="efron",
+)
+```
+
+固定效应设计省略截距。核矩阵行列使用 `cluster_order`，省略时取排序后的簇标签。`kernel_scales` 的每个 `None` 对应一个待估参数。模型的随机效应协方差为各核乘以相应尺度后求和。`coefficients` 和 `covariance` 给出固定系数及其协方差，`random_effects` 是按 `cluster_ids` 排列的条件后验众数，`linear_predictor` 包含每行固定与随机贡献。`integrated_log_likelihood` 用于比较方差结构；`partial_log_likelihood` 与 R 的 `logLik(type="penalized")` 字段对应，实际的惩罚后值另由 `penalized_log_likelihood` 返回。 [coxme 对象及似然说明](https://cran.r-project.org/web/packages/coxme/refman/coxme.html#coxme.object)
+
+## 独立分组随机效应
+
+SurPyval 0.31 的 `CoxMixedEffects` 可用于普通分组随机截距、相关随机斜率、嵌套随机效应，以及使用 Efron 并列规则的延迟入组。四个本地 R 对照的固定系数最大绝对差为 `2.1e-6`，并核对了固定协方差、随机效应协方差和随机效应众数。SurPyval 的 `log_likelihood_fitted` 对应 R 的 `logLik(type="penalized")`。R 的相关随机斜率摘要在对角线报告方差，在非对角线报告相关系数，比较前先转换成协方差。 [SurPyval 变更记录](https://surpyval.readthedocs.io/en/latest/changelog.html) · [候选对照](../../validation/coxme_covariance/candidate-results.json)
+
+```python
+from surpyval import CoxMixedEffects
+from surpyval.univariate.regression.frailty.cox_mixed_effects import RandomEffect
+
+fit = CoxMixedEffects.fit(
+    stop, design, c=1 - event, tl=entry,
+    random_effects=[RandomEffect(site, slopes=[0], name="site")],
+    tie_method="efron",
+)
+```
+
+`interlace-lme` 0.3.2 在相同随机斜率案例中，固定系数最大绝对差为 0.112，该版本的公式入口拒绝三列 `Surv(start, stop, event)`。其结果保存在同一候选对照中。 [interlace 项目文档](https://heliopais.github.io/interlace/index.html) · [候选对照](../../validation/coxme_covariance/candidate-results.json)
+
+相关核与随机斜率的组合、较大稀疏核、`coxme` 的蒙特卡洛拉普拉斯误差修正和 `lmekin` 仍待扩展。 [本地复验](../../validation/coxme_covariance/README.md)

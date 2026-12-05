@@ -1,0 +1,66 @@
+{
+  "versions": {
+    "surpyval": "0.31",
+    "interlace-lme": "0.3.2",
+    "numpy": "2.5.5",
+    "scipy": "1.18.1"
+  },
+  "surpyval": {
+    "intercept": {
+      "max_coefficient_difference": 1.257222131956226e-08,
+      "max_fixed_covariance_difference": 8.21147143337253e-11,
+      "integrated_likelihood_difference": 5.5933924159035087e-11,
+      "partial_likelihood_difference": -1.213943960465258e-06,
+      "penalized_likelihood_difference": -5.059350314695621e-06,
+      "max_random_covariance_difference": 6.632669280470793e-07,
+      "max_random_mode_difference": 2.4686391375539074e-07
+    },
+    "slope": {
+      "max_coefficient_difference": 2.0728772149314345e-06,
+      "max_fixed_covariance_difference": 6.472851667368995e-07,
+      "integrated_likelihood_difference": 5.497895472217351e-09,
+      "partial_likelihood_difference": -0.0002703818893223797,
+      "penalized_likelihood_difference": -0.000285960497421911,
+      "max_random_covariance_difference": 2.4141433668179585e-05,
+      "max_random_mode_difference": 2.439406127985322e-05
+    },
+    "efron_entry": {
+      "max_coefficient_difference": 3.0774326015281517e-07,
+      "max_fixed_covariance_difference": 1.4610767734568597e-09,
+      "integrated_likelihood_difference": 3.8403413782361895e-10,
+      "partial_likelihood_difference": -2.309749174855824e-05,
+      "penalized_likelihood_difference": -9.868194820228382e-05,
+      "max_random_covariance_difference": 1.3712157138190406e-05,
+      "max_random_mode_difference": 4.872220332963195e-06
+    },
+    "nested": {
+      "max_coefficient_difference": 3.0477414492136035e-07,
+      "max_fixed_covariance_difference": 5.061271480741314e-08,
+      "integrated_likelihood_difference": 0.00013319776667231054,
+      "partial_likelihood_difference": -0.0008024352505344723,
+      "penalized_likelihood_difference": -0.0003347539259266341,
+      "max_random_covariance_difference": 1.0372156234783603e-05,
+      "max_random_mode_difference": 2.2922211237870872e-05
+    }
+  },
+  "interlace-lme": {
+    "intercept": {
+      "converged": true,
+      "max_coefficient_difference": 0.0014578091252922531,
+      "integrated_likelihood_difference": -1.513111360896346
+    },
+    "slope": {
+      "converged": true,
+      "max_coefficient_difference": 0.11166314822633314,
+      "integrated_likelihood_difference": -8.70520484669737
+    },
+    "efron_entry": {
+      "error": "Expected 'Surv(time, event) ~ ...' formula, got: 'Surv(start, stop, event) ~ x + z'"
+    },
+    "nested": {
+      "converged": true,
+      "max_coefficient_difference": 0.014732219272819369,
+      "integrated_likelihood_difference": -23.627849654855936
+    }
+  }
+}

@@ -57,8 +57,8 @@ class _RiskSets:
             rows = self.design[left:right]
             row_risk = risk[left:right]
             risk_sum += row_risk.sum()
-            risk_first += row_risk @ rows
-            risk_second += rows.T @ (row_risk[:, None] * rows)
+            risk_first += np.einsum("n,ni->i", row_risk, rows)
+            risk_second += np.einsum("n,ni,nj->ij", row_risk, rows, rows)
             if self.entry is not None:
                 start, end = self.entry.removed_offsets[index:index + 2]
                 leaving = self.entry.descending_rows[start:end]
@@ -66,8 +66,8 @@ class _RiskSets:
                     leaving_risk = risk[leaving]
                     leaving_design = self.design[leaving]
                     risk_sum -= leaving_risk.sum()
-                    risk_first -= leaving_risk @ leaving_design
-                    risk_second -= leaving_design.T @ (leaving_risk[:, None] * leaving_design)
+                    risk_first -= np.einsum("n,ni->i", leaving_risk, leaving_design)
+                    risk_second -= np.einsum("n,ni,nj->ij", leaving_risk, leaving_design, leaving_design)
             death = self.status[left:right]
             number_deaths = int(death.sum())
             if not number_deaths:
@@ -76,16 +76,16 @@ class _RiskSets:
             death_rows = rows[death]
             death_risk = row_risk[death]
             total_weight = death_weight.sum()
-            likelihood += death_weight @ eta[left:right][death]
-            score += death_weight @ death_rows
+            likelihood += np.dot(death_weight, eta[left:right][death])
+            score += np.einsum("n,ni->i", death_weight, death_rows)
 
             if ties == "efron" and number_deaths > 1:
                 fractions = np.arange(number_deaths) / number_deaths
                 denominators = risk_sum - fractions * death_risk.sum()
                 means = (
-                    risk_first - fractions[:, None] * (death_risk @ death_rows)
+                    risk_first - fractions[:, None] * np.einsum("n,ni->i", death_risk, death_rows)
                 ) / denominators[:, None]
-                death_second = death_rows.T @ (death_risk[:, None] * death_rows)
+                death_second = np.einsum("n,ni,nj->ij", death_risk, death_rows, death_rows)
                 seconds = (
                     risk_second - fractions[:, None, None] * death_second
                 ) / denominators[:, None, None]
@@ -98,7 +98,7 @@ class _RiskSets:
             likelihood -= total_weight * (np.log(denominators).mean() + shift)
             average_mean = means.mean(axis=0)
             score -= total_weight * average_mean
-            information += total_weight * (seconds.mean(axis=0) - means.T @ means / len(means))
+            information += total_weight * (seconds.mean(axis=0) - np.einsum("ni,nj->ij", means, means) / len(means))
 
             if linearize:
                 increments = (total_weight / len(fractions)) / denominators

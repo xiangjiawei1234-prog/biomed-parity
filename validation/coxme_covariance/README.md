@@ -1,0 +1,23 @@
+# 混合效应 Cox 参考数据
+
+基准含 432 条随访和 24 个中心。R 4.5.3 使用 `coxme` 2.2-22 和 `survival` 3.8-6。原生实现对照固定与估计的单核、两个同时估计的核、含延迟入组的 Efron 并列事件，以及分层和病例加权的组合。各组核对固定系数、固定协方差、尺度、随机效应众数、线性预测量和三种部分似然量。核心对照同时检查零模型、协方差核重排和时间原点平移。 [原始 R 参考](oracle.R)
+
+分层加权场景中，两端最优尺度相差约 `1.16e-4`，积分部分对数似然相差约 `1.2e-8`。固定为 R 估计的尺度再比较条件拟合后，部分似然及惩罚部分似然分别相差小于 `1e-7`。单核、多核及指定尺度场景也使用这一对照方式，分别核验方差参数优化与条件估计。
+
+```sh
+export BIOMED_COXME_REFERENCE_LIB="$PWD/.r-lib/coxme-reference"
+R_LIBS_USER="$BIOMED_COXME_REFERENCE_LIB:$PWD/.r-lib" Rscript --vanilla \
+  validation/coxme_covariance/oracle.R > /tmp/coxme-reference.json
+R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 .venv/bin/python -m pytest -q -W error \
+  tests/test_coxme_covariance.py
+```
+
+`BIOMED_COXME_REFERENCE_LIB` 指向安装了 CRAN `coxme` 2.2-22 的 R 库。候选工具在独立 Python 3.12 环境运行，版本和逐项误差写入 [candidate-results.json](candidate-results.json)。
+
+```sh
+OPENBLAS_NUM_THREADS=1 uv run --isolated --no-project --python 3.12 \
+  --with surpyval==0.31 --with interlace-lme==0.3.2 \
+  python validation/coxme_covariance/compare_candidates.py
+```
+
+[Python 方法说明](../../docs/methods/coxme-covariance.md) · [CRAN coxme 软件包](https://cran.r-project.org/web/packages/coxme/index.html)

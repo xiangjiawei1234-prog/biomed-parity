@@ -92,6 +92,24 @@
         "不同删失机制、大样本性能及公式接口"
       ]
     },
+    "coxme-mixed-cox": {
+      "status": "native_and_adoption_validated",
+      "covered": [
+        "单个或多个协方差核定义的相关簇随机截距，含给定及估计尺度",
+        "右删失、延迟入组、Breslow 和 Efron 并列、分层及病例权重",
+        "固定系数和协方差、随机效应众数、线性预测、积分和惩罚部分似然",
+        "SurPyval 的独立分组截距、相关随机斜率、嵌套及延迟入组，含 R 摘要字段转换"
+      ],
+      "evidence": [
+        "docs/methods/coxme-covariance.md",
+        "validation/coxme_covariance/expected.json",
+        "validation/coxme_covariance/candidate-results.json"
+      ],
+      "remaining": [
+        "已知协方差核和随机斜率组合、稀疏核、更一般的交叉协方差结构及偏移量",
+        "蒙特卡洛拉普拉斯修正、推断与外部预测接口，以及 lmekin"
+      ]
+    },
     "riskregression-competing-score": {
       "status": "native_validated",
       "covered": [
