@@ -26,6 +26,7 @@ DF_CONTINUED = json.loads((REFERENCE / "expected-df-continued.json").read_text()
 CLUSTER_COVARIATES = json.loads((REFERENCE / "expected-cluster-covariates.json").read_text())
 CLUSTER_NOMINAL = json.loads((REFERENCE / "expected-cluster-nominal.json").read_text())
 CLUSTER_PROBIT = json.loads((REFERENCE / "expected-cluster-probit.json").read_text())
+CLUSTER_PROBIT_HETEROGENEOUS = json.loads((REFERENCE / "expected-cluster-probit-heterogeneous-corrected.json").read_text())
 CLUSTER_ORDINAL = json.loads((REFERENCE / "expected-cluster-ordinal.json").read_text())
 CLUSTER_PARAMETERS = json.loads((REFERENCE / "expected-cluster-parameters.json").read_text())
 
@@ -292,6 +293,8 @@ def test_substantive_heterogeneous_alias_and_restart():
     np.testing.assert_array_equal(reference.covariate_residual_degrees, alias.covariate_residual_degrees)
     restarted = draw(replace(settings, restart_covariate_residual_df=True))
     assert not np.array_equal(reference.covariate_residual_degrees, restarted.covariate_residual_degrees)
+    previous = draw(replace(settings, covariate_residual_scale_update="previous_df"))
+    assert not np.array_equal(reference.covariate_residual_covariance, previous.covariate_residual_covariance)
 
 
 @pytest.mark.parametrize("reference", [HETEROGENEOUS, DF_CONTINUED], ids=["cran", "continued-df"])
@@ -470,11 +473,15 @@ def test_substantive_nominal_cluster_covariates_match_live_jomo(site_nominal_mom
     _compare(site_nominal_moments, reference)
 
 
-@pytest.fixture(scope="module", params=["binomial", "ordinal"])
+@pytest.fixture(scope="module", params=["binomial", "ordinal", "binomial-heterogeneous"])
 def categorical_site_moments(request):
-    family = request.param
-    ordinal = family == "ordinal"
-    reference = CLUSTER_ORDINAL if ordinal else CLUSTER_PROBIT
+    ordinal = request.param == "ordinal"
+    heterogeneous = request.param == "binomial-heterogeneous"
+    reference, script = {
+        "binomial": (CLUSTER_PROBIT, "cluster-probit.R"),
+        "ordinal": (CLUSTER_ORDINAL, "cluster-ordinal.R"),
+        "binomial-heterogeneous": (CLUSTER_PROBIT_HETEROGENEOUS, "cluster-probit-heterogeneous.R"),
+    }[request.param]
     y, x, cluster = _inputs(reference)
     ids, first, group = np.unique(cluster, return_index=True, return_inverse=True)
     risk = np.asarray(reference["data"]["risk"], dtype=float)
@@ -490,9 +497,11 @@ def categorical_site_moments(request):
         return matrix[:, 1:] if ordinal else matrix
 
     result = impute_substantive_mixed(
-        y, x, cluster, design, _random, cluster_covariates=x2, family=family,
+        y, x, cluster, design, _random, cluster_covariates=x2, family="ordinal" if ordinal else "binomial",
         outcome_levels=levels if ordinal else None, category_levels={1: [0, 1]},
-        options=SubstantiveMixedOptions(burn_in=3500, thin=45), m=288, seed=9367 if ordinal else 9375,
+        options=SubstantiveMixedOptions(burn_in=3500, thin=45,
+                                        covariate_residual_covariance="random" if heterogeneous else "common"),
+        m=288, seed=9367 if ordinal else 9375,
     )
     np.testing.assert_array_equal(result.residual_variance, np.ones(len(result.outcomes)))
     np.testing.assert_array_equal(result.outcomes[:, ~missing_y], np.broadcast_to(y[~missing_y], (288, (~missing_y).sum())))
@@ -513,6 +522,12 @@ def categorical_site_moments(request):
         (event * repeated)[:, missing_risk & ~missing_y].mean(axis=1),
     )
     parameters = (result.coefficients,)
+    if heterogeneous:
+        high = cluster % 2 == 0
+        predictions += tuple((exposure[:, missing_exposure & stratum] ** 2).mean(axis=1) for stratum in (high, ~high))
+        residual = result.covariate_residual_covariance[:, :, 0, 0]
+        assert residual[:, ids % 2 == 0].mean() > residual[:, ids % 2 != 0].mean()
+        assert (result.covariate_residual_degrees > 3).all()
     if ordinal:
         assert (np.diff(result.thresholds, axis=1) > 0).all()
         predictions += tuple((result.outcomes[:, missing_y] == level).mean(axis=1) for level in levels)
@@ -520,7 +535,7 @@ def categorical_site_moments(request):
     covariance = result.random_covariance
     return (_batch_moments(np.column_stack((*predictions, *parameters, covariance[:, 0, 0],
                                             covariance[:, 0, 1], covariance[:, 1, 1]))),
-            reference, "cluster-ordinal.R" if ordinal else "cluster-probit.R")
+            reference, script)
 
 
 def test_substantive_categorical_outcome_cluster_matches_saved_jomo(categorical_site_moments):
@@ -531,7 +546,14 @@ def test_substantive_categorical_outcome_cluster_matches_saved_jomo(categorical_
 @pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="set BIOMED_R_PARITY=1")
 def test_substantive_categorical_outcome_cluster_matches_live_jomo(categorical_site_moments):
     moments, expected, script = categorical_site_moments
-    reference = _live_moments(expected, script)
+    env = None
+    if script == "cluster-probit-heterogeneous.R":
+        library = os.environ.get("BIOMED_JOMO_LEVEL2_SMC_LIB")
+        if not library:
+            pytest.skip("set BIOMED_JOMO_LEVEL2_SMC_LIB to the isolated jomo reference library")
+        paths = os.pathsep.join(filter(None, (library, os.environ.get("R_LIBS_USER"))))
+        env = dict(os.environ, R_LIBS_USER=paths)
+    reference = _live_moments(expected, script, env=env)
     np.testing.assert_allclose(np.asarray(reference["data"]["risk"], dtype=float),
                                np.asarray(expected["data"]["risk"], dtype=float), rtol=1e-13, atol=1e-14)
     _compare(moments, reference)

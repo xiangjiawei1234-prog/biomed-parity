@@ -1,0 +1,50 @@
+--- a/src/jomo2hrsmcC.c
++++ b/src/jomo2hrsmcC.c
+@@ -19 +19 @@
+-double maxx,maxim,maxim2, *sumxy, *sumxi, *uj, *xi, *ziu, *incrxx, *incrxy, *newu, *mu3,  *mu4, *help7, *invomega4, *newomega2,*missing2, *Y2red, *X2red, *impsub;
++double maxx=1,maxim,maxim2, *sumxy, *sumxi, *uj, *xi, *ziu, *incrxx, *incrxy, *newu, *mu3,  *mu4, *help7, *invomega4, *newomega2,*missing2, *Y2red, *X2red, *impsub;
+@@ -918 +918 @@
+-	wishart_sample(JY,(nj*a+gamma),Gammastar,invA,help2, omegaoo,omegamo,omegamm,0);
++
+@@ -930 +930,2 @@
+-	a=exp(u_new)-JY;
++	a=exp(u_new)-JY;
++	wishart_sample(JY,(nj*a+gamma),Gammastar,invA,help2, omegaoo,omegamo,omegamm,0);
+@@ -1136 +1137,8 @@
+-					Ymiss[0]=r8_normal_sample(yi[k],sqrt(omegamm[0]/10),0);
++					double proposal_correction=0;
++                    if (i % 2) {
++                        Ymiss[0]=r8_normal_sample(mumiss[0],sqrt(omegadrawmiss[0]),0);
++                        double proposed=Ymiss[0]-mumiss[0], previous=yi[k]-mumiss[0];
++                        proposal_correction=(proposed*proposed-previous*previous)/(2*omegadrawmiss[0]);
++                    } else {
++                        Ymiss[0]=r8_normal_sample(yi[k],sqrt(omegamm[0]/10),0);
++                    }
+@@ -1285 +1293 @@
+-					if ((( double ) unif_rand ( ) )<exp(newlogLH-logLH)) {
++					if ((( double ) unif_rand ( ) )<exp(newlogLH-logLH+proposal_correction)) {
+@@ -1415 +1423,8 @@
+-					Ymiss[0]=r8_normal_sample(yi[k-JY*JZ],sqrt(omegamm[0]/10),0);
++					double proposal_correction=0;
++                    if (i % 2) {
++                        Ymiss[0]=r8_normal_sample(mumiss[0],sqrt(omegadrawmiss[0]),0);
++                        double proposed=Ymiss[0]-mumiss[0], previous=yi[k-JY*JZ]-mumiss[0];
++                        proposal_correction=(proposed*proposed-previous*previous)/(2*omegadrawmiss[0]);
++                    } else {
++                        Ymiss[0]=r8_normal_sample(yi[k-JY*JZ],sqrt(omegamm[0]/10),0);
++                    }
+@@ -1579 +1594 @@
+-				if ((( double ) unif_rand ( ) )<exp(newlogLH-logLH)) {
++				if ((( double ) unif_rand ( ) )<exp(newlogLH-logLH+proposal_correction)) {
+@@ -1940,0 +1956 @@
++REAL(a_start)[0] = a;
+--- a/R/jomo.glmer.R
++++ b/R/jomo.glmer.R
+@@ -487 +487 @@
+-      if (is.null(a.prior)) a.prior=a.start
++      if (is.null(a.prior)) a.prior=a.start + 0
+--- a/R/jomo.glmer.MCMCchain.R
++++ b/R/jomo.glmer.MCMCchain.R
+@@ -480 +480 @@
+-      if (is.null(a.prior)) a.prior=a.start
++      if (is.null(a.prior)) a.prior=a.start + 0

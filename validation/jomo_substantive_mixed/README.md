@@ -60,4 +60,12 @@ CRAN 2.7-6 在每次调用抽样例程时重新载入 `a.start`。补丁让下�
 
 `cluster-covariates.R --parameters` 额外运行 `jomo.lmer.MCMCchain`，保存 384 份抽样的 14 项协变量模型统计量。它核对两个层级的系数、共用残差、联合随机协方差及随机截距与居中簇协变量的乘积。 [参数轨迹参考输出](expected-cluster-parameters.json)
 
+## 簇级协变量与异质残差
+
+`cluster-probit-heterogeneous.R` 在 42 个簇的二项 probit 场景中，引入高低两组一级暴露残差，并保留缺失簇级风险、跨层交互和暴露随机斜率。它核对 13 项预测量和 10 项后验量。R 完整病例 logit 初始化在两个构建中都报告最大标准化梯度约 0.0525。
+
+原版短链共产生 360 份插补。长链把烧入从 4,500 增至 16,000 轮，抽样间隔从 70 增至 135 轮，共保留 600 份插补。长链缺失暴露的整体、高方差组和低方差组二阶矩分别为 1.517、1.918 和 1.132。交替加入条件正态提议并续传自由度后，对应估计为 1.485、1.899 和 1.089。进一步在边缘自由度更新之后以新自由度抽取尺度矩阵，估计为 1.383、1.735 和 1.046。Python 默认链的 288 份插补得到 1.402、1.776 和 1.042，与最后一个构建的 23 项差异最多为 3.77 个合并蒙特卡洛标准误。使用 Python 历史尺度顺序并重置自由度时，整体二阶矩为 12.88。这条链的方差较大，无法据此确认原版抽样分布等价。 [原版长链](expected-cluster-probit-heterogeneous-original.json) · [更新顺序的 R 构建](expected-cluster-probit-heterogeneous-corrected.json)
+
+使用本页的隔离构建步骤和 `level2-heterogeneous-sampler.patch`，将 `BIOMED_JOMO_LEVEL2_SMC_LIB` 指向该 R 库。运行实时测试时使用 `-k 'categorical_outcome_cluster and heterogeneous'`。用未修改的 R 库加 `--long` 可重跑原版长链。 [隔离构建补丁](level2-heterogeneous-sampler.patch)
+
 [Python 方法文档](../../docs/methods/jomo-substantive.md) · [jomo.lmer 文档](https://cran.r-project.org/web/packages/jomo/refman/jomo.html#jomo.lmer) · [jomo.glmer 文档](https://cran.r-project.org/web/packages/jomo/refman/jomo.html#jomo.glmer) · [jomo.clmm 文档](https://cran.r-project.org/web/packages/jomo/refman/jomo.html#jomo.clmm)

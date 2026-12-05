@@ -34,6 +34,7 @@ class SubstantiveMixedOptions(SubstantiveModelOptions):
     restart_covariate_residual_df: bool = False
     cluster_coefficient_update: Literal["marginal", "conditional"] = "marginal"
     record_covariate_parameters: bool = False
+    covariate_residual_scale_update: Literal["updated_df", "previous_df"] = "updated_df"
 
 
 @dataclass(frozen=True)
@@ -214,12 +215,14 @@ def impute_substantive_mixed(
         raise ValueError("cluster_coefficient_update must be marginal or conditional")
     if not isinstance(options.restart_covariate_residual_df, (bool, np.bool_)):
         raise ValueError("restart_covariate_residual_df must be Boolean")
+    if options.covariate_residual_scale_update not in ("updated_df", "previous_df"):
+        raise ValueError("covariate_residual_scale_update must be updated_df or previous_df")
     if not isinstance(options.record_covariate_parameters, (bool, np.bool_)):
         raise ValueError("record_covariate_parameters must be Boolean")
     if options.covariate_residual_covariance == "common" and (
             options.covariate_residual_df_start is not None or options.covariate_residual_df_prior is not None
-            or options.restart_covariate_residual_df):
-        raise ValueError("covariate residual degrees of freedom require cluster-specific covariance")
+            or options.restart_covariate_residual_df or options.covariate_residual_scale_update != "updated_df"):
+        raise ValueError("covariate residual degrees of freedom and scale update require cluster-specific covariance")
     if family not in ("gaussian", "binomial", "ordinal"):
         raise ValueError("family must be gaussian, binomial or ordinal")
     binomial = family == "binomial"
@@ -396,7 +399,8 @@ def _sample_mixed(y, x, ids, group, design, random_design, levels, options, m, t
             since_burn = iteration - options.burn_in
             if options.restart_covariate_residual_df and since_burn >= 0 and since_burn % thin == 0:
                 residual_groups.hyperprior.df = df_start
-            residual_groups.draw(residual, precision, rng)
+            residual_groups.draw(residual, precision, rng,
+                                 scale_before_df=options.covariate_residual_scale_update == "previous_df")
             covariance = residual_groups.covariance
             precision = np.linalg.inv(covariance)
         else:

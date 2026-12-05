@@ -27,9 +27,10 @@ class _ResidualHyperprior:
         self.eta = _degrees(options.residual_df_prior, dimension, np.finfo(float).tiny, "residual_df_prior")
         self.offsets = np.arange(dimension) / 2
 
-    def draw(self, precision, rng):
+    def draw(self, precision, rng, *, scale_before_df=False):
         count = len(precision)
         rate = self.inverse_scale + precision.sum(axis=0)
+        previous_scale = self._draw_scale(rate, count, rng) if scale_before_df else None
         log_rate = np.linalg.slogdet(rate)[1]
         slope = .5 * (np.linalg.slogdet(precision)[1].sum() - count * log_rate - 1)
         lower = np.log(2 * self.dimension)
@@ -43,7 +44,7 @@ class _ResidualHyperprior:
             conditional = gammaln(df / 2 - self.offsets).sum() * count
             return prior + normalizer - conditional + transformed
 
-        # Draw the collapsed degrees of freedom, then refresh the scale at that draw.
+        # The default refreshes the scale after drawing the collapsed degrees of freedom.
         transformed = np.log(self.df + self.dimension)
         height = log_density(transformed) - rng.exponential()
         width = .35
@@ -68,6 +69,9 @@ class _ResidualHyperprior:
                 left = proposal
             else:
                 right = proposal
+        return self._draw_scale(rate, count, rng) if previous_scale is None else previous_scale
+
+    def _draw_scale(self, rate, count, rng):
         factor = np.linalg.cholesky(rate)
         triangular = np.zeros_like(rate)
         off_diagonal = np.tril_indices(self.dimension, -1)
@@ -108,11 +112,11 @@ class _ClusterResidual:
         target[unseen] = np.arange(self.n_train, count)
         self.target_group = target[groups.predict_group]
 
-    def draw(self, error, precision, rng):
+    def draw(self, error, precision, rng, *, scale_before_df=False):
         cross = _group_cross(error, self.train_group, len(self.n))
         df = self.n
         if self.hyperprior is not None:
-            cross += self.hyperprior.draw(precision, rng)
+            cross += self.hyperprior.draw(precision, rng, scale_before_df=scale_before_df)
             df = df + self.hyperprior.df
         elif self.scale is not None:
             cross += self.scale
