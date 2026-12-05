@@ -89,12 +89,12 @@ def test_kernel_scales_must_be_identifiable():
         coxme_covariance(data["time"], data["event"], x, data["center"], np.stack((kernel, 2 * kernel)))
 
 
-def _live_reference(script):
+def _live_reference(script, *args):
     library = os.environ.get("BIOMED_COXME_REFERENCE_LIB")
     if not library:
         pytest.skip("set BIOMED_COXME_REFERENCE_LIB to the coxme R library")
     paths = os.pathsep.join(filter(None, (library, os.environ.get("R_LIBS_USER"))))
-    result = subprocess.run(["Rscript", "--vanilla", str(REFERENCE / script)], check=True, capture_output=True,
+    result = subprocess.run(["Rscript", "--vanilla", str(REFERENCE / script), *args], check=True, capture_output=True,
                             text=True, env=dict(os.environ, R_LIBS_USER=paths))
     return json.loads(result.stdout)
 
@@ -157,4 +157,4 @@ def test_random_covariance_design_preserves_effect_order():
 
 @pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="set BIOMED_R_PARITY=1")
 def test_crossed_random_design_matches_live_coxme(random_design_fit):
-    _check_random_design(random_design_fit, _live_reference("random-design.R"))
+    _check_random_design(random_design_fit, _live_reference("random-design.R", str(REFERENCE / "expected.json")))
