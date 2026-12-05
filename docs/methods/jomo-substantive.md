@@ -58,6 +58,12 @@ result = impute_substantive_mixed(
 
 指定 `family="ordinal"` 并用 `outcome_levels` 声明三个或更多等级的顺序，对应 `jomo.clmm` 的共用协方差路径。固定设计省略截距，随机设计仍可包含簇随机截距和斜率。完整病例的序数 probit 混合模型提供初始固定系数、阈值与随机效应先验尺度。结果的 `thresholds` 保存逐次有序阈值。 [jomo.clmm 方法文档](https://cran.r-project.org/web/packages/jomo/refman/jomo.html#jomo.clmm)
 
+### 协变量的簇特异残差
+
+设置 `SubstantiveMixedOptions(covariate_residual_covariance="random")` 为各簇估计独立的残差矩阵，并用层级逆 Wishart 先验在簇之间共享信息。`"fixed"` 与 `"random"` 调用相同的层级模型，遵循 R 2.7-6 分析模型相容入口的两个选项。`covariate_residual_covariance` 返回按 `cluster_ids` 排列的矩阵抽样，`covariate_residual_degrees` 返回层级自由度抽样。协变量矩阵含名义等级时，矩阵按输入列和各列潜变量顺序展开。`covariate_residual_df_start` 和 `covariate_residual_df_prior` 对应 R 的 `a.start` 和 `a.prior`，默认分别为潜变量展开后的维数加 50 和初始自由度。
+
+Python 默认贯穿整条链更新层级自由度。`restart_covariate_residual_df=True` 可复现 R 在烧入结束后及相邻保留抽样之间重新使用初始自由度的规则。高斯随机斜率参考数据含高、低两个簇内暴露方差组，并同时核对 CRAN 原版和保存自由度状态的隔离构建。 [簇特异残差 R 基准](../../validation/jomo_substantive_mixed/README.md#簇特异协变量残差)
+
 ## Cox 比例风险分析模型
 
 `impute_substantive_cox` 接收已观测的右删失随访时间和 `0` 或 `1` 事件指标，插补连续和名义协变量。Cox `design` 省略截距。候选协变量的接受概率纳入该行所在的全部风险集的部分似然变化。与 `jomo.coxph` 一样，系数随完成数据逐列更新。返回 `covariates`、`coefficients` 和 `partial_log_likelihood`，插补数据按输入行顺序返回。 [jomo.coxph 方法文档](https://cran.r-project.org/web/packages/jomo/refman/jomo.html#jomo.coxph)
@@ -90,7 +96,7 @@ result = impute_substantive_cox(
 
 Cox 基准含 244 行，R 和 Python 分别保留 384 和 240 份插补，核对 7 项预测矩和逐份重拟合的 6 项统计量。 [Cox R 基准](../../validation/jomo_substantive_cox/oracle.R)
 
-序数混合基准含四个结局等级、592 行和 32 个簇。R 各保留 480 份插补和后验参数抽样，Python 保留 384 份，核对 13 项预测矩、5 个固定系数、3 个阈值和 3 个随机协方差分量。异质残差及簇级协变量的分析模型相容插补仍在迁移。 [序数混合 R 基准](../../validation/jomo_substantive_mixed/ordinal.R)
+序数混合基准含四个结局等级、592 行和 32 个簇。R 各保留 480 份插补和后验参数抽样，Python 保留 384 份，核对 13 项预测矩、5 个固定系数、3 个阈值和 3 个随机协方差分量。高斯异质残差基准同样含 592 行和 32 个簇，两个 R 构建各保留 480 份插补，核对包括分组预测矩在内的 22 项统计量。簇级协变量的相容插补仍在迁移。 [序数混合 R 基准](../../validation/jomo_substantive_mixed/ordinal.R) · [异质混合 R 基准](../../validation/jomo_substantive_mixed/heterogeneous.R)
 
 ```sh
 R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 \

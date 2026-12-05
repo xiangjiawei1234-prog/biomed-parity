@@ -1,6 +1,7 @@
 import json
 import os
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -20,6 +21,8 @@ EXPECTED = json.loads((REFERENCE / "expected.json").read_text())
 CONDITIONAL = json.loads((REFERENCE / "expected-conditional.json").read_text())
 PROBIT = json.loads((REFERENCE / "expected-probit.json").read_text())
 ORDINAL = json.loads((REFERENCE / "expected-ordinal.json").read_text())
+HETEROGENEOUS = json.loads((REFERENCE / "expected-heterogeneous.json").read_text())
+DF_CONTINUED = json.loads((REFERENCE / "expected-df-continued.json").read_text())
 
 
 def _design(x):
@@ -80,11 +83,16 @@ def mixed_moments():
     y, x, group = _inputs(EXPECTED)
     result = impute_substantive_mixed(y, x, group, _design, _random, category_levels={1: [0, 1]},
                                       options=SubstantiveMixedOptions(burn_in=2800, thin=40), m=288, seed=718)
+    return _batch_moments(_gaussian_statistics(result, y, x, group, EXPECTED["visit"]))
+
+
+def _gaussian_statistics(result, y, x, group, visit, *, high=None):
+    draws = len(result.outcomes)
     my, mx = np.isnan(y), np.isnan(x)
     assert np.isfinite(result.outcomes).all() and np.isfinite(result.covariates).all()
     assert (result.residual_variance > 0).all() and (np.linalg.eigvalsh(result.random_covariance) > 0).all()
-    np.testing.assert_array_equal(result.outcomes[:, ~my], np.broadcast_to(y[~my], (288, (~my).sum())))
-    np.testing.assert_array_equal(result.covariates[:, ~mx], np.broadcast_to(x[~mx], (288, (~mx).sum())))
+    np.testing.assert_array_equal(result.outcomes[:, ~my], np.broadcast_to(y[~my], (draws, (~my).sum())))
+    np.testing.assert_array_equal(result.covariates[:, ~mx], np.broadcast_to(x[~mx], (draws, (~mx).sum())))
     np.testing.assert_array_equal(result.cluster_ids, np.unique(group))
 
     fitted = []
@@ -95,7 +103,7 @@ def mixed_moments():
     outcome = result.outcomes
     residual = outcome - (.55 + .46 * marker + .52 * marker ** 2 + .4 * treatment + .55 * marker * treatment
                           + .28 * adjustment)
-    visit = np.asarray(EXPECTED["visit"])
+    visit = np.asarray(visit)
     missing_exposure, missing_arm = mx[:, 0], mx[:, 1]
     moments = np.column_stack((
         marker[:, missing_exposure].mean(axis=1), (marker[:, missing_exposure] ** 2).mean(axis=1),
@@ -103,7 +111,13 @@ def mixed_moments():
         (treatment * marker)[:, missing_arm].mean(axis=1), outcome[:, my].mean(axis=1),
         (outcome[:, my] ** 2).mean(axis=1), (residual[:, visit == 1] * residual[:, visit == 2]).mean(axis=1), fitted,
     ))
-    return _batch_moments(moments)
+    if high is not None:
+        high_missing, low_missing = missing_exposure & high, missing_exposure & ~high
+        moments = np.column_stack((moments, (marker[:, high_missing] ** 2).mean(axis=1),
+                                   (marker[:, low_missing] ** 2).mean(axis=1),
+                                   (marker * outcome)[:, high_missing & ~my].mean(axis=1),
+                                   (marker * outcome)[:, low_missing & ~my].mean(axis=1)))
+    return moments
 
 
 def _batch_moments(moments):
@@ -241,3 +255,56 @@ def test_substantive_ordinal_mixed_matches_saved_jomo_moments(ordinal_moments):
 @pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="set BIOMED_R_PARITY=1")
 def test_substantive_ordinal_mixed_matches_live_jomo(ordinal_moments):
     _compare(ordinal_moments, _live_moments(ORDINAL, "ordinal.R"))
+
+
+@pytest.fixture(scope="module")
+def heterogeneous_moments():
+    y, x, group = _inputs(HETEROGENEOUS)
+    options = SubstantiveMixedOptions(burn_in=3500, thin=45, covariate_residual_covariance="random")
+    result = impute_substantive_mixed(y, x, group, _design, _random, category_levels={1: [0, 1]},
+                                      options=options, m=288, seed=4869)
+    covariance = result.covariate_residual_covariance
+    assert covariance.shape == (288, len(result.cluster_ids), 3, 3)
+    assert (np.linalg.eigvalsh(covariance) > 0).all()
+    assert (result.covariate_residual_degrees >= 3).all()
+    high = result.cluster_ids % 2 == 0
+    assert covariance[:, high, 0, 0].mean() > 1.5 * covariance[:, ~high, 0, 0].mean()
+    return _batch_moments(_gaussian_statistics(result, y, x, group, HETEROGENEOUS["visit"], high=group % 2 == 0))
+
+
+def test_substantive_heterogeneous_alias_and_restart():
+    y, x, group = _inputs(HETEROGENEOUS)
+    settings = SubstantiveMixedOptions(burn_in=10, thin=5, covariate_residual_covariance="random")
+
+    def draw(options):
+        return impute_substantive_mixed(y, x, group, _design, _random, category_levels={1: [0, 1]},
+                                        options=options, m=2, seed=591)
+
+    reference = draw(settings)
+    alias = draw(replace(settings, covariate_residual_covariance="fixed"))
+    np.testing.assert_array_equal(reference.covariates, alias.covariates)
+    np.testing.assert_array_equal(reference.covariate_residual_degrees, alias.covariate_residual_degrees)
+    restarted = draw(replace(settings, restart_covariate_residual_df=True))
+    assert not np.array_equal(reference.covariate_residual_degrees, restarted.covariate_residual_degrees)
+
+
+@pytest.mark.parametrize("reference", [HETEROGENEOUS, DF_CONTINUED], ids=["cran", "continued-df"])
+def test_substantive_heterogeneous_matches_saved_jomo_moments(heterogeneous_moments, reference):
+    _compare(heterogeneous_moments, reference)
+
+
+@pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="set BIOMED_R_PARITY=1")
+def test_substantive_heterogeneous_matches_live_jomo(heterogeneous_moments):
+    alias = subprocess.run(["Rscript", "--vanilla", str(REFERENCE / "heterogeneous.R"), "--check-alias"],
+                           check=True, capture_output=True, text=True)
+    assert "Identical fixed and random draws" in alias.stdout
+    _compare(heterogeneous_moments, _live_moments(HETEROGENEOUS, "heterogeneous.R"))
+
+
+@pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="set BIOMED_R_PARITY=1")
+def test_substantive_heterogeneous_matches_live_continued_jomo(heterogeneous_moments):
+    library = os.environ.get("BIOMED_JOMO_SMC_DF_LIB")
+    if not library:
+        pytest.skip("set BIOMED_JOMO_SMC_DF_LIB to the isolated jomo reference library")
+    paths = os.pathsep.join(filter(None, (library, os.environ.get("R_LIBS_USER"))))
+    _compare(heterogeneous_moments, _live_moments(DF_CONTINUED, "heterogeneous.R", dict(os.environ, R_LIBS_USER=paths)))

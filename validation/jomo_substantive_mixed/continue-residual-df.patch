@@ -1,0 +1,19 @@
+--- a/src/jomo1ranhrsmcC.c
++++ b/src/jomo1ranhrsmcC.c
+@@ -1272,0 +1273 @@
++REAL(a_start)[0] = a;
+--- a/R/jomo.lmer.R
++++ b/R/jomo.lmer.R
+@@ -475 +475 @@
+-    if (is.null(a.prior)) a.prior=a.start
++    if (is.null(a.prior)) a.prior=a.start + 0
+--- a/R/jomo.glmer.R
++++ b/R/jomo.glmer.R
+@@ -487 +487 @@
+-      if (is.null(a.prior)) a.prior=a.start
++      if (is.null(a.prior)) a.prior=a.start + 0
+--- a/R/jomo.clmm.R
++++ b/R/jomo.clmm.R
+@@ -478 +478 @@
+-    if (is.null(a.prior)) a.prior=a.start
++    if (is.null(a.prior)) a.prior=a.start + 0

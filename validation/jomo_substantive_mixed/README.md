@@ -42,4 +42,12 @@ R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 .venv/bin/python -m pytest -q -W err
 
 `ordinal.R` 用原版 `jomo.clmm` 与 `jomo.clmm.MCMCchain` 各运行四条独立链，每组保留 480 份抽样。基准含四级结局、使用缺失暴露的随机斜率和非线性固定效应。对照包括 13 项预测矩以及 5 个固定系数、3 个阈值、3 个随机协方差分量。初始 Laplace 估计直接与 `ordinal::clmm` 的完整病例结果核对。 [序数参考输出](expected-ordinal.json)
 
+## 簇特异协变量残差
+
+`heterogeneous.R` 按簇改变暴露的残差标准差，并在分析模型中保留相关随机截距和缺失暴露的随机斜率。各构建使用四条独立链和 480 份插补。与共用协方差比较场景的 18 项统计量相同，另分别核对高、低方差组中缺失暴露的二阶矩，以及与已观测结局的乘积均值。相同数据和种子下两个 R 选项 `fixed`、`random` 逐值一致，可用 `--check-alias` 复验。
+
+CRAN 2.7-6 在每次调用抽样例程时重新载入 `a.start`。补丁让下一段链继续使用前一段得到的自由度，保持 `a.prior` 单独存放。低方差组的缺失暴露二阶矩从原版 0.932 变为续传构建的 0.909，Python 估计为 0.894。两次原生链复验均观察到同一方向。Python 主链的 22 项统计量与两套 R 基准的合并标准误差异最大分别为 3.80 和 2.88。 [状态续传补丁](continue-residual-df.patch) · [CRAN 参考输出](expected-heterogeneous.json) · [续传参考输出](expected-df-continued.json)
+
+隔离构建步骤与本页的条件提议补丁相同，改用 `continue-residual-df.patch`，并令 `BIOMED_JOMO_SMC_DF_LIB` 指向该构建的 R 库。运行实时测试时选择 `tests/test_jomo_substantive_mixed.py -k heterogeneous`。
+
 [Python 方法文档](../../docs/methods/jomo-substantive.md) · [jomo.lmer 文档](https://cran.r-project.org/web/packages/jomo/refman/jomo.html#jomo.lmer) · [jomo.glmer 文档](https://cran.r-project.org/web/packages/jomo/refman/jomo.html#jomo.glmer) · [jomo.clmm 文档](https://cran.r-project.org/web/packages/jomo/refman/jomo.html#jomo.clmm)
