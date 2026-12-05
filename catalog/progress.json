@@ -98,16 +98,18 @@
         "单个或多个协方差核定义的相关簇随机截距，含给定及估计尺度",
         "右删失、延迟入组、Breslow 和 Efron 并列、分层及病例权重",
         "已知对数风险偏移量，含分层和左进入及含偏移的零模型",
+        "显式随机设计与多个协方差核，含相关中心截距及斜率、交叉实验室效应和列顺序",
         "固定系数和协方差、随机效应众数、线性预测、积分和惩罚部分似然",
         "SurPyval 的独立分组截距、相关随机斜率、嵌套及延迟入组，含 R 摘要字段转换"
       ],
       "evidence": [
         "docs/methods/coxme-covariance.md",
         "validation/coxme_covariance/expected.json",
+        "validation/coxme_covariance/expected-random-design.json",
         "validation/coxme_covariance/candidate-results.json"
       ],
       "remaining": [
-        "已知协方差核和随机斜率组合、稀疏核及更一般的交叉协方差结构",
+        "大规模稀疏设计与稀疏协方差核、不同的交叉或多层参数约束",
         "蒙特卡洛拉普拉斯修正、推断与外部预测接口，以及 lmekin"
       ]
     },

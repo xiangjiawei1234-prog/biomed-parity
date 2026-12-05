@@ -36,14 +36,19 @@ class CoxCovarianceFit:
         """Log-risk predictor including the supplied offsets."""
         return self.linear_predictor if self.offset is None else self.linear_predictor + self.offset
 
+    @property
+    def random_effect_ids(self) -> tuple:
+        """Labels in the random design and kernel order."""
+        return self.cluster_ids
 
-def _kernels(covariance_kernels, cluster_count, scales):
+
+def _kernels(covariance_kernels, random_count, scales):
     kernels = np.asarray(covariance_kernels)
     if kernels.ndim == 2:
         kernels = kernels[None, :, :]
-    if (kernels.ndim != 3 or not len(kernels) or kernels.shape[1:] != (cluster_count, cluster_count)
+    if (kernels.ndim != 3 or not len(kernels) or kernels.shape[1:] != (random_count, random_count)
             or kernels.dtype.kind not in "buif" or not np.isfinite(kernels).all()):
-        raise ValueError("covariance_kernels must contain finite square matrices in cluster order")
+        raise ValueError("covariance_kernels must contain finite square matrices in random-effect order")
     if not np.allclose(kernels, kernels.swapaxes(1, 2), atol=1e-12, rtol=1e-12):
         raise ValueError("each covariance kernel must be symmetric")
     kernels = (kernels.astype(float) + kernels.swapaxes(1, 2)) / 2
@@ -132,9 +137,54 @@ def coxme_covariance(
     Fixed covariates exclude the intercept. Case weights must be positive.
     ``offset`` contains fixed contributions to the log risks.
     """
+    time = _numeric_vector(time, "time")
+    labels, group = _encode_labels(cluster, cluster_order, len(time), "cluster")
+    count = len(labels)
+    if count < 2:
+        raise ValueError("a covariance-kernel Cox model needs at least two observed clusters")
+    return _fit_covariance_design(time, event, covariates, np.eye(count)[group], labels, covariance_kernels,
+                                  kernel_scales, start, strata, weights, offset, ties)
+
+
+def coxme_covariance_design(
+    time: ArrayLike,
+    event: ArrayLike,
+    covariates: ArrayLike,
+    random_design: ArrayLike,
+    covariance_kernels: ArrayLike,
+    *,
+    random_effect_ids: Sequence | None = None,
+    kernel_scales: Sequence[float | None] | None = None,
+    start: ArrayLike | None = None,
+    strata: ArrayLike | None = None,
+    weights: ArrayLike | None = None,
+    offset: ArrayLike | None = None,
+    ties: Literal["breslow", "efron"] = "efron",
+) -> CoxCovarianceFit:
+    """Fit a Cox model with an explicit design for correlated Gaussian effects.
+
+    Rows of ``random_design`` correspond to survival records. Its columns
+    correspond to the rows and columns of each covariance kernel and can
+    encode random slopes and crossed effects. ``random_effect_ids`` labels
+    the columns in their supplied order. Fixed covariates omit the intercept.
+    """
+    time = _numeric_vector(time, "time")
+    random_design = np.asarray(random_design)
+    if (random_design.ndim != 2 or len(random_design) != len(time) or not random_design.shape[1]
+            or random_design.dtype.kind not in "buif" or not np.isfinite(random_design).all()):
+        raise ValueError("random_design must be a finite numeric matrix with one row per time and at least one column")
+    count = random_design.shape[1]
+    labels = tuple(range(count)) if random_effect_ids is None else tuple(random_effect_ids)
+    labels, _ = _encode_labels(labels, labels, count, "random_effect_ids")
+    return _fit_covariance_design(time, event, covariates, random_design, labels, covariance_kernels,
+                                  kernel_scales, start, strata, weights, offset, ties)
+
+
+def _fit_covariance_design(time, event, covariates, random_design, labels, covariance_kernels,
+                           kernel_scales, start, strata, weights, offset, ties):
     if ties not in ("breslow", "efron"):
         raise ValueError("ties must be breslow or efron")
-    time, event = _numeric_vector(time, "time"), _event_vector(event)
+    event = _event_vector(event)
     n = len(time)
     if event.shape != time.shape or not event.any():
         raise ValueError("event must match time and contain at least one event")
@@ -142,10 +192,7 @@ def coxme_covariance(
         start = _numeric_vector(start, "start")
         if start.shape != time.shape or np.any(start >= time):
             raise ValueError("start must supply one entry time before each stop")
-    labels, group = _encode_labels(cluster, cluster_order, n, "cluster")
     count = len(labels)
-    if count < 2:
-        raise ValueError("a covariance-kernel Cox model needs at least two observed clusters")
     x = np.asarray(covariates)
     if x.ndim != 2 or len(x) != n or x.dtype.kind not in "buif" or not np.isfinite(x).all():
         raise ValueError("covariates must be a finite numeric design with one row per time")
@@ -153,7 +200,7 @@ def coxme_covariance(
     if np.linalg.matrix_rank(np.column_stack((x, np.ones(n)))) != dimension + 1:
         raise ValueError("fixed covariates must have full rank and omit the intercept")
     kernels, scales, estimate = _kernels(covariance_kernels, count, kernel_scales)
-    design = np.column_stack((x, np.eye(count)[group]))
+    design = np.column_stack((x, random_design))
     codes = np.zeros(n, dtype=int) if strata is None else _encode_labels(strata, None, n, "strata")[1]
     weights = np.ones(n) if weights is None else _numeric_vector(weights, "weights")
     if weights.shape != time.shape or np.any(weights <= 0):
@@ -177,9 +224,9 @@ def coxme_covariance(
         prior = cho_solve((root, True), identity)
         beta, penalized, partial, information = _mode(sets, prior, initial, dimension, ties)
         initial[:] = beta
-        determinant = np.log(root.diagonal()).sum()
         random_information = information[dimension:, dimension:]
-        integrated = penalized - determinant - .5 * np.linalg.slogdet(random_information)[1]
+        random_root, _ = cho_factor(random_information, lower=True)
+        integrated = penalized - np.log(root.diagonal()).sum() - np.log(random_root.diagonal()).sum()
         if return_fit:
             joint_inverse = cho_solve(cho_factor(information, lower=True), np.eye(len(beta)))
             linear = np.einsum("ni,i->n", design, beta)

@@ -21,6 +21,20 @@ fit = coxme_covariance(
 
 `offset` 指定每行进入风险集的已知对数风险。它参与完整模型和零模型的部分似然。`risk_linear_predictor` 合并固定效应、随机效应和偏移量。`linear_predictor` 保留 R 预测接口的固定与随机效应口径。 [含偏移的 R 基准](../../validation/coxme_covariance/README.md)
 
+## 相关斜率与交叉效应
+
+`coxme_covariance_design` 接收任意数值随机设计矩阵。可在同一行编码中心截距、随该行暴露变化的中心斜率和实验室效应。每个核的行列对应 `random_design` 的列，`random_effect_ids` 提供同顺序的标签。核可分别作用于不同列块，缩放后的核之和须为正定。 [显式随机设计基准](../../validation/coxme_covariance/random-design.R)
+
+```python
+from biomed_parity.coxme_covariance import coxme_covariance_design
+
+fit = coxme_covariance_design(
+    stop, event, design, random_design, [site_kernel, lab_kernel],
+    random_effect_ids=effect_labels,
+    start=entry, offset=known_log_risk, ties="breslow",
+)
+```
+
 ## 独立分组随机效应
 
 SurPyval 0.31 的 `CoxMixedEffects` 可用于普通分组随机截距、相关随机斜率、嵌套随机效应，以及使用 Efron 并列规则的延迟入组。四个本地 R 对照的固定系数最大绝对差为 `2.1e-6`，并核对了固定协方差、随机效应协方差和随机效应众数。SurPyval 的 `log_likelihood_fitted` 对应 R 的 `logLik(type="penalized")`。R 的相关随机斜率摘要在对角线报告方差，在非对角线报告相关系数，比较前先转换成协方差。 [SurPyval 变更记录](https://surpyval.readthedocs.io/en/latest/changelog.html) · [候选对照](../../validation/coxme_covariance/candidate-results.json)
@@ -38,4 +52,4 @@ fit = CoxMixedEffects.fit(
 
 `interlace-lme` 0.3.2 在相同随机斜率案例中，固定系数最大绝对差为 0.112，该版本的公式入口拒绝三列 `Surv(start, stop, event)`。其结果保存在同一候选对照中。 [interlace 项目文档](https://heliopais.github.io/interlace/index.html) · [候选对照](../../validation/coxme_covariance/candidate-results.json)
 
-相关核与随机斜率的组合、较大稀疏核、`coxme` 的蒙特卡洛拉普拉斯误差修正和 `lmekin` 仍待扩展。 [本地复验](../../validation/coxme_covariance/README.md)
+较大稀疏核、`coxme` 的蒙特卡洛拉普拉斯误差修正和 `lmekin` 仍待扩展。 [本地复验](../../validation/coxme_covariance/README.md)

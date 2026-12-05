@@ -6,11 +6,12 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from biomed_parity.coxme_covariance import coxme_covariance
+from biomed_parity.coxme_covariance import coxme_covariance, coxme_covariance_design
 
 
 REFERENCE = Path(__file__).resolve().parents[1] / "validation" / "coxme_covariance"
 EXPECTED = json.loads((REFERENCE / "expected.json").read_text())
+RANDOM_DESIGN = json.loads((REFERENCE / "expected-random-design.json").read_text())
 CASES = ("kernel", "fixed_kernel", "efron_kernel", "multiple_kernels", "stratified_weighted", "offset_weighted")
 
 
@@ -88,14 +89,72 @@ def test_kernel_scales_must_be_identifiable():
         coxme_covariance(data["time"], data["event"], x, data["center"], np.stack((kernel, 2 * kernel)))
 
 
-@pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="set BIOMED_R_PARITY=1")
-def test_cluster_kernel_cox_matches_live_coxme(fits):
+def _live_reference(script):
     library = os.environ.get("BIOMED_COXME_REFERENCE_LIB")
     if not library:
         pytest.skip("set BIOMED_COXME_REFERENCE_LIB to the coxme R library")
     paths = os.pathsep.join(filter(None, (library, os.environ.get("R_LIBS_USER"))))
-    result = subprocess.run(["Rscript", "--vanilla", str(REFERENCE / "oracle.R")], check=True, capture_output=True,
+    result = subprocess.run(["Rscript", "--vanilla", str(REFERENCE / script)], check=True, capture_output=True,
                             text=True, env=dict(os.environ, R_LIBS_USER=paths))
-    reference = json.loads(result.stdout)
+    return json.loads(result.stdout)
+
+
+@pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="set BIOMED_R_PARITY=1")
+def test_cluster_kernel_cox_matches_live_coxme(fits):
+    reference = _live_reference("oracle.R")
     for case in CASES:
         _check(fits[case], reference["cases"][case], _fit(reference, case, hold_scales=True))
+
+
+def _fit_random_design(reference, *, hold_scales=False, reverse=False):
+    data = reference["data"]
+    x = np.column_stack((data["x"], data["z"]))
+    site, site_code = np.unique(data["site"], return_inverse=True)
+    lab, lab_code = np.unique(data["lab"], return_inverse=True)
+    site_design = np.eye(len(site))[site_code]
+    z = np.column_stack((site_design, site_design * x[:, :1], np.eye(len(lab))[lab_code]))
+    kernels = np.asarray(reference["kernels"])
+    labels = reference["labels"]
+    if reverse:
+        z, kernels, labels = z[:, ::-1], kernels[:, ::-1, ::-1], labels[::-1]
+    scales = reference["fit"]["variance"] if hold_scales else None
+    return coxme_covariance_design(data["time"], data["event"], x, z, kernels, random_effect_ids=labels,
+                                   kernel_scales=scales, start=data["entry"], offset=data["known_offset"], ties="breslow")
+
+
+@pytest.fixture(scope="module")
+def random_design_fit():
+    return _fit_random_design(RANDOM_DESIGN)
+
+
+def _check_random_design(fit, reference):
+    expected = reference["fit"]
+    fixed = _fit_random_design(reference, hold_scales=True)
+    assert fit.random_effect_ids == tuple(reference["labels"])
+    np.testing.assert_allclose(fit.kernel_scales, expected["variance"], rtol=4e-4, atol=0)
+    np.testing.assert_allclose(fit.integrated_log_likelihood, expected["integrated"], atol=2e-7, rtol=0)
+    np.testing.assert_allclose(fixed.coefficients, expected["beta"], atol=1e-8, rtol=0)
+    np.testing.assert_allclose(fixed.covariance, expected["fixed_covariance"], atol=1e-8, rtol=0)
+    np.testing.assert_allclose(fixed.random_effects, expected["random"], atol=1e-8, rtol=0)
+    np.testing.assert_allclose(fixed.linear_predictor, expected["linear"], atol=1e-8, rtol=0)
+    np.testing.assert_allclose(fixed.partial_log_likelihood, expected["partial"], atol=1e-8, rtol=0)
+    np.testing.assert_allclose(fixed.penalized_log_likelihood, expected["raw_loglik"][2], atol=1e-8, rtol=0)
+    np.testing.assert_allclose(fixed.null_log_likelihood, expected["raw_loglik"][0], atol=1e-8, rtol=0)
+
+
+def test_crossed_random_design_matches_saved_coxme(random_design_fit):
+    _check_random_design(random_design_fit, RANDOM_DESIGN)
+
+
+def test_random_covariance_design_preserves_effect_order():
+    regular = _fit_random_design(RANDOM_DESIGN, hold_scales=True)
+    reversed_fit = _fit_random_design(RANDOM_DESIGN, hold_scales=True, reverse=True)
+    assert reversed_fit.random_effect_ids == regular.random_effect_ids[::-1]
+    np.testing.assert_allclose(reversed_fit.coefficients, regular.coefficients, atol=1e-10, rtol=0)
+    np.testing.assert_allclose(reversed_fit.random_effects, regular.random_effects[::-1], atol=1e-10, rtol=0)
+    np.testing.assert_allclose(reversed_fit.random_covariance, regular.random_covariance[::-1, ::-1], atol=1e-12, rtol=0)
+
+
+@pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="set BIOMED_R_PARITY=1")
+def test_crossed_random_design_matches_live_coxme(random_design_fit):
+    _check_random_design(random_design_fit, _live_reference("random-design.R"))

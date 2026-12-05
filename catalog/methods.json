@@ -258,10 +258,11 @@
       "license": "LGPL-2.0-only",
       "assessment": "compatibility_gap",
       "python_candidates": ["surpyval.CoxMixedEffects", "interlace.coxme"],
-      "gap": "SurPyval 0.31 已本地验证普通随机截距、相关随机斜率、嵌套与延迟入组。由已知亲缘或其他相关矩阵定义随机效应协方差的核模式需要原生实现。",
+      "gap": "SurPyval 0.31 已本地验证普通随机截距、相关随机斜率、嵌套与延迟入组。仓库的原生实现补上已知亲缘或其他协方差核、显式随机设计及多个核的尺度估计。",
       "validation_targets": [
         "单个给定核、固定尺度、多个同时估计尺度的协方差核",
         "延迟入组、Efron 并列、分层和病例权重",
+        "相关中心随机斜率、与实验室效应交叉的显式随机设计及已知偏移",
         "固定系数与协方差、条件随机效应众数、积分及惩罚部分似然"
       ],
       "sources": [
