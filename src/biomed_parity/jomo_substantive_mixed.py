@@ -33,6 +33,19 @@ class SubstantiveMixedOptions(SubstantiveModelOptions):
     covariate_residual_df_prior: float | None = None
     restart_covariate_residual_df: bool = False
     cluster_coefficient_update: Literal["marginal", "conditional"] = "marginal"
+    record_covariate_parameters: bool = False
+
+
+@dataclass(frozen=True)
+class SubstantiveCovariateTrace:
+    """Covariate model draws on the continuous and latent utility scale."""
+
+    row_coefficients: NDArray[np.float64]
+    cluster_coefficients: NDArray[np.float64] | None
+    random_effects: NDArray[np.float64]
+    random_covariance: NDArray[np.float64]
+    latent_rows: NDArray[np.float64]
+    latent_clusters: NDArray[np.float64] | None
 
 
 @dataclass(frozen=True)
@@ -50,6 +63,7 @@ class SubstantiveMixedImputations:
     covariate_residual_covariance: NDArray[np.float64] | None = None
     covariate_residual_degrees: NDArray[np.float64] | None = None
     cluster_covariates: NDArray[np.float64] | None = None
+    covariate_trace: SubstantiveCovariateTrace | None = None
 
 
 def _complete_case_reml(y, fixed, random, groups):
@@ -200,6 +214,8 @@ def impute_substantive_mixed(
         raise ValueError("cluster_coefficient_update must be marginal or conditional")
     if not isinstance(options.restart_covariate_residual_df, (bool, np.bool_)):
         raise ValueError("restart_covariate_residual_df must be Boolean")
+    if not isinstance(options.record_covariate_parameters, (bool, np.bool_)):
+        raise ValueError("record_covariate_parameters must be Boolean")
     if options.covariate_residual_covariance == "common" and (
             options.covariate_residual_df_start is not None or options.covariate_residual_df_prior is not None
             or options.restart_covariate_residual_df):
@@ -328,13 +344,26 @@ def _sample_mixed(y, x, ids, group, design, random_design, levels, options, m, t
     elif ordinal:
         outcome[missing_y] = np.searchsorted(thresholds, outcome[missing_y])
         edges = np.r_[-np.inf, thresholds, np.inf]
+    trace = None
+    residual_draws = None
+    if options.record_covariate_parameters:
+        width2 = 0 if cluster_model is None else cluster_model.responses.size
+        trace = SubstantiveCovariateTrace(
+            np.empty((m, size)), np.empty((m, width2)) if cluster_model is not None else None,
+            np.empty((m, group_count, size)), np.empty((m, size + width2, size + width2)),
+            np.empty((m, n, size)), np.empty((m, group_count, width2)) if cluster_model is not None else None,
+        )
+        residual_draws = np.empty((m, size, size))
+    if residual_groups is not None:
+        residual_draws = np.empty((m, group_count, size, size))
     output = SubstantiveMixedImputations(
         np.empty((m, n)), np.empty((m, *x.shape)), np.empty((m, len(coefficient))), np.empty(m),
         np.empty((m, random_width, random_width)), np.empty((m, group_count, random_width)), ids,
         np.empty((m, len(thresholds))) if ordinal else None,
-        np.empty((m, group_count, size, size)) if residual_groups is not None else None,
+        residual_draws,
         np.empty(m) if residual_groups is not None else None,
         np.empty((m, *x2.shape)) if cluster_model is not None else None,
+        trace,
     )
     for iteration in range(options.burn_in + m * thin):
         covariate_location = covariate_effects.location(covariate_b)
@@ -484,9 +513,20 @@ def _sample_mixed(y, x, ids, group, design, random_design, levels, options, m, t
             output.random_effects[index] = random_effects
             if ordinal:
                 output.thresholds[index] = thresholds
-            if residual_groups is not None:
+            if residual_draws is not None:
                 output.covariate_residual_covariance[index] = covariance
+            if residual_groups is not None:
                 output.covariate_residual_degrees[index] = residual_groups.hyperprior.df
             if cluster_model is not None:
                 output.cluster_covariates[index] = cluster_model.completed()
+            if trace is not None:
+                trace.row_coefficients[index] = mean
+                trace.random_effects[index] = covariate_b[:, :, 0]
+                trace.latent_rows[index] = values
+                if cluster_model is None:
+                    trace.random_covariance[index] = covariate_random_cov
+                else:
+                    trace.random_covariance[index] = cluster_model.covariance
+                    trace.cluster_coefficients[index] = cluster_model.mean
+                    trace.latent_clusters[index] = cluster_model.values
     return output

@@ -28,6 +28,32 @@ data[missing_arm, "arm"] <- NA
 data[missing_site[site], "risk"] <- NA
 level <- c(1L, 1L, 1L, 1L, 2L, 2L)
 formula <- outcome ~ exposure * risk + I(exposure^2) + arm + adjustment + (1 + exposure | site)
+if ("--parameters" %in% commandArgs(trailingOnly = TRUE)) {
+    seeds <- c(3571L, 19073L, 8429L, 9487L)
+    keep <- 3500L + seq_len(96L) * 65L
+    chains <- lapply(seeds, function(seed) {
+        set.seed(seed)
+        invisible(capture.output(fit <- jomo::jomo.lmer.MCMCchain(formula, data, level = level,
+                                                                 nburn = max(keep), output = 0L)))
+        stopifnot(all(fit$collectomega[3L, 3L, keep] == 1))
+        omega <- fit$collectomega[, , keep]
+        psi <- fit$collectcovu[, , keep]
+        b <- fit$collectu[, , keep]
+        rbind(fit$collectbeta[1L, , keep], fit$collectbeta2[1L, 1L, keep], omega[1L, 1L, ], omega[2L, 2L, ],
+              omega[1L, 2L, ], psi[1L, 1L, ], psi[2L, 2L, ], psi[3L, 3L, ], psi[4L, 4L, ],
+              psi[1L, 4L, ], psi[2L, 4L, ], colMeans(b[, 1L, ] * b[, 4L, ]))
+    })
+    moments <- do.call(cbind, chains)
+    chain_means <- vapply(chains, rowMeans, numeric(nrow(moments)))
+    batches <- vapply(split(seq_len(ncol(moments)), rep(seq_len(ncol(moments) / 24L), each = 24L)),
+                      function(i) rowMeans(moments[, i]), numeric(nrow(moments)))
+    mcse <- pmax(apply(batches, 1L, sd) / sqrt(ncol(batches)), apply(chain_means, 1L, sd) / sqrt(ncol(chain_means)))
+    cat(jsonlite::toJSON(list(R = as.character(getRversion()), jomo = as.character(packageVersion("jomo")),
+        formula = paste(deparse(formula), collapse = " "), draws = ncol(moments), seeds = seeds,
+        expected = rowMeans(moments), mcse = mcse, chain_means = t(chain_means)),
+        auto_unbox = TRUE, digits = 17, pretty = TRUE), "\n", sep = "")
+    quit(save = "no")
+}
 fixed <- lme4::lmer(formula, data = data)
 variance <- as.matrix(lme4::VarCorr(fixed)$site)
 if (kappa(variance) > 1e8) variance <- diag(ncol(variance))

@@ -25,6 +25,9 @@ HETEROGENEOUS = json.loads((REFERENCE / "expected-heterogeneous.json").read_text
 DF_CONTINUED = json.loads((REFERENCE / "expected-df-continued.json").read_text())
 CLUSTER_COVARIATES = json.loads((REFERENCE / "expected-cluster-covariates.json").read_text())
 CLUSTER_NOMINAL = json.loads((REFERENCE / "expected-cluster-nominal.json").read_text())
+CLUSTER_PROBIT = json.loads((REFERENCE / "expected-cluster-probit.json").read_text())
+CLUSTER_ORDINAL = json.loads((REFERENCE / "expected-cluster-ordinal.json").read_text())
+CLUSTER_PARAMETERS = json.loads((REFERENCE / "expected-cluster-parameters.json").read_text())
 
 
 def _design(x):
@@ -77,6 +80,7 @@ def test_substantive_mixed_continuous_covariates_and_string_groups():
     np.testing.assert_array_equal(result.covariates, relabeled.covariates)
     np.testing.assert_array_equal(result.random_effects, relabeled.random_effects)
     assert result.random_effects.shape == (2, len(np.unique(labels)), 2)
+    assert result.covariate_trace is None and result.covariate_residual_covariance is None
     assert np.isfinite(result.covariates).all() and np.isfinite(result.random_effects).all()
 
 
@@ -346,16 +350,23 @@ def test_substantive_nominal_cluster_covariates_keep_declared_codes():
 
 
 @pytest.fixture(scope="module")
-def site_covariate_moments():
-    reference = CLUSTER_COVARIATES
-    y, x, cluster = _inputs(reference)
+def site_draws():
+    y, x, cluster = _inputs(CLUSTER_COVARIATES)
+    _, first = np.unique(cluster, return_index=True)
+    observed_site = np.asarray(CLUSTER_COVARIATES["data"]["risk"], dtype=float)[first, None]
+    options = SubstantiveMixedOptions(burn_in=3500, thin=45, record_covariate_parameters=True)
+    return impute_substantive_mixed(y, x, cluster, _site_design, _random, category_levels={1: [0, 1]},
+                                    cluster_covariates=observed_site, options=options, m=288, seed=79219)
+
+
+@pytest.fixture(scope="module")
+def site_covariate_moments(site_draws):
+    y, x, cluster = _inputs(CLUSTER_COVARIATES)
     ids, first, group = np.unique(cluster, return_index=True, return_inverse=True)
-    observed_risk = np.asarray(reference["data"]["risk"], dtype=float)
+    observed_risk = np.asarray(CLUSTER_COVARIATES["data"]["risk"], dtype=float)
     observed_site = observed_risk[first, None]
-    options = SubstantiveMixedOptions(burn_in=3500, thin=45)
     draws = 288
-    result = impute_substantive_mixed(y, x, cluster, _site_design, _random, category_levels={1: [0, 1]},
-                                      cluster_covariates=observed_site, options=options, m=draws, seed=79219)
+    result = site_draws
     my, mx, mr = np.isnan(y), np.isnan(x), np.isnan(observed_risk)
     site_missing = mr[first]
     site_risk = result.cluster_covariates[:, :, 0]
@@ -457,3 +468,103 @@ def test_substantive_nominal_cluster_covariates_match_live_jomo(site_nominal_mom
     np.testing.assert_allclose(_site_nominal_inputs(reference)[5], _site_nominal_inputs(CLUSTER_NOMINAL)[5],
                                rtol=1e-13, atol=1e-14)
     _compare(site_nominal_moments, reference)
+
+
+@pytest.fixture(scope="module", params=["binomial", "ordinal"])
+def categorical_site_moments(request):
+    family = request.param
+    ordinal = family == "ordinal"
+    reference = CLUSTER_ORDINAL if ordinal else CLUSTER_PROBIT
+    y, x, cluster = _inputs(reference)
+    ids, first, group = np.unique(cluster, return_index=True, return_inverse=True)
+    risk = np.asarray(reference["data"]["risk"], dtype=float)
+    x2 = risk[first, None]
+    missing_y, missing_risk = np.isnan(y), np.isnan(risk)
+    missing_exposure, missing_arm = np.isnan(x[:, 0]), np.isnan(x[:, 1])
+    missing_site = missing_risk[first]
+    levels = np.array([7., 19., 11., 31.]) if ordinal else np.array([0., 1.])
+    y[~missing_y] = levels[y[~missing_y].astype(int)]
+
+    def design(values):
+        matrix = _site_design(values)
+        return matrix[:, 1:] if ordinal else matrix
+
+    result = impute_substantive_mixed(
+        y, x, cluster, design, _random, cluster_covariates=x2, family=family,
+        outcome_levels=levels if ordinal else None, category_levels={1: [0, 1]},
+        options=SubstantiveMixedOptions(burn_in=3500, thin=45), m=288, seed=9367 if ordinal else 9375,
+    )
+    np.testing.assert_array_equal(result.residual_variance, np.ones(len(result.outcomes)))
+    np.testing.assert_array_equal(result.outcomes[:, ~missing_y], np.broadcast_to(y[~missing_y], (288, (~missing_y).sum())))
+    assert np.isin(result.outcomes, levels).all()
+    event = result.outcomes == levels[-1]
+    site = result.cluster_covariates[:, :, 0]
+    np.testing.assert_array_equal(site[:, ~missing_site], np.broadcast_to(x2[~missing_site, 0], (288, (~missing_site).sum())))
+    exposure, treated, _ = result.covariates.transpose(2, 0, 1)
+    repeated = site[:, group]
+    site_exposure = _site_average(exposure, group, len(ids))
+    site_events = _site_average(event, group, len(ids))
+    predictions = (
+        site[:, missing_site].mean(axis=1), (site[:, missing_site] ** 2).mean(axis=1),
+        (site * site_exposure)[:, missing_site].mean(axis=1), (site * site_events)[:, missing_site].mean(axis=1),
+        exposure[:, missing_exposure].mean(axis=1), (exposure[:, missing_exposure] ** 2).mean(axis=1),
+        (exposure * repeated)[:, missing_exposure & missing_risk].mean(axis=1), treated[:, missing_arm].mean(axis=1),
+        (treated * repeated)[:, missing_arm & missing_risk].mean(axis=1), event[:, missing_y].mean(axis=1),
+        (event * repeated)[:, missing_risk & ~missing_y].mean(axis=1),
+    )
+    parameters = (result.coefficients,)
+    if ordinal:
+        assert (np.diff(result.thresholds, axis=1) > 0).all()
+        predictions += tuple((result.outcomes[:, missing_y] == level).mean(axis=1) for level in levels)
+        parameters += (result.thresholds,)
+    covariance = result.random_covariance
+    return (_batch_moments(np.column_stack((*predictions, *parameters, covariance[:, 0, 0],
+                                            covariance[:, 0, 1], covariance[:, 1, 1]))),
+            reference, "cluster-ordinal.R" if ordinal else "cluster-probit.R")
+
+
+def test_substantive_categorical_outcome_cluster_matches_saved_jomo(categorical_site_moments):
+    moments, reference, _ = categorical_site_moments
+    _compare(moments, reference)
+
+
+@pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="set BIOMED_R_PARITY=1")
+def test_substantive_categorical_outcome_cluster_matches_live_jomo(categorical_site_moments):
+    moments, expected, script = categorical_site_moments
+    reference = _live_moments(expected, script)
+    np.testing.assert_allclose(np.asarray(reference["data"]["risk"], dtype=float),
+                               np.asarray(expected["data"]["risk"], dtype=float), rtol=1e-13, atol=1e-14)
+    _compare(moments, reference)
+
+
+@pytest.fixture(scope="module")
+def covariate_parameter_moments(site_draws):
+    trace = site_draws.covariate_trace
+    covariance = trace.random_covariance
+    residual = site_draws.covariate_residual_covariance
+    expected = CLUSTER_COVARIATES
+    _, rows, ids = _inputs(expected)
+    known_exposure = np.isfinite(rows[:, 0])
+    np.testing.assert_array_equal(trace.latent_rows[:, known_exposure, 0],
+                                  np.broadcast_to(rows[known_exposure, 0], (288, known_exposure.sum())))
+    np.testing.assert_array_equal(residual[:, 1, 1], np.ones(len(residual)))
+    assert trace.latent_clusters.shape == (288, np.unique(ids).size, 1)
+    assert (np.linalg.eigvalsh(covariance) > 0).all() and np.isfinite(trace.random_effects).all()
+    centered = trace.latent_clusters[:, :, 0] - trace.cluster_coefficients[:, 0, None]
+    moments = np.column_stack((
+        trace.row_coefficients[:, [0, 2, 1]], trace.cluster_coefficients, residual[:, 0, 0], residual[:, 2, 2],
+        residual[:, 0, 2], covariance[:, 0, 0], covariance[:, 2, 2], covariance[:, 1, 1], covariance[:, 3, 3],
+        covariance[:, 0, 3], covariance[:, 2, 3], (trace.random_effects[:, :, 0] * centered).mean(axis=1),
+    ))
+    return _batch_moments(moments)
+
+
+def test_substantive_covariate_parameters_match_saved_jomo_trace(covariate_parameter_moments):
+    _compare(covariate_parameter_moments, CLUSTER_PARAMETERS)
+
+
+@pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="set BIOMED_R_PARITY=1")
+def test_substantive_covariate_parameters_match_live_jomo_trace(covariate_parameter_moments):
+    result = subprocess.run(["Rscript", "--vanilla", str(REFERENCE / "cluster-covariates.R"), "--parameters"],
+                            check=True, capture_output=True, text=True)
+    _compare(covariate_parameter_moments, json.loads(result.stdout))

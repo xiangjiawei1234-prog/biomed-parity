@@ -70,6 +70,8 @@ Python 默认贯穿整条链更新层级自由度。`restart_covariate_residual_
 
 返回的 `cluster_covariates` 保留抽样、簇和原协变量列三个轴。`cluster_category_levels` 可声明簇级名义列，索引相对于簇级矩阵。指定联合先验 `covariate_random_prior_scale` 时，按一级潜在协变量的随机截距、二级潜在协变量依次排列。二级固定系数更新默认采用 R `jomo2smcC` 的边缘方式，可用 `cluster_coefficient_update="conditional"` 选择给定一级随机效应的条件方式。 [簇级协变量基准](../../validation/jomo_substantive_mixed/cluster-covariates.R)
 
+设置 `record_covariate_parameters=True` 后，`covariate_trace` 保存行级和簇级协变量模型系数、行级协变量的簇随机截距、联合随机协方差，以及两层连续值和名义潜变量的抽样。`covariate_residual_covariance` 也会保存共用残差矩阵。采样轴与完成数据一致。用 `thin=1` 可保留烧入后的逐轮轨迹。 [R MCMCchain 基准](../../validation/jomo_substantive_mixed/README.md#簇级协变量)
+
 ## Cox 比例风险分析模型
 
 `impute_substantive_cox` 接收已观测的右删失随访时间和 `0` 或 `1` 事件指标，插补连续和名义协变量。Cox `design` 省略截距。候选协变量的接受概率纳入该行所在的全部风险集的部分似然变化。与 `jomo.coxph` 一样，系数随完成数据逐列更新。返回 `covariates`、`coefficients` 和 `partial_log_likelihood`，插补数据按输入行顺序返回。 [jomo.coxph 方法文档](https://cran.r-project.org/web/packages/jomo/refman/jomo.html#jomo.coxph)
@@ -105,6 +107,8 @@ Cox 基准含 244 行，R 和 Python 分别保留 384 和 240 份插补，核对
 序数混合基准含四个结局等级、592 行和 32 个簇。R 各保留 480 份插补和后验参数抽样，Python 保留 384 份，核对 13 项预测矩、5 个固定系数、3 个阈值和 3 个随机协方差分量。高斯异质残差基准同样含 592 行和 32 个簇，两个 R 构建各保留 480 份插补，核对包括分组预测矩在内的 22 项统计量。 [序数混合 R 基准](../../validation/jomo_substantive_mixed/ordinal.R) · [异质混合 R 基准](../../validation/jomo_substantive_mixed/heterogeneous.R)
 
 连续簇级协变量基准含 565 行和 42 个簇，其中 9 个簇的共享协变量整簇缺失。R 保留 480 份插补，Python 保留 288 份，核对 12 项预测矩和 11 项逐份重拟合量，覆盖一级暴露与簇级风险的交互。另一组数据同时插补连续和三类簇级协变量，另核对 19 项预测与重拟合量。 [连续簇级 R 基准](../../validation/jomo_substantive_mixed/cluster-covariates.R) · [名义簇级 R 基准](../../validation/jomo_substantive_mixed/cluster-nominal.R)
+
+同一跨层设计还核对二项和四级序数 probit 的簇级缺失。两组分别比对 21 和 27 项预测与分析后验统计量。高斯组另核对 14 项协变量模型轨迹统计量。 [二项簇级 R 基准](../../validation/jomo_substantive_mixed/cluster-probit.R) · [序数簇级 R 基准](../../validation/jomo_substantive_mixed/cluster-ordinal.R)
 
 ```sh
 R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 \

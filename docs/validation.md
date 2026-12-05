@@ -114,6 +114,7 @@ Cox 快照 `da604d6` 完成 2,831 项实时对照，跳过 24 项绘图测试。
 | [Cox 分析模型相容插补](methods/jomo-substantive.md#cox-比例风险分析模型) | jomo 2.7-6 `jomo.coxph` 的隔离状态保护构建 | 13 项插补及逐份重拟合量，另以逐个风险集核对 Breslow 与顺序并列规则 |
 | [簇特异协变量残差的混合分析插补](methods/jomo-substantive.md#协变量的簇特异残差) | jomo 2.7-6 `jomo.lmer` 原版及自由度续传构建 | 22 项预测和重拟合统计量，含高低残差组，并核对两个 R 选项的同义行为 |
 | [簇级协变量的混合分析插补](methods/jomo-substantive.md#簇级协变量) | jomo 2.7-6 `jomo.lmer` 的 `level` 参数 | 42 簇，连续场景 23 项、连续与名义联合场景 19 项预测和重拟合统计量，覆盖整簇缺失、共享值和跨层交互 |
+| [簇级协变量的 probit 分析和抽样轨迹](methods/jomo-substantive.md#簇级协变量) | jomo 2.7-6 `jomo.glmer`、`jomo.clmm` 及 `MCMCchain` | 二项 21 项、序数 27 项预测和后验统计量，高斯协变量联合模型另核对 14 项抽样量 |
 | [相关随机截距 Cox](methods/coxme-covariance.md) | coxme 2.2-22 | 单核、多核、固定和估计尺度，以及延迟入组、Efron 并列、分层和病例权重。另对照 SurPyval 的普通分组模型 |
 | [字符分类插补](methods/chained-imputation.md#字符分类变量) | mice 3.20.0 | 二分类和有序结局各 600 份插补，同时核对声明顺序、初始化和被动回调 |
 | [插补链收敛诊断](methods/chained-imputation.md#收敛诊断) | mice 3.20.0、rstan 2.32.7 | 核对四条链在 13 轮的累积自相关和折叠分链 R-hat，含常量与缺失值 |

@@ -56,4 +56,8 @@ CRAN 2.7-6 在每次调用抽样例程时重新载入 `a.start`。补丁让下�
 
 `cluster-nominal.R` 同时插补连续风险和三类簇级变量。六个簇的分类变量整簇缺失，一级数据仍含连续及名义协变量的缺失。R 保留 360 份插补，Python 保留 288 份。19 项预测和重拟合量的最大合并蒙特卡洛标准误倍数约为 2.40。 [名义簇级参考输出](expected-cluster-nominal.json)
 
+`cluster-probit.R` 与 `cluster-ordinal.R` 用公开的 `jomo.glmer`、`jomo.clmm` 及对应的 `MCMCchain` 接口分别比较预测和后验统计量。两个分析模型都包含缺失簇级风险、跨层交互和暴露随机斜率。二项保留 360 份、序数保留 320 份 R 插补和参数抽样。R 的二项完整病例 logit 初始化出现最大标准化梯度约 0.0037 的警告。序数分支使用单位残差方差，原版 `jomo2smcC` 在逐轮输出分支跳过这一固定参数，`collectvarY` 留为零。Python 始终返回模型使用的 1。 [二项簇级输出](expected-cluster-probit.json) · [序数簇级输出](expected-cluster-ordinal.json)
+
+`cluster-covariates.R --parameters` 额外运行 `jomo.lmer.MCMCchain`，保存 384 份抽样的 14 项协变量模型统计量。它核对两个层级的系数、共用残差、联合随机协方差及随机截距与居中簇协变量的乘积。 [参数轨迹参考输出](expected-cluster-parameters.json)
+
 [Python 方法文档](../../docs/methods/jomo-substantive.md) · [jomo.lmer 文档](https://cran.r-project.org/web/packages/jomo/refman/jomo.html#jomo.lmer) · [jomo.glmer 文档](https://cran.r-project.org/web/packages/jomo/refman/jomo.html#jomo.glmer) · [jomo.clmm 文档](https://cran.r-project.org/web/packages/jomo/refman/jomo.html#jomo.clmm)
