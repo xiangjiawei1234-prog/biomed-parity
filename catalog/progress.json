@@ -358,10 +358,11 @@
         "两种重复权重归一化、合并及非合并权重、零权重剔除和逐列重拟合",
         "分层基线和相关簇随机截距的独立 R 残差与方差对照",
         "已知对数风险偏移量进入 Taylor 影响量及重复权重重拟合",
-        "复杂抽样的显式随机设计，含相关中心斜率和交叉实验室效应的 Taylor 亚总体及整簇剔除复制"
+        "复杂抽样的显式随机设计，含相关中心斜率和交叉实验室效应的 Taylor 亚总体及整簇剔除复制",
+        "完整两相抽样方差，含分层有限总体、第二相整簇抽样、亚总体及每单位多条 Cox 风险记录"
       ],
-      "evidence": ["docs/methods/survey-mixed-cox.md", "validation/survey_mixed_cox/README.md", "validation/survey_mixed_cox/expected.json", "validation/survey_mixed_cox/expected-random-design.json"],
-      "remaining": ["PPS 与两相抽样及缺失记录规则", "抽样设计下的条件与边际预测区间"]
+      "evidence": ["docs/methods/survey-mixed-cox.md", "validation/survey_mixed_cox/README.md", "validation/survey_mixed_cox/expected.json", "validation/survey_mixed_cox/expected-random-design.json", "validation/survey_mixed_cox/expected-two-phase.json"],
+      "remaining": ["PPS、更复杂的两相抽样及缺失记录规则", "抽样设计下的条件与边际预测区间"]
     },
     "mice-multiple-imputation": {
       "status": "native_validated",

@@ -10,6 +10,12 @@
 
 非合并重复权重的基准使用 `rescale=TRUE`，方差尺度接近零。Python 和 R 的优化器停在不同的近零尺度，此时逐列系数与固定效应抽样协方差仍在测试容差内。
 
+## 两相抽样
+
+两个场景各使用 252 个第一相单位、两个有限总体层和一个分析亚总体。分层单位抽样场景的第二相有 169 人，域内 144 人，拟合随机截距。分层整簇抽样场景的第二相有 162 人，域内 139 人，每人有两条起止记录，拟合相关随机斜率与交叉实验室效应。两个场景都含已知风险偏移与基线分层。
+
+R 用 `coxme` 拟合，`survival::coxph` 复算条件得分残差，并用 `survey::twophase2var` 对已按单位汇总的影响量估计两相方差。与 Python 比较，总方差与两相分量的最大绝对差小于 `4e-15`，影响量最大绝对差小于 `3e-14`。 [两相 R 脚本](two-phase.R) · [参考输出](expected-two-phase.json) · [R 两相方差](https://search.r-project.org/CRAN/refmans/survey/html/twophase.html)
+
 ```sh
 export BIOMED_COXME_REFERENCE_LIB="$PWD/.r-lib/coxme-reference"
 export BIOMED_SVYCOXME_REFERENCE_LIB="$PWD/.r-lib/svycoxme-reference"

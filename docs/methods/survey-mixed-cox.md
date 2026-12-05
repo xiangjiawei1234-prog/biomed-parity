@@ -24,3 +24,9 @@ Taylor 与重复权重入口都支持 `offset=`，按原设计行传入已知对
 已有发布权重表时，先用 `svrepdesign` 构建设计，再调用 `svycoxme_replicates(stop, event, design_matrix, hospital, replicate_design)`。每列重复权重都重拟合模型并排除权重为零的行。结果保留 `replicate_estimates` 和方差中心 `variance_center`。
 
 R 1.0.0 的重复权重入口默认将全样本权重归一到和为 1。指定 `rescale=None` 时归一到均值为 1。合并权重的各列共用第一列的均值归一化，非合并权重先乘全样本权重。混合模型的方差参数和固定系数会随这一归一化变化。Python 另接受 `rescale=False` 使用原始权重。 [抽样重复权重方法](survey-replicates.md) · [R 参考及源代码核验](../../validation/survey_mixed_cox/README.md)
+
+## 两相抽样
+
+`svycoxme_twophase` 接收完整第一相抽样框和第二相纳入掩码 `phase2`。模型输入可按完整抽样框或第二相顺序提供。每人有多条起止记录时，用 `unit_index` 将每条模型记录映射到第一相抽样框的零基行号。`subset` 选择第二相中的分析域，域外单位在原抽样设计中的影响量取零。拟合默认将域内权重归一到均值为 1，`rescale=False` 使用原始逆纳入概率。 [R 两相抽样手册](https://search.r-project.org/CRAN/refmans/survey/html/twophase.html)
+
+`phase1_covariance` 和 `phase2_covariance` 给出两相各自的方差贡献。`linearized` 按第一相抽样框排列，重复记录先在单位内汇总。支持第一相分层有限总体、第二相分层或整簇抽样，以及相关随机斜率和交叉效应。 [两相抽样混合 Cox 基准](../../validation/survey_mixed_cox/README.md#两相抽样)

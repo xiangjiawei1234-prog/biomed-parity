@@ -1,6 +1,6 @@
 """Mixed-effects Cox regression with Taylor and replicate survey covariance."""
 
-from collections.abc import Sequence
+from collections.abc import Hashable, Mapping, Sequence
 from dataclasses import dataclass, replace
 import warnings
 
@@ -12,7 +12,9 @@ from ._survey_taylor import _design_codes, _design_df, _recursive_variance
 from ._survival_inputs import _encode_labels, _event_vector, _numeric_vector
 from .coxme_covariance import CoxCovarianceFit, coxme_covariance, coxme_covariance_design
 from .survey_cox import _domain
+from .survey_cox_twophase import _phase2_cox_rows
 from .survey_replicates import SurveyReplicateDesign, _replicate_covariance
+from .survey_twophase import _two_phase_mask, _two_phase_sample
 
 
 @dataclass(frozen=True)
@@ -31,6 +33,14 @@ class SurveyMixedCoxFit:
     @property
     def coefficients(self):
         return self.fit.coefficients
+
+
+@dataclass(frozen=True, kw_only=True)
+class SurveyTwoPhaseMixedCoxFit(SurveyMixedCoxFit):
+    """Mixed Cox fit with the two sampling phases' covariance contributions."""
+
+    phase1_covariance: NDArray[np.float64]
+    phase2_covariance: NDArray[np.float64]
 
 
 class _SurveyMixedCoxData:
@@ -247,3 +257,62 @@ def svycoxme_replicates(
     degrees = design.design_df
     return SurveyMixedCoxFit(full, covariance, degrees, degrees - len(full.coefficients) + 1, domain,
                              replicate_estimates=replicates, variance_center=center)
+
+
+def svycoxme_twophase(
+    time: ArrayLike,
+    status: ArrayLike,
+    covariates: ArrayLike,
+    cluster: ArrayLike | None,
+    phase2: ArrayLike,
+    *,
+    phase1_population: int | Mapping[Hashable, int] | None = None,
+    phase1_strata: ArrayLike | None = None,
+    phase2_strata: ArrayLike | None = None,
+    phase2_psu: ArrayLike | None = None,
+    start: ArrayLike | None = None,
+    unit_index: ArrayLike | None = None,
+    model_strata: ArrayLike | None = None,
+    subset: ArrayLike | None = None,
+    covariance_kernels: ArrayLike | None = None,
+    kernel_scales: Sequence[float | None] | None = None,
+    cluster_order: Sequence | None = None,
+    random_design: ArrayLike | None = None,
+    random_effect_ids: Sequence | None = None,
+    offset: ArrayLike | None = None,
+    rescale: bool = True,
+    ties: str = "efron",
+) -> SurveyTwoPhaseMixedCoxFit:
+    """Fit mixed Cox regression with full two-phase sampling covariance.
+
+    The sampling design describes the full phase-one frame. Model inputs
+    may describe the full frame or just the phase-two sample. For several
+    records per unit, supply a zero-based ``unit_index`` into the phase-one
+    frame. The result reports influence aggregated to each phase-one unit.
+    ``rescale`` normalizes the model weights to mean one in the fitted domain.
+    """
+    if not isinstance(rescale, (bool, np.bool_)):
+        raise ValueError("rescale must be Boolean")
+    phase2 = _two_phase_mask(phase2)
+    sample = _two_phase_sample(phase2, phase1_population, phase1_strata, phase2_strata, phase2_psu)
+    inputs, records, units, included = _phase2_cox_rows(
+        phase2, subset, unit_index, time, status, covariates, cluster, start, model_strata, offset, random_design,
+    )
+    time, status, covariates, cluster, start, model_strata, offset, random_design = inputs
+    data = _SurveyMixedCoxData(time, status, covariates, cluster, covariance_kernels, kernel_scales,
+                               cluster_order, start, model_strata, ties, len(records), offset, random_design, random_effect_ids)
+    frame_rows = np.flatnonzero(phase2)
+    record_weights = sample.weights if units is None else sample.weights[units]
+    weights = record_weights[records]
+    if rescale:
+        weights /= weights.mean()
+    result, group = data.fit(records, weights)
+    width = len(result.coefficients)
+    linearized = np.zeros((phase2.size, width))
+    record_units = frame_rows if units is None else frame_rows[units]
+    np.add.at(linearized, record_units[records], data.influence(records, weights, result, group))
+    first, second = sample.covariances(linearized[phase2])
+    design_clusters, design_strata, _ = _design_codes(phase2_psu, phase2_strata, None, phase2.size)
+    degrees = _design_df(design_clusters, design_strata, included)
+    return SurveyTwoPhaseMixedCoxFit(result, first + second, degrees, degrees - width + 1, included,
+                                      linearized=linearized, phase1_covariance=first, phase2_covariance=second)

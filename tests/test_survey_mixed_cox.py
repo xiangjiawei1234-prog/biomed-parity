@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from biomed_parity.survey_mixed_cox import svycoxme, svycoxme_replicates
+from biomed_parity.survey_mixed_cox import svycoxme, svycoxme_replicates, svycoxme_twophase
 from biomed_parity.survey_replicates import svrepdesign
 
 
@@ -15,6 +15,7 @@ EXPECTED = json.loads((REFERENCE / "expected.json").read_text())
 RANDOM_DESIGN_SOURCE = REFERENCE.with_name("coxme_covariance") / "expected-random-design.json"
 RANDOM_DESIGN = json.loads(RANDOM_DESIGN_SOURCE.read_text())
 CROSSED = json.loads((REFERENCE / "expected-random-design.json").read_text())
+TWO_PHASE = json.loads((REFERENCE / "expected-two-phase.json").read_text())
 CASES = ("taylor", "counting", "analytic", "combined", "uncombined", "stratified", "offset_taylor", "offset_replicates")
 
 
@@ -99,15 +100,20 @@ def test_svycoxme_matches_live_r(fits):
         _check(fits[case], reference, case)
 
 
-@pytest.fixture(scope="module")
-def crossed_survey_fits():
-    data = RANDOM_DESIGN["data"]
-    metadata = CROSSED["design"]
+def _crossed_random_design(data):
     x = np.column_stack((data["x"], data["z"]))
     sites, site_code = np.unique(data["site"], return_inverse=True)
     labs, lab_code = np.unique(data["lab"], return_inverse=True)
     site_design = np.eye(len(sites))[site_code]
     random_design = np.column_stack((site_design, site_design * x[:, :1], np.eye(len(labs))[lab_code]))
+    return x, site_code, random_design
+
+
+@pytest.fixture(scope="module")
+def crossed_survey_fits():
+    data = RANDOM_DESIGN["data"]
+    metadata = CROSSED["design"]
+    x, site_code, random_design = _crossed_random_design(data)
     args = (data["time"], data["event"], x, None)
     options = dict(random_design=random_design, random_effect_ids=RANDOM_DESIGN["labels"], start=data["entry"],
                    covariance_kernels=RANDOM_DESIGN["kernels"], kernel_scales=CROSSED["kernel_scales"],
@@ -150,3 +156,56 @@ def test_crossed_survey_cox_matches_live_r(crossed_survey_fits):
     reference = _live_survey_reference("random-design.R", RANDOM_DESIGN_SOURCE)
     for method, fit in crossed_survey_fits.items():
         _check_crossed(fit, reference, method)
+
+
+@pytest.fixture(scope="module")
+def two_phase_fits():
+    reference = TWO_PHASE
+    data = RANDOM_DESIGN["data"]
+    x, _, random_design = _crossed_random_design(data)
+    offset = np.asarray(data["known_offset"])
+    strata = np.asarray(reference["phase1_stratum"])
+    cases = {}
+    for name, values in reference["cases"].items():
+        phase2 = np.asarray(values["phase2"], dtype=bool)
+        units = values["unit_index"]
+        repeated = units is not None
+        rows = np.asarray(units) if repeated else phase2
+        start, stop, event = (np.asarray(values[key]) for key in ("start", "stop", "event"))
+        if not repeated:
+            start, stop, event = start[phase2], stop[phase2], event[phase2]
+        cases[name] = svycoxme_twophase(
+            stop, event, x[rows], None if repeated else np.asarray(data["site"])[phase2], phase2,
+            phase1_population=reference["population"], phase1_strata=strata, phase2_strata=values["phase2_stratum"],
+            phase2_psu=data["site"] if repeated else None, subset=reference["in_domain"],
+            start=start, unit_index=units, model_strata=strata[rows], offset=offset[rows],
+            covariance_kernels=RANDOM_DESIGN["kernels"] if repeated else None,
+            random_design=random_design[rows] if repeated else None,
+            random_effect_ids=RANDOM_DESIGN["labels"] if repeated else None,
+            kernel_scales=np.atleast_1d(values["kernel_scales"]),
+        )
+    return cases
+
+
+def _check_two_phase(fit, reference, name):
+    case = reference["cases"][name]
+    np.testing.assert_array_equal(fit.included, np.asarray(case["phase2"]) & np.asarray(reference["in_domain"]))
+    np.testing.assert_allclose(fit.coefficients, case["beta"], rtol=0, atol=1e-8)
+    np.testing.assert_allclose(fit.fit.covariance, case["naive_covariance"], rtol=0, atol=1e-8)
+    np.testing.assert_allclose(fit.fit.random_effects, case["random"], rtol=0, atol=1e-8)
+    np.testing.assert_allclose(fit.linearized, case["influence"], rtol=0, atol=1e-8)
+    np.testing.assert_allclose(fit.covariance, case["covariance"], rtol=0, atol=1e-8)
+    np.testing.assert_allclose(fit.phase1_covariance, case["phase1_covariance"], rtol=0, atol=1e-8)
+    np.testing.assert_allclose(fit.phase2_covariance, case["phase2_covariance"], rtol=0, atol=1e-8)
+
+
+@pytest.mark.parametrize("name", ["grouped", "crossed_records"])
+def test_two_phase_survey_mixed_cox_matches_saved_r(two_phase_fits, name):
+    _check_two_phase(two_phase_fits[name], TWO_PHASE, name)
+
+
+@pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="set BIOMED_R_PARITY=1")
+def test_two_phase_survey_mixed_cox_matches_live_r(two_phase_fits):
+    reference = _live_survey_reference("two-phase.R", RANDOM_DESIGN_SOURCE)
+    for name, fit in two_phase_fits.items():
+        _check_two_phase(fit, reference, name)

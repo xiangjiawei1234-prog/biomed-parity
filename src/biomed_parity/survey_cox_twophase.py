@@ -65,6 +65,41 @@ class SurveyTwoPhaseCoxModel(SurveyTwoPhaseCoxResult):
         )
 
 
+def _phase2_cox_rows(phase2, subset, unit_index, time, *model_inputs):
+    n_phase2 = int(phase2.sum())
+    if subset is not None and np.shape(subset) == (n_phase2,):
+        domain = _domain(subset, n_phase2)
+    else:
+        domain = _domain(subset, phase2.size)[phase2]
+    if not domain.any():
+        raise ValueError("subset must select at least one phase-two unit")
+
+    units = None
+    observed = phase2
+    if unit_index is not None:
+        index = np.asarray(unit_index)
+        if (index.shape != np.shape(time) or index.ndim != 1 or index.dtype.kind not in "iu"
+                or np.any(index < 0) or np.any(index >= phase2.size)):
+            raise ValueError("unit_index must map every record to a zero-based phase-one row")
+        observed = phase2[index]
+        units = (np.cumsum(phase2) - 1)[index[observed]]
+    records = domain if units is None else domain[units]
+    if not records.any():
+        raise ValueError("the domain contains no phase-two records")
+
+    def phase2_values(values):
+        if values is None:
+            return None
+        values = np.asarray(values)
+        if units is not None and (not values.ndim or len(values) != observed.size):
+            raise ValueError("model inputs must have one row per record when supplying unit_index")
+        return values[observed] if values.ndim and len(values) == observed.size else values
+
+    included = phase2.copy()
+    included[phase2] = domain if units is None else np.bincount(units[records], minlength=n_phase2) > 0
+    return tuple(phase2_values(values) for values in (time, *model_inputs)), records, units, included
+
+
 def svycoxph_twophase(
     time: ArrayLike,
     status: ArrayLike,
@@ -97,36 +132,8 @@ def svycoxph_twophase(
         raise ValueError("keep_model must be Boolean")
     phase2 = _two_phase_mask(phase2)
     sample = _two_phase_sample(phase2, phase1_population, phase1_strata, phase2_strata, phase2_psu)
-    n_phase2 = int(phase2.sum())
-    if subset is not None and np.shape(subset) == (n_phase2,):
-        domain = _domain(subset, n_phase2)
-    else:
-        domain = _domain(subset, phase2.size)[phase2]
-    if not domain.any():
-        raise ValueError("subset must select at least one phase-two unit")
-
-    units = None
-    observed = phase2
-    if unit_index is not None:
-        index = np.asarray(unit_index)
-        if (index.shape != np.shape(time) or index.ndim != 1 or index.dtype.kind not in "iu"
-                or np.any(index < 0) or np.any(index >= phase2.size)):
-            raise ValueError("unit_index must map every record to a zero-based phase-one row")
-        observed = phase2[index]
-        units = (np.cumsum(phase2) - 1)[index[observed]]
-    records = domain if units is None else domain[units]
-    if not records.any():
-        raise ValueError("the domain contains no phase-two records")
-
-    def phase2_values(values):
-        if values is None:
-            return None
-        values = np.asarray(values)
-        if unit_index is not None and (not values.ndim or len(values) != observed.size):
-            raise ValueError("model inputs must have one row per record when supplying unit_index")
-        return values[observed] if values.ndim and len(values) == observed.size else values
-
-    model_inputs = (phase2_values(values) for values in (time, status, covariates, start, model_strata))
+    model_inputs, records, units, included = _phase2_cox_rows(phase2, subset, unit_index, time, status, covariates,
+                                                              start, model_strata)
     rows = _cox_rows(*model_inputs, selected=records)
     weights = sample.weights
     if units is not None:
@@ -139,8 +146,6 @@ def svycoxph_twophase(
     influence = np.zeros((records.size, dimension))
     influence[records] = rows.coefficient_influence(sets, beta, naive, ties)
     covariance1, covariance2 = sample.covariances(influence, units=units)
-    included = phase2.copy()
-    included[phase2] = domain if units is None else np.bincount(units[records], minlength=n_phase2) > 0
     clusters, groups, _ = _design_codes(phase2_psu, phase2_strata, None, phase2.size)
     design_df = _design_df(clusters, groups, included)
     summary = _cox_result(beta / rows.scales, covariance1 + covariance2, naive / np.outer(rows.scales, rows.scales),
