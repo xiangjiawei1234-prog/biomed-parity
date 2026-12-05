@@ -13,6 +13,7 @@ from scipy.special import log_ndtr
 
 from ._jomo_heterogeneous import _ClusterResidual
 from ._jomo_ordinal_mixed import _complete_case_ordinal
+from ._jomo_smc_cluster_covariates import _ClusterCovariates
 from ._multilevel_logistic import _LaplaceMixedLogistic
 from ._multivariate_random_effects import _group_cross, _MultivariateRandomEffects, _prior_scale
 from .jomo_substantive import SubstantiveModelOptions, _design_rows, _ordinal_log_probability, _ordinal_threshold_draw
@@ -31,6 +32,7 @@ class SubstantiveMixedOptions(SubstantiveModelOptions):
     covariate_residual_df_start: float | None = None
     covariate_residual_df_prior: float | None = None
     restart_covariate_residual_df: bool = False
+    cluster_coefficient_update: Literal["marginal", "conditional"] = "marginal"
 
 
 @dataclass(frozen=True)
@@ -47,6 +49,7 @@ class SubstantiveMixedImputations:
     thresholds: NDArray[np.float64] | None = None
     covariate_residual_covariance: NDArray[np.float64] | None = None
     covariate_residual_degrees: NDArray[np.float64] | None = None
+    cluster_covariates: NDArray[np.float64] | None = None
 
 
 def _complete_case_reml(y, fixed, random, groups):
@@ -58,7 +61,7 @@ def _complete_case_reml(y, fixed, random, groups):
     _, group = np.unique(groups, return_inverse=True)
     group_count = int(group.max()) + 1
     design = np.column_stack((fixed, y))
-    cross = design.T @ design
+    cross = np.einsum("ni,nj->ij", design, design)
     random_cross = _group_cross(random, group, group_count)
     random_design_cross = np.zeros((group_count, width, design.shape[1]))
     np.add.at(random_design_cross, group, random[:, :, None] * design[:, None, :])
@@ -170,6 +173,8 @@ def impute_substantive_mixed(
     family: Literal["gaussian", "binomial", "ordinal"] = "gaussian",
     outcome_levels: Sequence[float] | None = None,
     category_levels: Mapping[int, Sequence[float]] | None = None,
+    cluster_covariates: ArrayLike | None = None,
+    cluster_category_levels: Mapping[int, Sequence[float]] | None = None,
     options: SubstantiveMixedOptions = SubstantiveMixedOptions(),
     m: int = 5,
     seed: int | None = None,
@@ -182,12 +187,17 @@ def impute_substantive_mixed(
     cluster-specific residual covariance. For binomial outcomes use codes 0 and 1. For
     ordinal outcomes declare ordered numeric ``outcome_levels`` and omit
     the fixed intercept. NaN marks missing outcomes or covariates.
+
+    Optional ``cluster_covariates`` supplies one row per sorted cluster ID.
+    The analysis designs receive those columns appended to the row covariates.
     """
     if not callable(design) or not callable(random_design):
         raise ValueError("design and random_design must be callable")
     y, x, ids, group, m, thin = _mixed_inputs(outcomes, covariates, cluster, options, m)
     if options.covariate_residual_covariance not in ("common", "random", "fixed"):
         raise ValueError("covariate_residual_covariance must be common, random or fixed")
+    if options.cluster_coefficient_update not in ("marginal", "conditional"):
+        raise ValueError("cluster_coefficient_update must be marginal or conditional")
     if not isinstance(options.restart_covariate_residual_df, (bool, np.bool_)):
         raise ValueError("restart_covariate_residual_df must be Boolean")
     if options.covariate_residual_covariance == "common" and (
@@ -215,18 +225,41 @@ def impute_substantive_mixed(
     elif outcome_levels is not None:
         raise ValueError("outcome_levels applies to ordinal substantive models")
     levels = _category_levels({} if category_levels is None else category_levels, x.shape[1])
+    cluster_levels = {}
+    if cluster_covariates is not None:
+        cluster_covariates = np.asarray(cluster_covariates)
+        if (cluster_covariates.ndim != 2 or len(cluster_covariates) != len(ids) or not cluster_covariates.shape[1]
+                or cluster_covariates.dtype.kind not in "buif" or np.isinf(cluster_covariates).any()):
+            raise ValueError("cluster_covariates must be a numeric matrix with one row per sorted cluster and no infinities")
+        cluster_covariates = cluster_covariates.astype(float)
+        cluster_levels = _category_levels({} if cluster_category_levels is None else cluster_category_levels,
+                                          cluster_covariates.shape[1])
+    elif cluster_category_levels is not None or options.cluster_coefficient_update == "conditional":
+        raise ValueError("cluster-specific options require cluster_covariates")
     return _sample_mixed(y, x, ids, group, design, random_design, levels, options, m, thin,
-                         np.random.default_rng(seed), binomial, ordinal_levels)
+                         np.random.default_rng(seed), binomial, ordinal_levels, cluster_covariates, cluster_levels)
 
 
-def _sample_mixed(y, x, ids, group, design, random_design, levels, options, m, thin, rng, binomial, ordinal_levels):
+def _outcome_difference(fitted, proposed, outcome, variance, binomial, edges):
+    if binomial:
+        signs = 2 * outcome - 1
+        return log_ndtr(signs * proposed) - log_ndtr(signs * fitted)
+    if edges is not None:
+        codes = outcome.astype(int)
+        return _ordinal_log_probability(proposed, codes, edges) - _ordinal_log_probability(fitted, codes, edges)
+    return (proposed - fitted) * (2 * outcome - fitted - proposed) / (2 * variance)
+
+
+def _sample_mixed(y, x, ids, group, design, random_design, levels, options, m, thin, rng, binomial, ordinal_levels,
+                  x2, levels2):
     n, group_count = len(y), len(ids)
     ordinal = ordinal_levels is not None
-    eligible = np.isfinite(y) & np.isfinite(x).all(axis=1)
+    analysis = x if x2 is None else np.column_stack((x, x2[group]))
+    eligible = np.isfinite(y) & np.isfinite(analysis).all(axis=1)
     if not eligible.any() or np.unique(group[eligible]).size < 2:
         raise ValueError("the substantive mixed model needs complete cases in at least two clusters")
-    fixed_initial = _design_rows(design, x[eligible], allow_empty=ordinal)
-    random_initial = _design_rows(random_design, x[eligible])
+    fixed_initial = _design_rows(design, analysis[eligible], allow_empty=ordinal)
+    random_initial = _design_rows(random_design, analysis[eligible])
     observed = y[eligible]
     thresholds = None
     if binomial:
@@ -256,13 +289,22 @@ def _sample_mixed(y, x, ids, group, design, random_design, levels, options, m, t
     model = _ConstrainedResidual(size, [block.indices for block in categorical], n)
     covariance = model.initial
     scale = _prior_scale(options.covariate_prior_scale, size, "covariate_prior_scale")
-    covariate_random_prior = _prior_scale(options.covariate_random_prior_scale, size, "covariate_random_prior_scale")
-    covariate_random_cov = covariate_random_prior.copy()
+    cluster_model = None
+    cluster_targets = []
+    if x2 is None:
+        covariate_random_prior = _prior_scale(options.covariate_random_prior_scale, size, "covariate_random_prior_scale")
+        covariate_random_cov = covariate_random_prior.copy()
+    else:
+        cluster_model = _ClusterCovariates(x2, levels2, size, options.covariate_random_prior_scale)
+        for column, clusters in cluster_model.unknown:
+            rows = np.flatnonzero(np.isin(group, clusters))
+            cluster_targets.append((column, clusters, rows, np.searchsorted(clusters, group[rows])))
     covariate_effects = _MultivariateRandomEffects(np.ones((n, 1)), group, np.ones(n, dtype=bool),
                                                    np.zeros(n, dtype=bool), size)
     residual_groups = None
     if options.covariate_residual_covariance != "common":
-        df_start = size + 50 if options.covariate_residual_df_start is None else options.covariate_residual_df_start
+        df_start = (max(size, x.shape[1] + 50) if options.covariate_residual_df_start is None
+                    else options.covariate_residual_df_start)
         df_prior = df_start if options.covariate_residual_df_prior is None else options.covariate_residual_df_prior
         settings = TwoLevelMixedJomoOptions(residual_covariance="random", residual_prior_scale=scale,
                                             residual_df_start=df_start, residual_df_prior=df_prior)
@@ -273,11 +315,14 @@ def _sample_mixed(y, x, ids, group, design, random_design, levels, options, m, t
         values[~known, j] = values[known, j].mean()
     unknown = [(j, np.flatnonzero(~known)) for j, known in enumerate(responses.expanded.T) if not known.all()]
     completed = responses.decode(values)
+    if cluster_model is not None:
+        completed = np.column_stack((completed, cluster_model.completed()[group]))
     fixed_matrix = _design_rows(design, completed, len(coefficient))
     random_matrix = _design_rows(random_design, completed, random_width)
     missing_y, missing_x = np.isnan(y), np.isnan(x)
     outcome = y.copy()
     outcome[missing_y] = np.einsum("ni,i->n", fixed_matrix[missing_y], coefficient)
+    edges = None
     if binomial:
         outcome[missing_y] = outcome[missing_y] > 0
     elif ordinal:
@@ -289,6 +334,7 @@ def _sample_mixed(y, x, ids, group, design, random_design, levels, options, m, t
         np.empty((m, len(thresholds))) if ordinal else None,
         np.empty((m, group_count, size, size)) if residual_groups is not None else None,
         np.empty(m) if residual_groups is not None else None,
+        np.empty((m, *x2.shape)) if cluster_model is not None else None,
     )
     for iteration in range(options.burn_in + m * thin):
         covariate_location = covariate_effects.location(covariate_b)
@@ -306,10 +352,15 @@ def _sample_mixed(y, x, ids, group, design, random_design, levels, options, m, t
             categorical_group = group
         for block in categorical:
             block.update(values, mean + covariate_location, precision, rng, group=categorical_group)
-        covariate_b = covariate_effects.draw(values - mean, precision, covariate_effects.group_precision(precision),
-                                             covariate_random_cov, rng)
-        stacked = covariate_b.reshape(group_count, size)
-        covariate_random_cov = _inverse_wishart(covariate_random_prior + stacked.T @ stacked, group_count + size, rng)
+        group_precision = covariate_effects.group_precision(precision)
+        if cluster_model is None:
+            covariate_b = covariate_effects.draw(values - mean, precision, group_precision, covariate_random_cov, rng)
+            stacked = covariate_b.reshape(group_count, size)
+            covariate_random_cov = _inverse_wishart(covariate_random_prior + stacked.T @ stacked, group_count + size, rng)
+        else:
+            cluster_model.update_observed(covariate_b[:, :, 0], options.cluster_coefficient_update, rng)
+            covariate_b = cluster_model.draw_effects(values - mean, precision, group_precision, covariate_effects, rng)
+            completed2 = cluster_model.completed()
         location = mean + covariate_effects.location(covariate_b)
         residual = values - location
         if residual_groups is not None:
@@ -346,25 +397,48 @@ def _sample_mixed(y, x, ids, group, design, random_design, levels, options, m, t
                 joint_difference = -delta * (score + .5 * delta * diagonal_precision)
             candidates[:, j] += delta
             decoded = responses.decode(candidates)
+            if cluster_model is not None:
+                decoded = np.column_stack((decoded, completed2[group[rows]]))
             proposed_fixed = _design_rows(design, decoded, len(coefficient))
             proposed_random = _design_rows(random_design, decoded, random_width)
             current_effects = random_effects[group[rows]]
             proposed_fit = np.einsum("ni,i->n", proposed_fixed, coefficient) + np.einsum("ni,ni->n", proposed_random, current_effects)
-            if binomial:
-                signs = 2 * outcome[rows] - 1
-                difference = log_ndtr(signs * proposed_fit) - log_ndtr(signs * fitted[rows])
-            elif ordinal:
-                codes = outcome[rows].astype(int)
-                difference = (_ordinal_log_probability(proposed_fit, codes, edges)
-                              - _ordinal_log_probability(fitted[rows], codes, edges))
-            else:
-                difference = (proposed_fit - fitted[rows]) * (2 * outcome[rows] - fitted[rows] - proposed_fit) / (2 * variance)
+            difference = _outcome_difference(fitted[rows], proposed_fit, outcome[rows], variance, binomial, edges)
             accept = -rng.exponential(size=len(rows)) < joint_difference + difference
             selected = rows[accept]
             values[selected, j] = candidates[accept, j]
             fixed_matrix[selected] = proposed_fixed[accept]
             random_matrix[selected] = proposed_random[accept]
             fitted[selected] = proposed_fit[accept]
+        if cluster_targets:
+            cluster_location, _, cluster_precision = cluster_model.conditional(covariate_b[:, :, 0])
+            completed1 = responses.decode(values)
+            cluster_covariance = cluster_model.covariance[size:, size:]
+            for column, clusters, rows, link in cluster_targets:
+                candidates = cluster_model.values[clusters]
+                score = np.einsum("ni,i->n", candidates - cluster_location[clusters], cluster_precision[:, column])
+                diagonal = cluster_precision[column, column]
+                if iteration % 2:
+                    delta = rng.normal(-score / diagonal, np.sqrt(1 / diagonal))
+                    joint_difference = 0.
+                else:
+                    delta = rng.normal(scale=np.sqrt(cluster_covariance[column, column] / 10), size=len(clusters))
+                    joint_difference = -delta * (score + .5 * delta * diagonal)
+                candidates[:, column] += delta
+                decoded = cluster_model.responses.decode(candidates)
+                design_values = np.column_stack((completed1[rows], decoded[link]))
+                proposed_fixed = _design_rows(design, design_values, len(coefficient))
+                proposed_random = _design_rows(random_design, design_values, random_width)
+                proposed_fit = np.einsum("ni,i->n", proposed_fixed, coefficient)
+                proposed_fit += np.einsum("ni,ni->n", proposed_random, random_effects[group[rows]])
+                difference = _outcome_difference(fitted[rows], proposed_fit, outcome[rows], variance, binomial, edges)
+                by_cluster = np.bincount(link, weights=difference, minlength=len(clusters))
+                accept = -rng.exponential(size=len(clusters)) < joint_difference + by_cluster
+                cluster_model.values[clusters[accept], column] = candidates[accept, column]
+                affected = accept[link]
+                fixed_matrix[rows[affected]] = proposed_fixed[affected]
+                random_matrix[rows[affected]] = proposed_random[affected]
+                fitted[rows[affected]] = proposed_fit[affected]
         response = outcome
         if binomial:
             lower = np.where(outcome == 1, 0., -np.inf)
@@ -413,4 +487,6 @@ def _sample_mixed(y, x, ids, group, design, random_design, levels, options, m, t
             if residual_groups is not None:
                 output.covariate_residual_covariance[index] = covariance
                 output.covariate_residual_degrees[index] = residual_groups.hyperprior.df
+            if cluster_model is not None:
+                output.cluster_covariates[index] = cluster_model.completed()
     return output

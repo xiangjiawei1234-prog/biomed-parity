@@ -60,9 +60,15 @@ result = impute_substantive_mixed(
 
 ### 协变量的簇特异残差
 
-设置 `SubstantiveMixedOptions(covariate_residual_covariance="random")` 为各簇估计独立的残差矩阵，并用层级逆 Wishart 先验在簇之间共享信息。`"fixed"` 与 `"random"` 调用相同的层级模型，遵循 R 2.7-6 分析模型相容入口的两个选项。`covariate_residual_covariance` 返回按 `cluster_ids` 排列的矩阵抽样，`covariate_residual_degrees` 返回层级自由度抽样。协变量矩阵含名义等级时，矩阵按输入列和各列潜变量顺序展开。`covariate_residual_df_start` 和 `covariate_residual_df_prior` 对应 R 的 `a.start` 和 `a.prior`，默认分别为潜变量展开后的维数加 50 和初始自由度。
+设置 `SubstantiveMixedOptions(covariate_residual_covariance="random")` 为各簇估计独立的残差矩阵，并用层级逆 Wishart 先验在簇之间共享信息。`"fixed"` 与 `"random"` 调用相同的层级模型，遵循 R 2.7-6 分析模型相容入口的两个选项。`covariate_residual_covariance` 返回按 `cluster_ids` 排列的矩阵抽样，`covariate_residual_degrees` 返回层级自由度抽样。协变量矩阵含名义等级时，矩阵按输入列和各列潜变量顺序展开。`covariate_residual_df_start` 默认取一级协变量列数加 50，最低为潜变量展开后的维数。`covariate_residual_df_prior` 默认取同一初始值，对应 R 的 `a.prior`。
 
 Python 默认贯穿整条链更新层级自由度。`restart_covariate_residual_df=True` 可复现 R 在烧入结束后及相邻保留抽样之间重新使用初始自由度的规则。高斯随机斜率参考数据含高、低两个簇内暴露方差组，并同时核对 CRAN 原版和保存自由度状态的隔离构建。 [簇特异残差 R 基准](../../validation/jomo_substantive_mixed/README.md#簇特异协变量残差)
+
+### 簇级协变量
+
+用 `cluster_covariates` 提供按排序后簇 ID 排列的数据，每簇一行，缺失填 `NaN`。固定和随机设计收到的矩阵在原行级协变量之后附上对应簇的共享列。分析似然以整个簇的结果验收某个簇级候选值。联合协变量模型同时估计行级随机截距和簇级协变量的相关性。
+
+返回的 `cluster_covariates` 保留抽样、簇和原协变量列三个轴。`cluster_category_levels` 可声明簇级名义列，索引相对于簇级矩阵。指定联合先验 `covariate_random_prior_scale` 时，按一级潜在协变量的随机截距、二级潜在协变量依次排列。二级固定系数更新默认采用 R `jomo2smcC` 的边缘方式，可用 `cluster_coefficient_update="conditional"` 选择给定一级随机效应的条件方式。 [簇级协变量基准](../../validation/jomo_substantive_mixed/cluster-covariates.R)
 
 ## Cox 比例风险分析模型
 
@@ -96,7 +102,9 @@ result = impute_substantive_cox(
 
 Cox 基准含 244 行，R 和 Python 分别保留 384 和 240 份插补，核对 7 项预测矩和逐份重拟合的 6 项统计量。 [Cox R 基准](../../validation/jomo_substantive_cox/oracle.R)
 
-序数混合基准含四个结局等级、592 行和 32 个簇。R 各保留 480 份插补和后验参数抽样，Python 保留 384 份，核对 13 项预测矩、5 个固定系数、3 个阈值和 3 个随机协方差分量。高斯异质残差基准同样含 592 行和 32 个簇，两个 R 构建各保留 480 份插补，核对包括分组预测矩在内的 22 项统计量。簇级协变量的相容插补仍在迁移。 [序数混合 R 基准](../../validation/jomo_substantive_mixed/ordinal.R) · [异质混合 R 基准](../../validation/jomo_substantive_mixed/heterogeneous.R)
+序数混合基准含四个结局等级、592 行和 32 个簇。R 各保留 480 份插补和后验参数抽样，Python 保留 384 份，核对 13 项预测矩、5 个固定系数、3 个阈值和 3 个随机协方差分量。高斯异质残差基准同样含 592 行和 32 个簇，两个 R 构建各保留 480 份插补，核对包括分组预测矩在内的 22 项统计量。 [序数混合 R 基准](../../validation/jomo_substantive_mixed/ordinal.R) · [异质混合 R 基准](../../validation/jomo_substantive_mixed/heterogeneous.R)
+
+连续簇级协变量基准含 565 行和 42 个簇，其中 9 个簇的共享协变量整簇缺失。R 保留 480 份插补，Python 保留 288 份，核对 12 项预测矩和 11 项逐份重拟合量，覆盖一级暴露与簇级风险的交互。 [簇级协变量 R 基准](../../validation/jomo_substantive_mixed/cluster-covariates.R)
 
 ```sh
 R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 \

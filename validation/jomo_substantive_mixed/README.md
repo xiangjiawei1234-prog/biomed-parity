@@ -50,4 +50,8 @@ CRAN 2.7-6 在每次调用抽样例程时重新载入 `a.start`。补丁让下�
 
 隔离构建步骤与本页的条件提议补丁相同，改用 `continue-residual-df.patch`，并令 `BIOMED_JOMO_SMC_DF_LIB` 指向该构建的 R 库。运行实时测试时选择 `tests/test_jomo_substantive_mixed.py -k heterogeneous`。
 
+## 簇级协变量
+
+`cluster-covariates.R` 使用 `level` 声明一列连续簇级风险。42 个簇中有 9 个簇的该列完全缺失。脚本检查完成数据的簇内共享值和原始观测，保存 12 项预测矩及 11 项逐份重拟合量。分析模型包含缺失一级暴露的随机斜率、二次项和一级暴露与簇级风险的交互。另有原生回归使用声明顺序的三类簇级变量，检查输出标签及已观测簇的原值。 [连续簇级参考输出](expected-cluster-covariates.json)
+
 [Python 方法文档](../../docs/methods/jomo-substantive.md) · [jomo.lmer 文档](https://cran.r-project.org/web/packages/jomo/refman/jomo.html#jomo.lmer) · [jomo.glmer 文档](https://cran.r-project.org/web/packages/jomo/refman/jomo.html#jomo.glmer) · [jomo.clmm 文档](https://cran.r-project.org/web/packages/jomo/refman/jomo.html#jomo.clmm)

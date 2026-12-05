@@ -23,6 +23,7 @@ PROBIT = json.loads((REFERENCE / "expected-probit.json").read_text())
 ORDINAL = json.loads((REFERENCE / "expected-ordinal.json").read_text())
 HETEROGENEOUS = json.loads((REFERENCE / "expected-heterogeneous.json").read_text())
 DF_CONTINUED = json.loads((REFERENCE / "expected-df-continued.json").read_text())
+CLUSTER_COVARIATES = json.loads((REFERENCE / "expected-cluster-covariates.json").read_text())
 
 
 def _design(x):
@@ -308,3 +309,86 @@ def test_substantive_heterogeneous_matches_live_continued_jomo(heterogeneous_mom
         pytest.skip("set BIOMED_JOMO_SMC_DF_LIB to the isolated jomo reference library")
     paths = os.pathsep.join(filter(None, (library, os.environ.get("R_LIBS_USER"))))
     _compare(heterogeneous_moments, _live_moments(DF_CONTINUED, "heterogeneous.R", dict(os.environ, R_LIBS_USER=paths)))
+
+
+def _site_design(values):
+    exposure, arm, adjustment, risk = values.T
+    return np.column_stack((np.ones(len(values)), exposure, risk, exposure ** 2, arm, adjustment, exposure * risk))
+
+
+def test_substantive_nominal_cluster_covariates_keep_declared_codes():
+    y, x, groups = _inputs(EXPECTED)
+    labels = np.array([10., 30., 20.])
+    sites = np.unique(groups)
+    categories = np.resize(labels, len(sites))
+    categories[::4] = np.nan
+
+    def fixed(values):
+        return np.column_stack((_design(values[:, :-1]), values[:, -1] == 30))
+
+    result = impute_substantive_mixed(
+        y, x, groups, fixed, _random, category_levels={1: [0, 1]}, cluster_covariates=categories[:, None],
+        cluster_category_levels={0: labels},
+        options=SubstantiveMixedOptions(burn_in=20, thin=5, cluster_coefficient_update="conditional",
+                                        covariate_random_prior_scale=np.eye(5)),
+        m=3, seed=1867,
+    )
+    np.testing.assert_array_equal(result.cluster_ids, sites)
+    imputed = result.cluster_covariates[:, :, 0]
+    assert imputed.shape == (3, len(sites)) and np.isin(imputed, labels).all()
+    known = np.isfinite(categories)
+    np.testing.assert_array_equal(imputed[:, known], np.broadcast_to(categories[known], (3, known.sum())))
+
+
+@pytest.fixture(scope="module")
+def site_covariate_moments():
+    reference = CLUSTER_COVARIATES
+    y, x, cluster = _inputs(reference)
+    ids, first, group = np.unique(cluster, return_index=True, return_inverse=True)
+    observed_risk = np.asarray(reference["data"]["risk"], dtype=float)
+    observed_site = observed_risk[first, None]
+    options = SubstantiveMixedOptions(burn_in=3500, thin=45)
+    draws = 288
+    result = impute_substantive_mixed(y, x, cluster, _site_design, _random, category_levels={1: [0, 1]},
+                                      cluster_covariates=observed_site, options=options, m=draws, seed=79219)
+    my, mx, mr = np.isnan(y), np.isnan(x), np.isnan(observed_risk)
+    site_missing = mr[first]
+    site_risk = result.cluster_covariates[:, :, 0]
+    np.testing.assert_array_equal(result.cluster_ids, ids)
+    np.testing.assert_array_equal(site_risk[:, ~site_missing],
+                                  np.broadcast_to(observed_site[~site_missing, 0], (draws, (~site_missing).sum())))
+    np.testing.assert_array_equal(result.outcomes[:, ~my], np.broadcast_to(y[~my], (draws, (~my).sum())))
+    np.testing.assert_array_equal(result.covariates[:, ~mx], np.broadcast_to(x[~mx], (draws, (~mx).sum())))
+    assert np.isfinite(site_risk).all() and np.isfinite(result.covariates).all() and np.isfinite(result.outcomes).all()
+    risk = site_risk[:, group]
+    outcome = result.outcomes
+    exposure, arm, _ = result.covariates.transpose(2, 0, 1)
+    site_exposure = np.column_stack([exposure[:, group == i].mean(axis=1) for i in range(len(ids))])
+    site_outcome = np.column_stack([outcome[:, group == i].mean(axis=1) for i in range(len(ids))])
+    fitted = []
+    for values, site_values, response in zip(result.covariates, risk, outcome, strict=True):
+        completed = np.column_stack((values, site_values))
+        beta, residual, covariance = _complete_case_reml(response, _site_design(completed), _random(completed), group)
+        fitted.append(np.r_[beta, residual, covariance[0, 0], covariance[0, 1], covariance[1, 1]])
+    missing_exposure, missing_arm = mx[:, 0], mx[:, 1]
+    moments = np.column_stack((
+        site_risk[:, site_missing].mean(axis=1), (site_risk[:, site_missing] ** 2).mean(axis=1),
+        (site_risk * site_exposure)[:, site_missing].mean(axis=1), (site_risk * site_outcome)[:, site_missing].mean(axis=1),
+        exposure[:, missing_exposure].mean(axis=1), (exposure[:, missing_exposure] ** 2).mean(axis=1),
+        (exposure * risk)[:, missing_exposure & mr].mean(axis=1), arm[:, missing_arm].mean(axis=1),
+        (arm * risk)[:, missing_arm & mr].mean(axis=1), outcome[:, my].mean(axis=1),
+        (outcome[:, my] ** 2).mean(axis=1), (outcome * risk)[:, mr & ~my].mean(axis=1), fitted,
+    ))
+    return _batch_moments(moments)
+
+
+def test_substantive_cluster_covariates_match_saved_jomo_moments(site_covariate_moments):
+    _compare(site_covariate_moments, CLUSTER_COVARIATES)
+
+
+@pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="set BIOMED_R_PARITY=1")
+def test_substantive_cluster_covariates_match_live_jomo(site_covariate_moments):
+    reference = _live_moments(CLUSTER_COVARIATES, "cluster-covariates.R")
+    np.testing.assert_allclose(np.asarray(reference["data"]["risk"], dtype=float),
+                               np.asarray(CLUSTER_COVARIATES["data"]["risk"], dtype=float), rtol=1e-13, atol=1e-14)
+    _compare(site_covariate_moments, reference)
