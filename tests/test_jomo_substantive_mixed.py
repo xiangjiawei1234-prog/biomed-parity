@@ -24,6 +24,7 @@ ORDINAL = json.loads((REFERENCE / "expected-ordinal.json").read_text())
 HETEROGENEOUS = json.loads((REFERENCE / "expected-heterogeneous.json").read_text())
 DF_CONTINUED = json.loads((REFERENCE / "expected-df-continued.json").read_text())
 CLUSTER_COVARIATES = json.loads((REFERENCE / "expected-cluster-covariates.json").read_text())
+CLUSTER_NOMINAL = json.loads((REFERENCE / "expected-cluster-nominal.json").read_text())
 
 
 def _design(x):
@@ -316,6 +317,10 @@ def _site_design(values):
     return np.column_stack((np.ones(len(values)), exposure, risk, exposure ** 2, arm, adjustment, exposure * risk))
 
 
+def _site_average(values, group, count):
+    return np.column_stack([values[:, group == i].mean(axis=1) for i in range(count)])
+
+
 def test_substantive_nominal_cluster_covariates_keep_declared_codes():
     y, x, groups = _inputs(EXPECTED)
     labels = np.array([10., 30., 20.])
@@ -363,8 +368,8 @@ def site_covariate_moments():
     risk = site_risk[:, group]
     outcome = result.outcomes
     exposure, arm, _ = result.covariates.transpose(2, 0, 1)
-    site_exposure = np.column_stack([exposure[:, group == i].mean(axis=1) for i in range(len(ids))])
-    site_outcome = np.column_stack([outcome[:, group == i].mean(axis=1) for i in range(len(ids))])
+    site_exposure = _site_average(exposure, group, len(ids))
+    site_outcome = _site_average(outcome, group, len(ids))
     fitted = []
     for values, site_values, response in zip(result.covariates, risk, outcome, strict=True):
         completed = np.column_stack((values, site_values))
@@ -392,3 +397,63 @@ def test_substantive_cluster_covariates_match_live_jomo(site_covariate_moments):
     np.testing.assert_allclose(np.asarray(reference["data"]["risk"], dtype=float),
                                np.asarray(CLUSTER_COVARIATES["data"]["risk"], dtype=float), rtol=1e-13, atol=1e-14)
     _compare(site_covariate_moments, reference)
+
+
+def _site_nominal_inputs(reference):
+    y, x, cluster = _inputs(reference)
+    levels = np.array([10., 30., 20.])
+    coding = dict(zip(reference["region_levels"], levels, strict=True))
+    region = [coding.get(value, np.nan) for value in reference["data"]["region"]]
+    risk = np.asarray(reference["data"]["risk"], dtype=float)
+    ids, first, group = np.unique(cluster, return_index=True, return_inverse=True)
+    return y, x, cluster, ids, group, np.column_stack((risk, region))[first], levels
+
+
+@pytest.fixture(scope="module")
+def site_nominal_moments():
+    y, x, cluster, ids, group, x2, levels = _site_nominal_inputs(CLUSTER_NOMINAL)
+
+    def design(values):
+        exposure, arm, adjustment, risk, region = values.T
+        return np.column_stack((np.ones(len(values)), exposure, risk, exposure ** 2, region == 30., region == 20.,
+                                arm, adjustment, exposure * risk))
+
+    result = impute_substantive_mixed(
+        y, x, cluster, design, _random, cluster_covariates=x2, category_levels={1: [0, 1]},
+        cluster_category_levels={1: levels}, options=SubstantiveMixedOptions(burn_in=3300, thin=45), m=288, seed=72481,
+    )
+    site = result.cluster_covariates
+    np.testing.assert_array_equal(result.cluster_ids, ids)
+    known = np.isfinite(x2)
+    np.testing.assert_array_equal(site[:, known], np.broadcast_to(x2[known], (len(site), known.sum())))
+    assert np.isfinite(site).all() and np.isin(site[:, :, 1], levels).all()
+    risk, region = site.transpose(2, 0, 1)
+    exposure = result.covariates[:, :, 0]
+    outcome = result.outcomes
+    site_x, site_y = _site_average(exposure, group, len(ids)), _site_average(outcome, group, len(ids))
+    missing_risk, missing_region = np.isnan(x2).T
+    fitted = []
+    for values, cluster_values, response in zip(result.covariates, site, outcome, strict=True):
+        analysis = np.column_stack((values, cluster_values[group]))
+        coefficient, _, _ = _complete_case_reml(response, design(analysis), _random(analysis), group)
+        fitted.append(coefficient)
+    moments = np.column_stack((
+        *((region[:, missing_region] == label).mean(axis=1) for label in levels),
+        ((region == 30.) * risk)[:, missing_region].mean(axis=1), ((region == 20.) * site_x)[:, missing_region].mean(axis=1),
+        ((region == 30.) * site_y)[:, missing_region].mean(axis=1), risk[:, missing_risk].mean(axis=1),
+        (risk[:, missing_risk] ** 2).mean(axis=1), exposure[:, np.isnan(x[:, 0])].mean(axis=1),
+        outcome[:, np.isnan(y)].mean(axis=1), fitted,
+    ))
+    return _batch_moments(moments)
+
+
+def test_substantive_nominal_cluster_covariates_match_saved_jomo_moments(site_nominal_moments):
+    _compare(site_nominal_moments, CLUSTER_NOMINAL)
+
+
+@pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="set BIOMED_R_PARITY=1")
+def test_substantive_nominal_cluster_covariates_match_live_jomo(site_nominal_moments):
+    reference = _live_moments(CLUSTER_NOMINAL, "cluster-nominal.R")
+    np.testing.assert_allclose(_site_nominal_inputs(reference)[5], _site_nominal_inputs(CLUSTER_NOMINAL)[5],
+                               rtol=1e-13, atol=1e-14)
+    _compare(site_nominal_moments, reference)

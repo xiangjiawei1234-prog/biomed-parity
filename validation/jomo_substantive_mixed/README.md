@@ -52,6 +52,8 @@ CRAN 2.7-6 在每次调用抽样例程时重新载入 `a.start`。补丁让下�
 
 ## 簇级协变量
 
-`cluster-covariates.R` 使用 `level` 声明一列连续簇级风险。42 个簇中有 9 个簇的该列完全缺失。脚本检查完成数据的簇内共享值和原始观测，保存 12 项预测矩及 11 项逐份重拟合量。分析模型包含缺失一级暴露的随机斜率、二次项和一级暴露与簇级风险的交互。另有原生回归使用声明顺序的三类簇级变量，检查输出标签及已观测簇的原值。 [连续簇级参考输出](expected-cluster-covariates.json)
+`cluster-covariates.R` 使用 `level` 声明一列连续簇级风险。42 个簇中有 9 个簇的该列完全缺失。脚本检查完成数据的簇内共享值和原始观测，保存 12 项预测矩及 11 项逐份重拟合量。分析模型包含缺失一级暴露的随机斜率、二次项和一级暴露与簇级风险的交互。 [连续簇级参考输出](expected-cluster-covariates.json)
+
+`cluster-nominal.R` 同时插补连续风险和三类簇级变量。六个簇的分类变量整簇缺失，一级数据仍含连续及名义协变量的缺失。R 保留 360 份插补，Python 保留 288 份。19 项预测和重拟合量的最大合并蒙特卡洛标准误倍数约为 2.40。 [名义簇级参考输出](expected-cluster-nominal.json)
 
 [Python 方法文档](../../docs/methods/jomo-substantive.md) · [jomo.lmer 文档](https://cran.r-project.org/web/packages/jomo/refman/jomo.html#jomo.lmer) · [jomo.glmer 文档](https://cran.r-project.org/web/packages/jomo/refman/jomo.html#jomo.glmer) · [jomo.clmm 文档](https://cran.r-project.org/web/packages/jomo/refman/jomo.html#jomo.clmm)

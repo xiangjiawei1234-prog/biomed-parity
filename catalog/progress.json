@@ -371,7 +371,7 @@
         "jomo.glmer 的共用协方差二项 probit 混合模型，核对缺失暴露随机斜率、完整病例 logit 先验和后验矩",
         "jomo.clmm 的共用协方差序数 probit 混合模型，含四级结局、三个阈值、完整病例 Laplace 估计和随机斜率",
         "混合分析模型的层级簇特异协变量残差，高斯对照包含原版 fixed/random 同义规则与自由度状态续传",
-        "高斯混合模型的连续簇级协变量、整簇缺失、共享插补和跨层交互",
+        "高斯混合模型的连续和名义簇级协变量、整簇缺失、共享插补和跨层交互",
         "jomo.coxph 单条右删失记录的相容协变量插补，含 Cox 二次项、交互、Breslow 与原版并列风险集"
       ],
       "evidence": [
@@ -400,6 +400,7 @@
         "validation/jomo_substantive_mixed/expected-ordinal.json",
         "validation/jomo_substantive_mixed/expected-df-continued.json",
         "validation/jomo_substantive_mixed/expected-cluster-covariates.json",
+        "validation/jomo_substantive_mixed/expected-cluster-nominal.json",
         "validation/jomo_substantive_cox/README.md",
         "validation/jomo_substantive_cox/expected.json",
         "docs/methods/multilevel-imputation.md",
@@ -408,7 +409,7 @@
         "validation/multilevel_binary_slopes/intercept-expected.json"
       ],
       "remaining": [
-        "jomo 的二项及序数异质残差基准、簇级名义协变量及簇级协变量的非高斯分析基准",
+        "jomo 的二项及序数异质残差基准、簇级协变量的非高斯分析及异质结构组合基准",
         "Cox 相容插补中的时变协变量、左进入及不完整生存结局",
         "其他非随机缺失机制与图形诊断",
         "合并推断的自动模型对象适配"

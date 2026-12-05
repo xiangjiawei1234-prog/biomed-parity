@@ -104,7 +104,7 @@ Cox 基准含 244 行，R 和 Python 分别保留 384 和 240 份插补，核对
 
 序数混合基准含四个结局等级、592 行和 32 个簇。R 各保留 480 份插补和后验参数抽样，Python 保留 384 份，核对 13 项预测矩、5 个固定系数、3 个阈值和 3 个随机协方差分量。高斯异质残差基准同样含 592 行和 32 个簇，两个 R 构建各保留 480 份插补，核对包括分组预测矩在内的 22 项统计量。 [序数混合 R 基准](../../validation/jomo_substantive_mixed/ordinal.R) · [异质混合 R 基准](../../validation/jomo_substantive_mixed/heterogeneous.R)
 
-连续簇级协变量基准含 565 行和 42 个簇，其中 9 个簇的共享协变量整簇缺失。R 保留 480 份插补，Python 保留 288 份，核对 12 项预测矩和 11 项逐份重拟合量，覆盖一级暴露与簇级风险的交互。 [簇级协变量 R 基准](../../validation/jomo_substantive_mixed/cluster-covariates.R)
+连续簇级协变量基准含 565 行和 42 个簇，其中 9 个簇的共享协变量整簇缺失。R 保留 480 份插补，Python 保留 288 份，核对 12 项预测矩和 11 项逐份重拟合量，覆盖一级暴露与簇级风险的交互。另一组数据同时插补连续和三类簇级协变量，另核对 19 项预测与重拟合量。 [连续簇级 R 基准](../../validation/jomo_substantive_mixed/cluster-covariates.R) · [名义簇级 R 基准](../../validation/jomo_substantive_mixed/cluster-nominal.R)
 
 ```sh
 R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 \
