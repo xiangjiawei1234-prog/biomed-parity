@@ -19,3 +19,9 @@ R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 .venv/bin/python -m pytest -q -W err
 ```
 
 R 的逐行遍历会按输入行顺序缩减并列时间内的风险集。Python 默认使用 Breslow 的共同风险集，`ties="jomo-2.7-6"` 回放 R 的顺序规则。跨语言基准使用互异的随访时间。并列风险集另与逐个重建风险集所得的部分似然比核对。 [jomo.coxph 方法文档](https://cran.r-project.org/web/packages/jomo/refman/jomo.html#jomo.coxph)
+
+## 左进入和并列事件
+
+`delayed-entry.R` 为 112 人生成不同的入组时间、78 个事件和 25 个缺失暴露。它直接构造每个事件的开放起点风险集，使用条件正态独立提议，每轮用 `survival::coxph` 重拟合系数，保留 400 份插补。Python 默认链使用局部提议和逐列系数更新，保留 288 份。6 项插补预测量、2 个回归系数和部分对数似然的差异最多为 2.63 个合并蒙特卡洛标准误。每份 Python 插补另用逐风险集求和复算保存的部分对数似然。验收涵盖入组时刻与事件并列、零风险集覆盖的记录，以及较大线性预测量下的更新。 [独立 R 抽样器](delayed-entry.R) · [参考输出](expected-delayed-entry.json) · [R Cox 接口](https://stat.ethz.ch/R-manual/R-devel/library/survival/html/coxph.html)
+
+`jomo.coxph` 的公开示例使用双列 `Surv(time, status)`。`smcfcs` 的普通 Cox 入口也规定双列响应，另有病例队列专用的三列 `Surv` 接口。这里的左进入验证使用普通队列设计。 [jomo 公开接口](https://search.r-project.org/CRAN/refmans/jomo/html/jomo.coxph.html) · [smcfcs 方法手册](https://cran.r-project.org/web/packages/smcfcs/refman/smcfcs.html)

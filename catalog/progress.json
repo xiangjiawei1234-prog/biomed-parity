@@ -384,7 +384,8 @@
         "高斯混合模型的连续和名义簇级协变量、整簇缺失、共享插补和跨层交互",
         "含簇级协变量的二项与序数 probit 分析，以及共用协方差高斯协变量模型的参数轨迹",
         "二项与序数 probit 下的簇特异残差和簇级协变量联合插补，核对高低方差组、层级尺度更新及序数后验阈值",
-        "jomo.coxph 单条右删失记录的相容协变量插补，含 Cox 二次项、交互、Breslow 与原版并列风险集"
+        "jomo.coxph 单条右删失记录的相容协变量插补，含 Cox 二次项、交互、Breslow 与原版并列风险集",
+        "单人单条记录的左进入 Cox 相容插补，以独立 R 抽样器和 survival::coxph 核对并列风险集"
       ],
       "evidence": [
         "docs/methods/mi-pooling.md",
@@ -422,6 +423,7 @@
         "validation/jomo_substantive_mixed/expected-cluster-parameters.json",
         "validation/jomo_substantive_cox/README.md",
         "validation/jomo_substantive_cox/expected.json",
+        "validation/jomo_substantive_cox/expected-delayed-entry.json",
         "docs/methods/multilevel-imputation.md",
         "docs/methods/mnar-imputation.md",
         "docs/methods/multilevel-binary.md",
@@ -429,7 +431,7 @@
       ],
       "remaining": [
         "jomo 一级二级混合协变量在更多先验结构下的对照",
-        "Cox 相容插补中的时变协变量、左进入及不完整生存结局",
+        "Cox 相容插补中的时变协变量及不完整生存结局",
         "其他非随机缺失机制与图形诊断",
         "合并推断的自动模型对象适配"
       ]

@@ -94,7 +94,7 @@ result = impute_substantive_cox(
 )
 ```
 
-并列时间默认使用 Breslow 风险集，同一时刻的事件共享风险集。指定 `ties="jomo-2.7-6"` 时按稳定输入顺序逐行更新并列风险集，复现原版约定。当前入口适用于单条右删失记录，左进入、时变协变量和不完整的生存结局仍待扩展。 [Cox 参考与并列规则](../../validation/jomo_substantive_cox/README.md)
+并列时间默认使用 Breslow 风险集，同一时刻的事件共享风险集。指定 `ties="jomo-2.7-6"` 时按稳定输入顺序逐行更新并列风险集，复现原版约定。传入 `entry=` 可为每人一条记录指定左进入时间。每个事件仅纳入 `entry < event_time <= time` 的记录，完整病例初始化和协变量更新采用相同规则。左进入路径使用 Breslow 部分似然，以独立 R 抽样器和 `survival::coxph` 核对。时变协变量和不完整生存结局仍待扩展。 [Cox 参考与并列规则](../../validation/jomo_substantive_cox/README.md)
 
 ## 本地对照
 

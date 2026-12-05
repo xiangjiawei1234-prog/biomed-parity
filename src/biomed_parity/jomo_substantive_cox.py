@@ -30,11 +30,46 @@ def _suffix_sum(values):
 
 
 class _CoxImputationRisk:
-    def __init__(self, times, events, sequential):
+    def __init__(self, times, events, sequential, entry=None):
         self.events = np.flatnonzero(events)
         self.status = events
-        self.starts = self.events if sequential else np.searchsorted(times, times[self.events], side="left")
+        self.event_times = times[self.events]
+        self.entry = entry
+        self.starts = self.events if sequential else np.searchsorted(times, self.event_times, side="left")
         self.counts = np.searchsorted(self.starts, np.arange(len(times)), side="right")
+        self.first = (np.zeros(len(times), dtype=int) if entry is None
+                      else np.searchsorted(self.event_times, entry, side="right"))
+
+    def _sums(self, values):
+        if self.entry is None:
+            return _suffix_sum(values)[self.starts]
+        # Each individual enters and leaves one contiguous range of event indices.
+        size = len(self.events) + 1
+        entering = np.bincount(self.first, weights=values, minlength=size)
+        leaving = np.bincount(self.counts, weights=values, minlength=size)
+        return np.cumsum(entering - leaving)[:-1]
+
+    def _rows(self, event_index):
+        start = self.starts[event_index]
+        if self.entry is None:
+            return slice(start, None)
+        return start + np.flatnonzero(self.entry[start:] < self.event_times[event_index])
+
+    def _log_totals(self, eta):
+        if self.entry is None:
+            return np.logaddexp.accumulate(eta[::-1])[::-1][self.starts]
+        shift = eta.max()
+        risk = np.exp(eta - shift)
+        totals = self._sums(risk)
+        usable = totals > self._roundoff(risk)
+        totals[usable] = np.log(totals[usable]) + shift
+        for index in np.flatnonzero(~usable):
+            totals[index] = np.logaddexp.reduce(eta[self._rows(index)])
+        return totals
+
+    def _roundoff(self, risk):
+        # Subtraction in the entry/exit sweep can lose small risk sets.
+        return np.finfo(float).tiny if self.entry is None else 64 * np.finfo(float).eps * risk.sum()
 
     def fit(self, matrix, coefficients):
         eta = np.einsum("ni,i->n", matrix, coefficients)
@@ -42,18 +77,18 @@ class _CoxImputationRisk:
             event_score = values[self.events].sum()
             for _ in range(14):
                 risk = np.exp(eta - eta.max())
-                denominator = _suffix_sum(risk)[self.starts]
-                usable = denominator >= np.finfo(float).tiny
-                first = np.divide(_suffix_sum(risk * values)[self.starts], denominator, where=usable,
+                denominator = self._sums(risk)
+                usable = denominator >= self._roundoff(risk)
+                first = np.divide(self._sums(risk * values), denominator, where=usable,
                                   out=np.zeros_like(denominator))
-                second = np.divide(_suffix_sum(risk * values ** 2)[self.starts], denominator, where=usable,
+                second = np.divide(self._sums(risk * values ** 2), denominator, where=usable,
                                    out=np.zeros_like(denominator))
                 for index in np.flatnonzero(~usable):
-                    start = self.starts[index]
-                    local = np.exp(eta[start:] - eta[start:].max())
+                    rows = self._rows(index)
+                    local = np.exp(eta[rows] - eta[rows].max())
                     local /= local.sum()
-                    first[index] = np.sum(local * values[start:])
-                    second[index] = np.sum(local * values[start:] ** 2)
+                    first[index] = np.sum(local * values[rows])
+                    second[index] = np.sum(local * values[rows] ** 2)
                 information = np.sum(second - first ** 2)
                 if not np.isfinite(information) or information <= 1e-13:
                     raise ValueError("the substantive Cox fit needs estimable coefficients")
@@ -62,31 +97,33 @@ class _CoxImputationRisk:
                 eta += change * values
                 if abs(change) < 1e-5:
                     break
-        return np.sum(eta[self.events] - np.logaddexp.accumulate(eta[::-1])[::-1][self.starts])
+        return np.sum(eta[self.events] - self._log_totals(eta))
 
     def accept(self, eta, rows, proposed, log_accept):
-        log_totals = np.logaddexp.accumulate(eta[::-1])[::-1][self.starts]
+        log_totals = self._log_totals(eta)
         accepted = np.zeros(len(rows), dtype=bool)
         for i, (row, candidate, log_threshold) in enumerate(zip(rows, proposed, log_accept, strict=True)):
             count = self.counts[row]
+            first = self.first[row]
+            window = slice(first, count)
             change = candidate - eta[row]
-            if count:
-                current_share = np.exp(np.minimum(eta[row] - log_totals[:count], 0.))
+            if count > first:
+                current_share = np.exp(np.minimum(eta[row] - log_totals[window], 0.))
                 if abs(change) < 30:
                     update = np.log1p(current_share * np.expm1(change))
                 else:
                     # Rebuild the affected risk sets when removing most of their mass.
                     revised = eta.copy()
                     revised[row] = candidate
-                    update = np.logaddexp.accumulate(revised[::-1])[::-1][self.starts[:count]] - log_totals[:count]
+                    update = self._log_totals(revised)[window] - log_totals[window]
                 likelihood_difference = self.status[row] * change - update.sum()
             else:
                 likelihood_difference = 0.
             if log_threshold < likelihood_difference:
                 accepted[i] = True
                 eta[row] = candidate
-                if count:
-                    log_totals[:count] += update
+                if count > first:
+                    log_totals[window] += update
         return accepted
 
 
@@ -98,16 +135,19 @@ def impute_substantive_cox(
     *,
     category_levels: Mapping[int, Sequence[float]] | None = None,
     ties: Literal["breslow", "jomo-2.7-6"] = "breslow",
+    entry: ArrayLike | None = None,
     options: SubstantiveModelOptions = SubstantiveModelOptions(),
     m: int = 5,
     seed: int | None = None,
 ) -> SubstantiveCoxImputations:
     """Impute covariates under a right-censored Cox partial likelihood.
 
-    Supply observed times and event codes (one for events, zero for
-    censoring). ``design`` generates row-wise Cox predictors without an
-    intercept. ``ties='jomo-2.7-6'`` uses the original stable sequential
-    risk set within equal follow-up times. Outputs use input row order.
+    Supply observed exit times and event codes (one for events, zero for
+    censoring). ``entry`` defines the open left endpoints of risk intervals
+    for Breslow fits. Each participant supplies one row. ``design`` generates
+    row-wise Cox predictors without an intercept. ``ties='jomo-2.7-6'`` uses
+    the original stable sequential risk set within equal follow-up times.
+    Outputs use input row order.
     """
     m = _positive_integer(m, "m")
     if not callable(design) or not isinstance(options, SubstantiveModelOptions):
@@ -127,15 +167,23 @@ def impute_substantive_cox(
         raise ValueError("event must contain a binary indicator for each time and at least one event")
     if x.ndim != 2 or len(x) != len(time) or not x.shape[1] or x.dtype.kind not in "buif" or np.isinf(x).any():
         raise ValueError("covariates must be a numeric matrix with one row per time and no infinities")
+    if entry is not None:
+        entry = np.asarray(entry)
+        if (entry.shape != time.shape or entry.dtype.kind not in "uif" or not np.isfinite(entry).all()
+                or np.any(entry >= time)):
+            raise ValueError("entry must contain a finite start time strictly earlier than each exit time")
+        if ties != "breslow":
+            raise ValueError("delayed entry requires ties='breslow'")
     levels = _category_levels({} if category_levels is None else category_levels, x.shape[1])
     order = np.argsort(time, kind="stable")
     time, event, x = time[order], event[order].astype(bool), x[order].astype(float)
-    result = _sample_cox(time, event, x, design, levels, ties, options, m, thin, np.random.default_rng(seed))
+    entry = None if entry is None else entry[order]
+    result = _sample_cox(time, event, x, design, levels, ties, options, m, thin, np.random.default_rng(seed), entry=entry)
     return SubstantiveCoxImputations(result.covariates[:, np.argsort(order)], result.coefficients,
                                     result.partial_log_likelihood)
 
 
-def _sample_cox(time, event, x, design, levels, ties, options, m, thin, rng):
+def _sample_cox(time, event, x, design, levels, ties, options, m, thin, rng, *, entry):
     n = len(x)
     complete = np.isfinite(x).all(axis=1)
     if not np.any(complete & event):
@@ -143,10 +191,12 @@ def _sample_cox(time, event, x, design, levels, ties, options, m, thin, rng):
     initial = _design_rows(design, x[complete])
     if np.linalg.matrix_rank(np.column_stack((initial, np.ones(len(initial))))) != initial.shape[1] + 1:
         raise ValueError("the complete-case Cox design needs full rank and must omit the intercept")
-    sets = _RiskSets.build(time[complete], event[complete], initial, np.ones(complete.sum()), np.arange(complete.sum()))
+    initial_entry = None if entry is None else entry[complete]
+    sets = _RiskSets.build(time[complete], event[complete], initial, np.ones(complete.sum()), np.arange(complete.sum()),
+                           entry=initial_entry)
     sequential = ties == "jomo-2.7-6"
     coefficients, *_ = _fit_likelihood([sets], initial.shape[1], "efron" if sequential else "breslow")
-    risk = _CoxImputationRisk(time, event, sequential)
+    risk = _CoxImputationRisk(time, event, sequential, entry=entry)
     responses = _AugmentedResponses(x, np.ones((n, 1)), levels, -np.inf, np.inf)
     size, values, categorical = responses.size, responses.values, responses.categorical
     if not categorical and n <= size:
