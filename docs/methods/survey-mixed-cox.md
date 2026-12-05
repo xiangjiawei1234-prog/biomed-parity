@@ -13,7 +13,7 @@ result = svycoxme(
 )
 ```
 
-`result.coefficients` 给出固定系数，`result.covariance` 给出抽样方差，`linearized` 给出按原始行序排列的固定效应影响量。`result.fit.covariance` 是加权部分似然提供的模型协方差。可用 `covariance_kernels` 与 `kernel_scales` 拟合相关随机截距。残差自由度为设计自由度减固定系数数目加一。 [相关随机截距方法](coxme-covariance.md)
+`result.coefficients` 给出固定系数，`result.covariance` 给出抽样方差，`linearized` 给出按原始行序排列的固定效应影响量。`result.fit.covariance` 是加权部分似然提供的模型协方差。Taylor 入口的 `case_weights` 在抽样权重归一后逐行相乘。可用 `covariance_kernels` 与 `kernel_scales` 拟合相关随机截距。残差自由度为设计自由度减固定系数数目加一。 [相关随机截距方法](coxme-covariance.md)
 
 ## 重复权重
 

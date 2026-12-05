@@ -12,16 +12,16 @@ from biomed_parity.survey_replicates import svrepdesign
 
 REFERENCE = Path(__file__).resolve().parents[1] / "validation" / "survey_mixed_cox"
 EXPECTED = json.loads((REFERENCE / "expected.json").read_text())
-CASES = ("taylor", "counting", "combined", "uncombined", "stratified")
+CASES = ("taylor", "counting", "analytic", "combined", "uncombined", "stratified")
 
 
 def _fit(reference, case, *, hold_scale=False):
     data = reference["data"]
     x = np.column_stack((data["x"], data["z"]))
     weight = np.asarray(data["sample_weight"])
-    if case in ("taylor", "counting", "stratified"):
+    if case in ("taylor", "counting", "analytic", "stratified"):
         stratified = case == "stratified"
-        counting = case != "taylor"
+        counting = case in ("counting", "stratified")
         psu = np.column_stack((data["site"], data["patient"]))
         fpc = np.column_stack((8 / np.asarray(data["psu_total"]), 18 / np.asarray(data["person_total"])))
         return svycoxme(data["stop"] if counting else data["time"], data["event"], x, data["site"], weight,
@@ -29,6 +29,7 @@ def _fit(reference, case, *, hold_scale=False):
                          model_strata=data["cohort"] if stratified else None,
                          covariance_kernels=reference["kernel"] if stratified else None,
                          kernel_scales=[reference["cases"][case]["variance"]] if hold_scale else None,
+                         case_weights=data["analytic_weight"] if case == "analytic" else None,
                          subset=data["in_domain"] if case == "counting" else None, ties="efron" if counting else "breslow")
     combined = case == "combined"
     factors = np.asarray(reference["replicates"])

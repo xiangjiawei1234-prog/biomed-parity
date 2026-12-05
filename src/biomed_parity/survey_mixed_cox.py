@@ -95,6 +95,7 @@ def svycoxme(
     covariance_kernels: ArrayLike | None = None,
     kernel_scales: Sequence[float | None] | None = None,
     cluster_order: Sequence | None = None,
+    case_weights: ArrayLike | None = None,
     start: ArrayLike | None = None,
     psu: ArrayLike | None = None,
     strata: ArrayLike | None = None,
@@ -106,7 +107,11 @@ def svycoxme(
     lonely_psu: str = "fail",
     ties: str = "efron",
 ) -> SurveyMixedCoxFit:
-    """Fit a Gaussian mixed Cox model and recursive Taylor survey variance."""
+    """Fit a Gaussian mixed Cox model and recursive Taylor survey variance.
+
+    Optional case weights multiply the sampling weights after the survey
+    weight normalization. Sampling design metadata uses the original rows.
+    """
     weights = _numeric_vector(weights, "weights")
     if np.any(weights < 0):
         raise ValueError("sampling weights must be nonnegative")
@@ -123,6 +128,11 @@ def svycoxme(
                                cluster_order, start, model_strata, ties, count)
     design_clusters, design_strata, fractions = _design_codes(psu, strata, fpc, count)
     model_weight = weights[rows] / weights[domain].mean() if rescale else weights[rows]
+    if case_weights is not None:
+        adjustment = _numeric_vector(case_weights, "case_weights")
+        if adjustment.shape != (count,) or np.any(adjustment[rows] <= 0):
+            raise ValueError("case_weights must provide a positive multiplier for each model row")
+        model_weight = model_weight * adjustment[rows]
     result, group = data.fit(rows, model_weight)
     width = len(result.coefficients)
     influence = np.zeros((count, width))

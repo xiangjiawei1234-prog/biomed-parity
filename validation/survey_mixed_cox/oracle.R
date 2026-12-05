@@ -9,6 +9,7 @@ data$sample_stratum <- 1L + (j - 1L) %/% 8L
 data$psu_total <- 12L
 data$person_total <- 25L
 data$sample_weight <- 1.1 + .13 * data$x + .09 * (j %% 5L) + .17 * (data$z > 0)
+data$analytic_weight <- .8 + .1 * (j %% 4L) + .17 * (data$x == 1)
 data$in_domain <- data$patient %% 6L != 0L
 strata <- survival::strata
 formula <- survival::Surv(time, event) ~ x + z + (1 | site)
@@ -18,6 +19,7 @@ design <- survey::svydesign(ids = ~site + patient, strata = ~sample_stratum, wei
                             fpc = ~psu_total + person_total, data = data, nest = TRUE)
 taylor <- svycoxme::svycoxme(formula, design, ties = "breslow", control = control)
 counting <- svycoxme::svycoxme(counting_formula, design, subset = in_domain, ties = "efron", control = control)
+analytic <- svycoxme::svycoxme(formula, design, weights = analytic_weight, ties = "breslow", control = control)
 reps <- sapply(seq_len(9L), function(i) {
     removed <- 1L + ((i + data$sample_stratum * 2L) %% 8L) + 8L * (data$sample_stratum - 1L)
     ifelse(j == removed, 0, 8/7)
@@ -59,7 +61,8 @@ stratified_fixture <- function() {
          design_df = survey::degf(design) - length(coef(fit)) + 1, naive_covariance = unname(vcov(fit)),
          linearized = unname(linearized), integrated = as.numeric(logLik(fit, type = "integrated")))
 }
-cases <- lapply(list(taylor = taylor, counting = counting, combined = fit_combined, uncombined = fit_uncombined), summarize)
+cases <- lapply(list(taylor = taylor, counting = counting, analytic = analytic,
+                     combined = fit_combined, uncombined = fit_uncombined), summarize)
 cases$stratified <- stratified_fixture()
 cat(jsonlite::toJSON(list(R = as.character(getRversion()), survey = as.character(packageVersion("survey")),
     svycoxme = as.character(packageVersion("svycoxme")), data = as.list(data), kernel = input$kernel, replicates = reps,
