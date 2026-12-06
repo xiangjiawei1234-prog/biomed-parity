@@ -34,3 +34,5 @@ R 1.0.0 的重复权重入口默认将全样本权重归一到和为 1。指定 
 ## 无放回 PPS
 
 `svycoxme_pps` 用抽中 PSU 的联合纳入概率矩阵估计方差。对角线给出各 PSU 的边际纳入概率，用于模型权重。矩阵默认按排序后的 PSU 标签排列，`psu_order` 可声明其他顺序。`variance="HT"` 使用 Horvitz–Thompson 方差，`variance="YG"` 使用 Yates–Grundy 方差。每个抽中 PSU 的记录影响量先在 PSU 内汇总。支持单阶段整群、分层和亚总体。 [R 联合纳入概率接口](https://search.r-project.org/CRAN/refmans/survey/html/HR.html) · [PPS 混合 Cox 基准](../../validation/survey_mixed_cox/README.md#无放回-pps)
+
+仅有各阶段边际抽样概率时，可用 `svycoxme(..., pps="brewer", fpc=stage_probabilities)`。每个阶段的抽样单位可有不同的抽样概率，单位内各记录使用同一概率。Brewer 方差按单位自身的有限总体修正加权，并以父单位的抽样概率递归汇总子阶段方差。`ultimate_cluster=True` 只计算第一阶段。 [R PPS 设计](https://search.r-project.org/CRAN/refmans/survey/html/svydesign.html)

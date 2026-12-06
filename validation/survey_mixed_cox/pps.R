@@ -37,20 +37,28 @@ sampled_psu <- match(as.character(frame$site), levels(data$site)[selected])
 psu_joint <- joint[selected, selected]
 row_joint <- psu_joint[sampled_psu, sampled_psu]
 
-analysis <- frame[frame$in_domain, ]
-analysis$case_weight <- (1 / analysis$probability) / mean(1 / analysis$probability)
 variance <- c(1.15, .7)
 kernels <- lapply(1:2, function(k) structure(reference$kernels[k, , ], dimnames = list(labels, labels)))
 random_term <- paste0("(", paste(labels, collapse = " + "), " | 1)")
 formula <- reformulate(c("x", "z", "offset(known_offset)", random_term), "survival::Surv(entry, time, event)")
 control <- coxme::coxme.control(eps = 1e-11, toler.chol = 1e-12)
-mixed <- coxme::coxme(formula, analysis, weights = case_weight, varlist = coxme::coxmeMlist(kernels), vfixed = variance,
-                      control = control, ties = "efron")
-analysis$conditional_offset <- analysis$known_offset + predict(mixed, type = "lp") - drop(as.matrix(analysis[c("x", "z")]) %*% coef(mixed))
-fixed_at_mode <- survival::coxph(survival::Surv(entry, time, event) ~ x + z + offset(conditional_offset), analysis,
-                                weights = case_weight, init = coef(mixed), control = survival::coxph.control(iter.max = 0), ties = "efron")
-influence <- matrix(0, nrow(frame), length(coef(mixed)))
-influence[frame$in_domain, ] <- residuals(fixed_at_mode, type = "score", weighted = TRUE) %*% vcov(mixed)
+conditional_fit <- function(frame, weights) {
+    analysis <- frame[frame$in_domain, ]
+    selected_weights <- weights[frame$in_domain]
+    analysis$case_weight <- selected_weights / mean(selected_weights)
+    mixed <- coxme::coxme(formula, analysis, weights = case_weight, varlist = coxme::coxmeMlist(kernels), vfixed = variance,
+                          control = control, ties = "efron")
+    analysis$conditional_offset <- analysis$known_offset + predict(mixed, type = "lp") -
+        drop(as.matrix(analysis[c("x", "z")]) %*% coef(mixed))
+    fixed_at_mode <- survival::coxph(survival::Surv(entry, time, event) ~ x + z + offset(conditional_offset), analysis,
+                                    weights = case_weight, init = coef(mixed), ties = "efron",
+                                    control = survival::coxph.control(iter.max = 0))
+    influence <- matrix(0, nrow(frame), length(coef(mixed)))
+    influence[frame$in_domain, ] <- residuals(fixed_at_mode, type = "score", weighted = TRUE) %*% vcov(mixed)
+    list(beta = unname(coef(mixed)), naive_covariance = unname(vcov(mixed)), influence = influence)
+}
+exact <- conditional_fit(frame, 1 / frame$probability)
+influence <- exact$influence
 aggregate <- rowsum(influence, sampled_psu, reorder = FALSE)
 psu_frame <- frame[!duplicated(sampled_psu), ]
 cases <- lapply(c("HT", "YG"), function(estimator) {
@@ -61,9 +69,31 @@ cases <- lapply(c("HT", "YG"), function(estimator) {
 names(cases) <- c("HT", "YG")
 expanded <- survey::svydesign(ids = ~site, strata = ~sample_stratum, fpc = ~probability, data = frame,
                               pps = survey::ppsmat(row_joint, tolerance = 1e-12), variance = "YG")
+
+set.seed(12396L)
+stage2 <- rep(FALSE, nrow(frame))
+frame$probability2 <- NA_real_
+for (group in seq_along(selected)) {
+    rows <- which(sampled_psu == group)
+    sampled <- 7L + group %% 4L
+    stage2[sample(rows, sampled)] <- TRUE
+    frame$probability2[rows] <- sampled / length(rows)
+}
+subsample <- frame[stage2, ]
+brewer_design <- survey::svydesign(ids = ~site + patient, strata = ~sample_stratum,
+                                  fpc = ~probability + probability2, data = subsample, pps = "brewer")
+brewer_fit <- conditional_fit(subsample, weights(brewer_design))
+brewer <- c(brewer_fit, list(sampled_rows = subsample$patient - 1L, strata = subsample$sample_stratum,
+                           in_domain = subsample$in_domain, weights = weights(brewer_design),
+                           fpc = as.matrix(subsample[c("probability", "probability2")]),
+                           covariance = unname(survey::svyrecvar(brewer_fit$influence, brewer_design$cluster,
+                                                                 brewer_design$strata, brewer_design$fpc)),
+                           ultimate_covariance = unname(survey::svyrecvar(brewer_fit$influence, brewer_design$cluster,
+                                                                          brewer_design$strata, brewer_design$fpc, one.stage = TRUE)),
+                           design_df = survey::degf(brewer_design)))
 cat(jsonlite::toJSON(list(R = as.character(getRversion()), survey = as.character(packageVersion("survey")),
     sampled_rows = frame$patient - 1L, labels = levels(data$site)[selected], strata = frame$sample_stratum,
-    in_domain = frame$in_domain, joint = psu_joint, kernel_scales = variance, beta = unname(coef(mixed)),
-    naive_covariance = unname(vcov(mixed)), influence = influence, cases = cases,
+    in_domain = frame$in_domain, joint = psu_joint, kernel_scales = variance, beta = exact$beta,
+    naive_covariance = exact$naive_covariance, influence = influence, cases = cases, brewer = brewer,
     expanded_yg = unname(survey:::ppsvar(influence, expanded))), auto_unbox = TRUE, digits = 17,
     pretty = TRUE), "\n", sep = "")

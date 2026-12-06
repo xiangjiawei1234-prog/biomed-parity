@@ -238,13 +238,46 @@ def _check_pps(fit, reference, estimator):
     np.testing.assert_allclose(fit.covariance, reference["cases"][estimator]["covariance"], rtol=0, atol=1e-8)
 
 
+@pytest.fixture(scope="module")
+def brewer_fits():
+    data = RANDOM_DESIGN["data"]
+    x, site, random_design = _crossed_random_design(data)
+    metadata = PPS["brewer"]
+    rows = np.asarray(metadata["sampled_rows"])[::-1]
+    time, event, start, offset = (np.asarray(data[key])[rows] for key in ("time", "event", "entry", "known_offset"))
+    psu = np.column_stack((site[rows], rows))
+    options = dict(psu=psu, strata=metadata["strata"][::-1], subset=metadata["in_domain"][::-1], start=start, offset=offset,
+                   random_design=random_design[rows], random_effect_ids=RANDOM_DESIGN["labels"],
+                   covariance_kernels=RANDOM_DESIGN["kernels"], kernel_scales=PPS["kernel_scales"],
+                   fpc=metadata["fpc"][::-1], pps="brewer")
+    return {level: svycoxme(time, event, x[rows], None, metadata["weights"][::-1], ultimate_cluster=level == "ultimate_covariance",
+                            **options) for level in ("covariance", "ultimate_covariance")}
+
+
+def _check_brewer(fit, reference, level):
+    expected = reference["brewer"]
+    np.testing.assert_array_equal(fit.included[::-1], expected["in_domain"])
+    assert fit.design_df == expected["design_df"]
+    np.testing.assert_allclose(fit.coefficients, expected["beta"], rtol=0, atol=1e-8)
+    np.testing.assert_allclose(fit.fit.covariance, expected["naive_covariance"], rtol=0, atol=1e-8)
+    np.testing.assert_allclose(fit.linearized[::-1], expected["influence"], rtol=0, atol=1e-8)
+    np.testing.assert_allclose(fit.covariance, expected[level], rtol=0, atol=1e-8)
+
+
 @pytest.mark.parametrize("estimator", ["HT", "YG"])
 def test_pps_survey_mixed_cox_matches_saved_r(pps_fits, estimator):
     _check_pps(pps_fits[estimator], PPS, estimator)
 
 
+@pytest.mark.parametrize("level", ["covariance", "ultimate_covariance"])
+def test_brewer_pps_survey_mixed_cox_matches_saved_r(brewer_fits, level):
+    _check_brewer(brewer_fits[level], PPS, level)
+
+
 @pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="set BIOMED_R_PARITY=1")
-def test_pps_survey_mixed_cox_matches_live_r(pps_fits):
+def test_pps_survey_mixed_cox_matches_live_r(pps_fits, brewer_fits):
     reference = _live_survey_reference("pps.R", RANDOM_DESIGN_SOURCE)
     for estimator, fit in pps_fits.items():
         _check_pps(fit, reference, estimator)
+    for level, fit in brewer_fits.items():
+        _check_brewer(fit, reference, level)

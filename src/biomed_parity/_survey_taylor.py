@@ -85,7 +85,7 @@ def _group_rows(rows, labels):
     return np.split(ordered, edges)
 
 
-def _recursive_variance(influence, included, clusters, strata, fractions, ultimate_cluster, lonely_psu):
+def _recursive_variance(influence, included, clusters, strata, fractions, ultimate_cluster, lonely_psu, *, brewer_pps=False):
     dimension = influence.shape[1]
 
     def stage_variance(rows, stage):
@@ -98,7 +98,18 @@ def _recursive_variance(influence, included, clusters, strata, fractions, ultima
             center = influence[rows].sum(axis=0) / sum(map(len, sampled))
         for group, units in zip(cells, sampled, strict=True):
             fraction = fractions[group[0], stage]
-            if np.any(fractions[group, stage] != fraction):
+            if brewer_pps:
+                unit_fractions = np.array([fractions[unit[0], stage] for unit in units])
+                if any(np.any(fractions[unit, stage] != proportion) for unit, proportion in zip(units, unit_fractions, strict=True)):
+                    raise ValueError("PPS sampling fractions must be constant within each sampling unit")
+                if len(units) > 1:
+                    corrections = 1 - unit_fractions
+                    if np.any(corrections >= 1e-7):
+                        totals = np.array([influence[unit].sum(axis=0) for unit in units])
+                        centered = totals - totals.mean(axis=0)
+                        covariance += len(units) / (len(units) - 1) * np.einsum("n,ni,nj->ij", corrections, centered, centered)
+                    continue
+            elif np.any(fractions[group, stage] != fraction):
                 raise ValueError("fpc must be constant within each stratum and parent sampling unit")
             if 1 - fraction >= 1e-7:
                 if len(units) > 1 or lonely_psu == "fail":
@@ -115,12 +126,11 @@ def _recursive_variance(influence, included, clusters, strata, fractions, ultima
             covariance = covariance * (n_strata / counted) if counted else np.full_like(covariance, np.nan)
 
         if not ultimate_cluster and stage + 1 < clusters.shape[1]:
-            for group, units in zip(cells, sampled, strict=True):
-                fraction = fractions[group[0], stage]
-                if fraction > 0:
-                    for unit in units:
-                        if included[unit].any():
-                            covariance += fraction * stage_variance(unit, stage + 1)
+            for units in sampled:
+                for unit in units:
+                    fraction = fractions[unit[0], stage]
+                    if fraction > 0 and included[unit].any():
+                        covariance += fraction * stage_variance(unit, stage + 1)
         return covariance
 
     return stage_variance(np.arange(len(included)), 0)

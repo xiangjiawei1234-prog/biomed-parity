@@ -370,10 +370,11 @@
         "已知对数风险偏移量进入 Taylor 影响量及重复权重重拟合",
         "复杂抽样的显式随机设计，含相关中心斜率和交叉实验室效应的 Taylor 亚总体及整簇剔除复制",
         "完整两相抽样方差，含分层有限总体、第二相整簇抽样、亚总体及每单位多条 Cox 风险记录",
-        "无放回 PPS 的精确联合纳入概率，含 PSU 内影响量汇总、Horvitz–Thompson 与 Yates–Grundy 方差"
+        "无放回 PPS 的精确联合纳入概率，含 PSU 内影响量汇总、Horvitz–Thompson 与 Yates–Grundy 方差",
+        "Brewer PPS 近似，含逐单位边际纳入概率、PSU 内再抽样、首阶段和完整递归方差"
       ],
       "evidence": ["docs/methods/survey-mixed-cox.md", "validation/survey_mixed_cox/README.md", "validation/survey_mixed_cox/expected.json", "validation/survey_mixed_cox/expected-random-design.json", "validation/survey_mixed_cox/expected-two-phase.json", "validation/survey_mixed_cox/expected-pps.json"],
-      "remaining": ["PPS 近似法、PSU 内再抽样、更复杂的两相抽样及缺失记录规则", "抽样设计下的条件与边际预测区间"]
+      "remaining": ["其他 PPS 近似法、更复杂的两相抽样及缺失记录规则", "抽样设计下的条件与边际预测区间"]
     },
     "mice-multiple-imputation": {
       "status": "native_validated",

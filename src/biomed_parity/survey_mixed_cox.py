@@ -143,6 +143,7 @@ def svycoxme(
     strata: ArrayLike | None = None,
     model_strata: ArrayLike | None = None,
     fpc: ArrayLike | None = None,
+    pps: Literal["brewer"] | None = None,
     subset: ArrayLike | None = None,
     rescale: bool = True,
     ultimate_cluster: bool = False,
@@ -155,6 +156,8 @@ def svycoxme(
     weight normalization. Offsets and sampling design metadata use the
     original rows. Set ``cluster=None`` to supply an explicit random design
     whose columns determine the order of the covariance kernels.
+    ``pps="brewer"`` uses per-unit sampling fractions in ``fpc`` for
+    the Brewer approximation to PPS variance.
     """
     weights = _numeric_vector(weights, "weights")
     if np.any(weights < 0):
@@ -163,6 +166,8 @@ def svycoxme(
         raise ValueError("rescale and ultimate_cluster must be Boolean")
     if lonely_psu not in ("fail", "remove", "certainty", "adjust", "average"):
         raise ValueError("lonely_psu must be fail, remove, certainty, adjust or average")
+    if pps not in (None, "brewer") or (pps == "brewer" and fpc is None):
+        raise ValueError("pps must be None or brewer, and brewer requires sampling fractions in fpc")
     count = len(weights)
     domain = _domain(subset, count)
     rows = domain & (weights > 0)
@@ -182,7 +187,7 @@ def svycoxme(
     influence = np.zeros((count, width))
     influence[rows] = data.influence(rows, model_weight, result, group)
     covariance = _recursive_variance(influence, domain, design_clusters, design_strata, fractions,
-                                     ultimate_cluster, lonely_psu)
+                                     ultimate_cluster, lonely_psu, brewer_pps=pps == "brewer")
     degrees = _design_df(design_clusters, design_strata, domain)
     return SurveyMixedCoxFit(result, covariance, degrees, degrees - width + 1, domain, linearized=influence)
 

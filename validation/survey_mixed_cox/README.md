@@ -22,6 +22,8 @@ R 用 `coxme` 拟合，`survival::coxph` 复算条件得分残差，并用 `surv
 
 R 4.5 参考库中，直接将同一 PSU 的联合概率展开到逐患者矩阵会让患者级差分进入 Yates–Grundy 项。本例第一个系数的方差因此为 −0.243。按 PSU 汇总影响量后，R 与 Python 都得到 0.179。参考输出保留逐患者矩阵所得结果以便复核。 [PPS R 脚本](pps.R) · [参考输出](expected-pps.json) · [R PPS 设计](https://search.r-project.org/CRAN/refmans/survey/html/svydesign.html)
 
+Brewer 基准在抽中的 8 个 PSU 内再抽样，产生 68 条记录，域内 57 条。R 使用 `svydesign(..., pps="brewer")` 与 `svyrecvar`。第一阶段与完整递归方差的最大绝对差均小于 `6e-15`，Python 用逆序记录验证逐 PSU 的抽样概率对齐。
+
 ```sh
 export BIOMED_COXME_REFERENCE_LIB="$PWD/.r-lib/coxme-reference"
 export BIOMED_SVYCOXME_REFERENCE_LIB="$PWD/.r-lib/svycoxme-reference"
