@@ -26,24 +26,34 @@ evaluate <- function(case) {
     }
     scale <- if (additive) exp else plogis
     axes <- if (isTRUE(case$automatic)) {
-        nomogram(fit, fun = list(outcome = scale), nint = case$n_ticks, maxscale = case$max_points)
+        nomogram(fit, fun = list(outcome = scale), nint = case$n_ticks, maxscale = case$max_points,
+                 conf.int = unlist(case$confidence), conf.lp = case$confidence_linear)
     } else {
         nomogram(fit, age = unlist(case$age), z = unlist(case$z), lp.at = unlist(case$lp),
                  fun = list(outcome = scale), fun.lp.at = unlist(case$outcome_at), maxscale = case$max_points)
     }
     info <- attr(axes, "info")
+    summarize_confidence <- function(points, se) {
+        if (!length(se)) return(NULL)
+        points <- as.numeric(points)
+        se <- as.numeric(se)
+        margin <- outer(se, qnorm((1 + unlist(case$confidence)) / 2))
+        list(points = I(points), se = I(se), lower = points - margin, upper = points + margin)
+    }
     settings <- names(axes)[!names(axes) %in% c("total.points", "lp", "outcome")]
     details <- lapply(axes[settings], function(axis) {
         predictor <- attr(axis, "info")$predictor
         by <- if (predictor == "age" && !additive) unique(as.character(axis$arm)) else NULL
         list(predictor = predictor, by = by, ticks = I(axis[[predictor]]),
-             effects = I(axis$Xbeta), points = I(axis$points))
+             effects = I(axis$Xbeta), points = I(axis$points),
+             confidence = summarize_confidence(axis$points, axis$se.fit * info$sc))
     })
     list(axes = unname(details), scale = info$sc, zero = info$Intercept,
          score_ticks = I(pretty(c(0, case$max_points), n = info$nint)),
          lp_points = I(axes$lp$x), lp_ticks = I(axes$lp$x.real), total_ticks = I(axes$total.points$x),
          outcome_label = I(axes$outcome$x.real),
-         outcome_lp = I(axes$outcome$x / info$sc + info$Intercept), outcome_points = I(axes$outcome$x))
+         outcome_lp = I(axes$outcome$x / info$sc + info$Intercept), outcome_points = I(axes$outcome$x),
+         linear_confidence = summarize_confidence(axes$lp$conf$x, axes$lp$conf$se))
 }
 results <- lapply(cases, evaluate)
 names(results) <- vapply(cases, function(case) case$id, character(1))

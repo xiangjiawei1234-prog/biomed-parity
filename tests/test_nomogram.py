@@ -38,10 +38,15 @@ def _fit(case):
         return np.column_stack(columns)
 
     x = design(data)
+    confidence = case.get("confidence")
+    covariance = None
     if interacting:
         prob = expit(-0.35 + .16 * age + .08 * age**2 + .3 * z + treated * (.3 - .2 * age))
         y = ((j * 8917 % 487) / 487 < prob).astype(float)
         beta = _logistic_fit(x[:, 1:], y)
+        if confidence:
+            fitted = expit(np.einsum("ni,i->n", x, beta))
+            covariance = np.linalg.inv(np.einsum("n,ni,nj->ij", fitted * (1 - fitted), x, x))
         terms = {
             "age": NomogramTerm([1, 2, 3, 4, 6, 7, 8], case.get("age"), by={"arm": None}),
             "z": NomogramTerm([5], case.get("z")),
@@ -50,6 +55,9 @@ def _fit(case):
     else:
         y = .75 + .21 * age + .1 * age**2 + .48 * z - .8 * treated + .2 * np.sin(j)
         beta = np.linalg.lstsq(x, y, rcond=None)[0]
+        if confidence:
+            residual = y - np.einsum("ni,i->n", x, beta)
+            covariance = (np.dot(residual, residual) / (len(x) - x.shape[1])) * np.linalg.inv(np.einsum("ni,nj->ij", x, x))
         terms = {
             "age": NomogramTerm([1, 2, 3], case.get("age")), "arm": NomogramTerm([4]),
             "z": NomogramTerm([5], case.get("z")),
@@ -61,8 +69,17 @@ def _fit(case):
         linear_ticks=case.get("lp"), outcomes={"outcome": (outcome, case.get("outcome_at"))},
         tick_rule="rms" if automatic else "even", n_ticks=case.get("n_ticks", 10),
         observed_linear_predictor=np.einsum("ni,i->n", x, beta) if automatic else None,
+        covariance=covariance, confidence_levels=confidence, confidence_linear=case.get("confidence_linear", "none"),
     )
     return result, design, beta
+
+
+def _compare_confidence(native, reference):
+    if reference is None:
+        assert native is None
+        return
+    for name, actual in (("points", native.points), ("se", native.standard_error), ("lower", native.lower), ("upper", native.upper)):
+        np.testing.assert_allclose(actual, reference[name], rtol=2e-6, atol=2e-5)
 
 
 def _compare(case, reference):
@@ -77,6 +94,7 @@ def _compare(case, reference):
             np.testing.assert_array_equal(native.ticks, expected["ticks"])
         np.testing.assert_allclose(native.effects, expected["effects"], rtol=2e-6, atol=2e-7)
         np.testing.assert_allclose(native.points, expected["points"], rtol=2e-6, atol=2e-5)
+        _compare_confidence(native.confidence, expected["confidence"])
     np.testing.assert_allclose(result.points_per_unit, reference["scale"], rtol=2e-6)
     np.testing.assert_allclose(result.zero_point_predictor, reference["zero"], rtol=1e-6, atol=2e-7)
     np.testing.assert_allclose(result.linear_axis.ticks, reference["lp_ticks"], atol=1e-13, rtol=0)
@@ -85,6 +103,7 @@ def _compare(case, reference):
         np.testing.assert_allclose(result.total_ticks, reference["total_ticks"], atol=1e-13, rtol=0)
         np.testing.assert_allclose(result.points_ticks, reference["score_ticks"], atol=1e-13, rtol=0)
     outcome = result.outcome_axes["outcome"]
+    _compare_confidence(result.linear_confidence, reference["linear_confidence"])
     np.testing.assert_allclose(outcome.ticks, reference["outcome_label"], rtol=1e-13, atol=1e-13)
     np.testing.assert_allclose(outcome.linear_predictor, reference["outcome_lp"], atol=1e-13)
     np.testing.assert_allclose(outcome.points, reference["outcome_points"], rtol=2e-6, atol=2e-5)
@@ -150,7 +169,7 @@ def test_nomogram_plot_positions_and_rows_match_rms_axes():
     case = next(case for case in CASES if case["id"] == "automatic-factor-interaction")
     model, _, _ = _fit(case)
     expected = EXPECTED["results"][case["id"]]
-    figure, ax = plot_nomogram(model, predictor_labels={"age": "Age", "arm": "Arm"}, show_guides=False)
+    figure, ax = plot_nomogram(model, predictor_labels={"age": "Age", "arm": "Arm"}, show_guides=False, show_confidence=False)
     try:
         figure.canvas.draw()
         titles = [artist.get_text() for artist in ax.texts if artist.get_ha() == "right"]
@@ -183,5 +202,28 @@ def test_nomogram_plot_can_use_existing_axes_without_linear_row():
     try:
         assert plot_nomogram(model, ax=ax, show_linear=False) == (figure, ax)
         assert "Linear Predictor" not in [artist.get_text() for artist in ax.texts]
+    finally:
+        plt.close(figure)
+
+
+def test_nomogram_plot_draws_confidence_bounds_on_the_correct_scale():
+    matplotlib = pytest.importorskip("matplotlib")
+    matplotlib.use("Agg")
+    from matplotlib import pyplot as plt
+
+    case = next(case for case in CASES if case["id"] == "automatic-spline-ols")
+    model, _, _ = _fit(case)
+    expected = EXPECTED["results"][case["id"]]
+    figure, ax = plot_nomogram(model, show_guides=False)
+    try:
+        figure.canvas.draw()
+        intervals = [artist for artist in ax.collections if artist.get_alpha() == .42]
+        reference = [(axis["confidence"], case["max_points"]) for axis in expected["axes"]]
+        reference.append((expected["linear_confidence"], max(expected["total_ticks"])))
+        endpoints = [np.column_stack((np.asarray(item["lower"])[:, level], np.asarray(item["upper"])[:, level])) / scale
+                     for item, scale in reference for level in (1, 0)]
+        for artist, coordinates in zip(intervals, endpoints, strict=True):
+            np.testing.assert_allclose(np.asarray(artist.get_segments())[:, :, 0], coordinates, atol=2e-7, rtol=2e-6)
+        assert any("70%, 90%" in artist.get_text() for artist in ax.texts)
     finally:
         plt.close(figure)

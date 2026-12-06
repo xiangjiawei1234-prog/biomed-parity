@@ -104,7 +104,7 @@ Cox 快照 `da604d6` 完成 2,831 项实时对照，跳过 24 项绘图测试。
 | [二分类校准曲线](methods/logistic-calibration-curve.md) | rms 8.2-1，Hmisc 5.3-1 | 5 组输入和 62 次重采样，含普通 Bootstrap、.632、交叉验证与随机化 |
 | [限制性三次样条](methods/restricted-cubic-splines.md) | Hmisc 5.3-1，rms 8.2-1 | 19 组固定输入，并在 540 组随机输入上核对自动选结点 |
 | [预测网格与置信带](methods/rms-prediction.md) | rms 8.2-1、multcomp 1.4-31 | 12 组数值与名义因子、样条、参考归零、Cox 定中心、点态与同时区间 |
-| [列线图分值、刻度和绘图](methods/nomogram.md) | rms 8.2-1、R `pretty` | 4 组显式和自动刻度，10 个区间基准，含样条、分类交互、线性和结局轴。Matplotlib 3.8.4 与 3.11.2 环境各通过 9 项检查，含实时 R、画布渲染、刻度位置及标签间距 |
+| [列线图分值、刻度和绘图](methods/nomogram.md) | rms 8.2-1、R `pretty` | 4 组显式和自动刻度，10 个刻度范围，含样条、分类交互及代表性和逐行模型区间。两套 Matplotlib 环境各通过 10 项检查，含实时 R、区间、画布渲染和标签间距。绘图回归另通过 59 项 |
 | [二元惩罚似然拟合](methods/rms-logistic.md) | rms 8.2-1 | 13 组系数、惩罚、协方差、有效自由度、加权和偏移量 |
 | [有序累积概率回归](methods/rms-ordinal.md) | rms 8.2-1 | 7 组、五种链接及 511 阈值特例，含权重、偏移量、协方差和类别预测 |
 | [有序结局删失回归](methods/rms-ordinal.md#删失或只观察到区间的结局) | rms 8.2-1、独立 R 似然 | 3 组、两种单侧端点口径，含区间、权重、协方差及有序标签 |

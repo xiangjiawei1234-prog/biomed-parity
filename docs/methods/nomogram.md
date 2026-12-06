@@ -32,7 +32,7 @@ print(scale.predictor_axes, scale.outcome_axes)
 
 ## 绘图
 
-安装 `biomed-parity[plot]` 后可用 Matplotlib 绘制。预测变量轴共用单项分值尺度，总分、线性预测和结局轴共用累积分值尺度。密集刻度保留定位线，并在可用位置显示标签。可提供现有 Matplotlib 轴、显示标签和是否显示线性预测轴的选项。分页和置信区间仍待扩展。 [R 参考轴与刻度](../../validation/nomogram/expected.json)
+安装 `biomed-parity[plot]` 后可用 Matplotlib 绘制。预测变量轴共用单项分值尺度，总分、线性预测和结局轴共用累积分值尺度。密集刻度保留定位线，并在可用位置显示标签。可提供现有 Matplotlib 轴、显示标签和是否显示线性预测轴的选项。 [R 参考轴与刻度](../../validation/nomogram/expected.json)
 
 ```python
 from biomed_parity.nomogram_plot import plot_nomogram
@@ -40,6 +40,10 @@ from biomed_parity.nomogram_plot import plot_nomogram
 figure, axes = plot_nomogram(scale, predictor_labels={"age": "Age", "arm": "Arm"})
 figure.savefig("nomogram.pdf", bbox_inches="tight")
 ```
+
+## 模型置信区间
+
+向 `nomogram` 传入系数 `covariance=` 即可计算正态区间，`confidence_levels` 默认取 70% 和 90%。预测变量轴的区间以各刻度所在的完整设计行计算标准误，再换算为分值。线性轴的 `confidence_linear="representative"` 按最多十组的预测分布取组内均值与标准误中位数，`"all"` 保留逐行模型值。结果提供各级区间上下限，绘图可用 `show_confidence=False` 隐藏区间。R 对照涵盖 OLS 的代表性分组和 logistic 的逐行区间。分页、重采样区间和其他 `plot.nomogram` 图形选项仍待扩展。 [R 参考脚本](../../validation/nomogram/oracle.R)
 
 ```sh
 R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 .venv/bin/python -m pytest -q -W error tests/test_nomogram.py
