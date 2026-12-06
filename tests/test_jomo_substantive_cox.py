@@ -15,6 +15,7 @@ from biomed_parity.jomo_substantive_cox import _CoxImputationRisk, impute_substa
 REFERENCE = Path(__file__).resolve().parents[1] / "validation" / "jomo_substantive_cox"
 EXPECTED = json.loads((REFERENCE / "expected.json").read_text())
 DELAYED_ENTRY = json.loads((REFERENCE / "expected-delayed-entry.json").read_text())
+PATHS = json.loads((REFERENCE / "expected-paths.json").read_text())
 
 
 def _design(x):
@@ -80,6 +81,23 @@ def test_delayed_entry_likelihood_uses_open_starts_and_closed_ends():
     np.testing.assert_array_equal(risk.accept(eta, rows, proposals, thresholds), accepted)
     np.testing.assert_array_equal(eta, expected)
 
+    coupled_rows = np.array([0, 4, 1, 5])
+    coupled_proposals = np.array([2., -.2, 1.2, 4.])
+    first = eta.copy()
+    first[coupled_rows[:2]] = coupled_proposals[:2]
+    second = first.copy()
+    second[coupled_rows[2:]] = coupled_proposals[2:]
+    thresholds = (likelihood(first) - likelihood(eta) - 1e-10, likelihood(second) - likelihood(first) + 1e-10)
+    np.testing.assert_array_equal(risk.accept(eta, coupled_rows, coupled_proposals, thresholds, boundaries=np.array([0, 2, 4])),
+                                  [True, False])
+    np.testing.assert_array_equal(eta, first)
+
+
+def test_substantive_cox_rejects_overlapping_subject_intervals():
+    with pytest.raises(ValueError, match="must not overlap"):
+        impute_substantive_cox([2, 3, 4], [0, 1, 1], [[-1.], [1.]], lambda x: x,
+                               entry=[0, 1, 2], unit_index=[0, 0, 1])
+
 
 @pytest.fixture(scope="module")
 def cox_moments():
@@ -138,43 +156,71 @@ def _delayed_entry_inputs(reference):
             np.asarray(data["exposure"], dtype=float))
 
 
-@pytest.fixture(scope="module")
-def delayed_entry_moments():
-    entry, time, event, exposure = _delayed_entry_inputs(DELAYED_ENTRY)
+def _path_inputs(reference):
+    rows = reference["records"]
+    return (np.asarray(rows["entry"]), np.asarray(rows["time"]), np.asarray(rows["event"], dtype=bool),
+            np.asarray(rows["unit"]) - 1, np.asarray(rows["active"]))
+
+
+@pytest.fixture(scope="module", params=["left-entry", "paths"])
+def delayed_entry_moments(request):
+    paths = request.param == "paths"
+    reference = PATHS if paths else DELAYED_ENTRY
+    entry, time, event, exposure = _delayed_entry_inputs(reference)
 
     def design(values):
-        return np.column_stack((values[:, 0], values[:, 0] ** 2))
+        marker = values[:, 0]
+        columns = (marker, marker ** 2)
+        if paths:
+            active = values[:, 1]
+            columns += (active, marker * active)
+        return np.column_stack(columns)
 
     draws = 288
-    result = impute_substantive_cox(time[::-1], event[::-1], exposure[::-1, None], design, entry=entry[::-1],
-                                   options=SubstantiveModelOptions(burn_in=1500, thin=28), m=draws, seed=60179)
-    values = result.covariates[:, ::-1, 0]
+    if paths:
+        start, stop, status, units, active = _path_inputs(reference)
+        subject_values = exposure[:, None]
+        path_options = dict(unit_index=units[::-1], record_covariates=active[::-1, None])
+    else:
+        start, stop, status = entry, time, event
+        subject_values = exposure[::-1, None]
+        path_options = {}
+    result = impute_substantive_cox(stop[::-1], status[::-1], subject_values, design, entry=start[::-1],
+                                   options=SubstantiveModelOptions(burn_in=1500, thin=28), m=draws, seed=60179, **path_options)
+    values = result.covariates[:, :, 0] if paths else result.covariates[:, ::-1, 0]
     missing = np.isnan(exposure)
     np.testing.assert_array_equal(values[:, ~missing], np.broadcast_to(exposure[~missing], (draws, (~missing).sum())))
     assert np.isfinite(values).all() and np.unique(values[:, missing]).size > missing.sum()
-    event_times = time[event]
-    eligible = (entry < event_times[:, None]) & (event_times[:, None] <= time)
+    event_times = stop[status]
+    eligible = (start < event_times[:, None]) & (event_times[:, None] <= stop)
     for x, coefficients, observed in zip(values, result.coefficients, result.partial_log_likelihood, strict=True):
-        eta = np.einsum("ni,i->n", design(x[:, None]), coefficients)
-        likelihood = eta[event].sum() - logsumexp(np.broadcast_to(eta, eligible.shape), axis=1, b=eligible).sum()
+        model_values = np.column_stack((x[units], active)) if paths else x[:, None]
+        eta = np.einsum("ni,i->n", design(model_values), coefficients)
+        likelihood = eta[status].sum() - logsumexp(np.broadcast_to(eta, eligible.shape), axis=1, b=eligible).sum()
         np.testing.assert_allclose(observed, likelihood, rtol=1e-12, atol=2e-11)
     moments = np.column_stack((values[:, missing].mean(axis=1), (values[:, missing] ** 2).mean(axis=1),
                                (values * event)[:, missing].mean(axis=1), (values * entry)[:, missing].mean(axis=1),
                                values[:, missing & (entry >= 2)].mean(axis=1), values[:, missing & (entry < 2)].mean(axis=1),
                                result.coefficients, result.partial_log_likelihood))
     batches = moments.reshape(12, -1, moments.shape[1]).mean(axis=1)
-    return moments.mean(axis=0), batches.std(axis=0, ddof=1) / np.sqrt(len(batches))
+    return (moments.mean(axis=0), batches.std(axis=0, ddof=1) / np.sqrt(len(batches))), reference
 
 
 def test_cox_delayed_entry_matches_saved_r_sampler(delayed_entry_moments):
-    _compare(delayed_entry_moments, DELAYED_ENTRY)
+    moments, reference = delayed_entry_moments
+    _compare(moments, reference)
 
 
 @pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="set BIOMED_R_PARITY=1")
 def test_cox_delayed_entry_matches_live_r_sampler(delayed_entry_moments):
-    result = subprocess.run(["Rscript", "--vanilla", str(REFERENCE / "delayed-entry.R")], check=True,
+    moments, saved_reference = delayed_entry_moments
+    arguments = ["--paths"] if "records" in saved_reference else []
+    result = subprocess.run(["Rscript", "--vanilla", str(REFERENCE / "delayed-entry.R"), *arguments], check=True,
                             capture_output=True, text=True)
     reference = json.loads(result.stdout)
-    for actual, saved in zip(_delayed_entry_inputs(reference), _delayed_entry_inputs(DELAYED_ENTRY), strict=True):
+    for actual, saved in zip(_delayed_entry_inputs(reference), _delayed_entry_inputs(saved_reference), strict=True):
         np.testing.assert_allclose(actual, saved, rtol=1e-13, atol=1e-14)
-    _compare(delayed_entry_moments, reference)
+    if arguments:
+        for actual, saved in zip(_path_inputs(reference), _path_inputs(saved_reference), strict=True):
+            np.testing.assert_array_equal(actual, saved)
+    _compare(moments, reference)

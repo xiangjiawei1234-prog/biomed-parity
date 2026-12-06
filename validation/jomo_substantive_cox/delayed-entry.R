@@ -1,4 +1,5 @@
 set.seed(55317L)
+paths <- "--paths" %in% commandArgs(trailingOnly = TRUE)
 n <- 112L
 exposure <- rnorm(n)
 entry <- sample(0:7, n, replace = TRUE) / 2
@@ -12,45 +13,68 @@ data <- data.frame(entry, time, event, exposure)
 
 library(survival)
 formula <- Surv(entry, time, event) ~ exposure + I(exposure^2)
-event_times <- time[event == 1L]
-eligible <- outer(event_times, entry, `>`) & outer(event_times, time, `<=`)
+records <- transform(data, unit = seq_len(n))
+if (paths) {
+    has_change <- (time - entry >= 1.5) & (records$unit %% 4L != 0L)
+    midpoint <- entry + floor(time - entry) / 2
+    early <- records[has_change, ]
+    early$time <- midpoint[has_change] - .5 * ((time - entry >= 2.5 & records$unit %% 6L == 0L)[has_change])
+    early$event <- 0L
+    early$active <- 0L
+    records$entry[has_change] <- midpoint[has_change]
+    records$active <- as.integer(has_change | records$unit %% 5L == 1L)
+    records <- rbind(early, records)
+    formula <- update(formula, . ~ . + active + exposure:active)
+}
+score_at <- function(exposure, beta, rows) {
+    score <- beta[1L] * exposure + beta[2L] * exposure^2
+    if (paths) score <- score + records$active[rows] * (beta[3L] + beta[4L] * exposure)
+    score
+}
+record_rows <- seq_len(nrow(records))
+unit_rows <- split(record_rows, records$unit)
+event_times <- records$time[records$event == 1L]
+eligible <- outer(event_times, records$entry, `>`) & outer(event_times, records$time, `<=`)
 risk_log_totals <- function(score) {
     shift <- max(score)
     log(drop(eligible %*% exp(score - shift))) + shift
 }
-fit <- function(data) coxph(formula, data = data, ties = "breslow")
+fit <- function(values) {
+    model_data <- records
+    model_data$exposure <- values[records$unit]
+    coxph(formula, data = model_data, ties = "breslow")
+}
 seeds <- c(1769L, 3631L, 5317L, 1631L)
 draws <- 100L
 burn <- 600L
 thin <- 18L
-initial <- coef(fit(data))
+initial <- coef(fit(exposure))
 chains <- lapply(seeds, function(seed) {
     set.seed(seed)
-    complete <- data
-    complete$exposure[missing] <- mean(exposure[!missing])
+    x <- exposure
+    x[missing] <- mean(exposure[!missing])
     beta <- initial
     variance <- 1
-    moments <- matrix(NA_real_, 9L, draws)
+    moments <- matrix(NA_real_, 7L + length(initial), draws)
     for (iteration in seq_len(burn + draws * thin)) {
-        x <- complete$exposure
         location <- rnorm(1L, mean(x), sqrt(variance / n))
         variance <- (1 + sum((x - location)^2)) / rchisq(1L, n - 1L)
-        score <- beta[1L] * x + beta[2L] * x^2
+        score <- score_at(x[records$unit], beta, record_rows)
         totals <- risk_log_totals(score)
-        for (row in which(missing)) {
+        for (unit in which(missing)) {
             candidate <- rnorm(1L, location, sqrt(variance))
+            rows <- unit_rows[[unit]]
             proposed_score <- score
-            proposed_score[row] <- beta[1L] * candidate + beta[2L] * candidate^2
+            proposed_score[rows] <- score_at(candidate, beta, rows)
             proposed_totals <- risk_log_totals(proposed_score)
-            log_ratio <- event[row] * (proposed_score[row] - score[row]) - sum(proposed_totals - totals)
+            log_ratio <- sum(records$event[rows] * (proposed_score[rows] - score[rows])) - sum(proposed_totals - totals)
             if (log(runif(1L)) < log_ratio) {
-                x[row] <- candidate
+                x[unit] <- candidate
                 score <- proposed_score
                 totals <- proposed_totals
             }
         }
-        complete$exposure <- x
-        model <- fit(complete)
+        model <- fit(x)
         beta <- coef(model)
         step <- iteration - burn
         if (step > 0L && step %% thin == 0L) {
@@ -66,6 +90,8 @@ chain_means <- vapply(chains, rowMeans, numeric(nrow(moments)))
 batches <- vapply(split(seq_len(ncol(moments)), rep(seq_len(ncol(moments) / 20L), each = 20L)),
                   function(i) rowMeans(moments[, i]), numeric(nrow(moments)))
 mcse <- pmax(apply(batches, 1L, sd) / sqrt(ncol(batches)), apply(chain_means, 1L, sd) / sqrt(ncol(chain_means)))
-cat(jsonlite::toJSON(list(R = as.character(getRversion()), survival = as.character(packageVersion("survival")),
+output <- list(R = as.character(getRversion()), survival = as.character(packageVersion("survival")),
     data = data, draws = ncol(moments), seeds = seeds, expected = rowMeans(moments), mcse = mcse,
-    chain_means = t(chain_means)), dataframe = "columns", auto_unbox = TRUE, digits = 17, na = "null"), "\n", sep = "")
+    chain_means = t(chain_means))
+if (paths) output$records <- records[c("unit", "entry", "time", "event", "active")]
+cat(jsonlite::toJSON(output, dataframe = "columns", auto_unbox = TRUE, digits = 17, na = "null"), "\n", sep = "")

@@ -99,30 +99,44 @@ class _CoxImputationRisk:
                     break
         return np.sum(eta[self.events] - self._log_totals(eta))
 
-    def accept(self, eta, rows, proposed, log_accept):
+    def _proposal(self, eta, row, candidate, log_totals):
+        first, last = self.first[row], self.counts[row]
+        window = slice(first, last)
+        change = candidate - eta[row]
+        if first == last:
+            return window, 0., 0.
+        if abs(change) < 30:
+            share = np.exp(np.minimum(eta[row] - log_totals[window], 0.))
+            update = np.log1p(share * np.expm1(change))
+        else:
+            # Rebuild the affected risk sets when removing most of their mass.
+            revised = eta.copy()
+            revised[row] = candidate
+            update = self._log_totals(revised)[window] - log_totals[window]
+        difference = self.status[row] * change - update.sum()
+        return window, update, difference
+
+    def accept(self, eta, rows, proposed, log_accept, *, boundaries=None):
         log_totals = self._log_totals(eta)
-        accepted = np.zeros(len(rows), dtype=bool)
-        for i, (row, candidate, log_threshold) in enumerate(zip(rows, proposed, log_accept, strict=True)):
-            count = self.counts[row]
-            first = self.first[row]
-            window = slice(first, count)
-            change = candidate - eta[row]
-            if count > first:
-                current_share = np.exp(np.minimum(eta[row] - log_totals[window], 0.))
-                if abs(change) < 30:
-                    update = np.log1p(current_share * np.expm1(change))
-                else:
-                    # Rebuild the affected risk sets when removing most of their mass.
-                    revised = eta.copy()
-                    revised[row] = candidate
-                    update = self._log_totals(revised)[window] - log_totals[window]
-                likelihood_difference = self.status[row] * change - update.sum()
-            else:
-                likelihood_difference = 0.
-            if log_threshold < likelihood_difference:
+        accepted = np.zeros(len(log_accept), dtype=bool)
+        if boundaries is None:
+            for i, (row, candidate, threshold) in enumerate(zip(rows, proposed, log_accept, strict=True)):
+                window, update, difference = self._proposal(eta, row, candidate, log_totals)
+                if threshold < difference:
+                    accepted[i] = True
+                    eta[row] = candidate
+                    log_totals[window] += update
+            return accepted
+
+        # Validated intervals for an individual never share an event risk set.
+        for i, (start, stop, threshold) in enumerate(zip(boundaries[:-1], boundaries[1:], log_accept, strict=True)):
+            positions = rows[start:stop]
+            candidates = proposed[start:stop]
+            changes = [self._proposal(eta, row, candidate, log_totals) for row, candidate in zip(positions, candidates, strict=True)]
+            if threshold < sum(difference for _, _, difference in changes):
                 accepted[i] = True
-                eta[row] = candidate
-                if count > first:
+                eta[positions] = candidates
+                for window, update, _ in changes:
                     log_totals[window] += update
         return accepted
 
@@ -136,6 +150,8 @@ def impute_substantive_cox(
     category_levels: Mapping[int, Sequence[float]] | None = None,
     ties: Literal["breslow", "jomo-2.7-6"] = "breslow",
     entry: ArrayLike | None = None,
+    unit_index: ArrayLike | None = None,
+    record_covariates: ArrayLike | None = None,
     options: SubstantiveModelOptions = SubstantiveModelOptions(),
     m: int = 5,
     seed: int | None = None,
@@ -144,10 +160,13 @@ def impute_substantive_cox(
 
     Supply observed exit times and event codes (one for events, zero for
     censoring). ``entry`` defines the open left endpoints of risk intervals
-    for Breslow fits. Each participant supplies one row. ``design`` generates
-    row-wise Cox predictors without an intercept. ``ties='jomo-2.7-6'`` uses
-    the original stable sequential risk set within equal follow-up times.
-    Outputs use input row order.
+    for Breslow fits. With several records per participant, ``unit_index``
+    maps each record to the corresponding zero-based row of ``covariates``.
+    Intervals for the same participant must not overlap. Fully observed
+    ``record_covariates`` are appended to the participant's covariates before
+    calling ``design``. The design omits an intercept. ``ties='jomo-2.7-6'``
+    uses the original stable sequential risk set within equal follow-up
+    times. Completed covariates follow the original participant order.
     """
     m = _positive_integer(m, "m")
     if not callable(design) or not isinstance(options, SubstantiveModelOptions):
@@ -165,8 +184,8 @@ def impute_substantive_cox(
         raise ValueError("time must be a nonempty vector of finite nonnegative follow-up times")
     if event.shape != time.shape or event.dtype.kind not in "buif" or not np.isin(event, (0, 1)).all() or not event.any():
         raise ValueError("event must contain a binary indicator for each time and at least one event")
-    if x.ndim != 2 or len(x) != len(time) or not x.shape[1] or x.dtype.kind not in "buif" or np.isinf(x).any():
-        raise ValueError("covariates must be a numeric matrix with one row per time and no infinities")
+    if x.ndim != 2 or not len(x) or not x.shape[1] or x.dtype.kind not in "buif" or np.isinf(x).any():
+        raise ValueError("covariates must be a nonempty numeric matrix with no infinities")
     if entry is not None:
         entry = np.asarray(entry)
         if (entry.shape != time.shape or entry.dtype.kind not in "uif" or not np.isfinite(entry).all()
@@ -174,21 +193,54 @@ def impute_substantive_cox(
             raise ValueError("entry must contain a finite start time strictly earlier than each exit time")
         if ties != "breslow":
             raise ValueError("delayed entry requires ties='breslow'")
+    if unit_index is None:
+        if len(x) != len(time):
+            raise ValueError("covariates must have one row per time without unit_index")
+    else:
+        unit_index = np.asarray(unit_index)
+        if (entry is None or unit_index.shape != time.shape or unit_index.dtype.kind not in "iu"
+                or np.any(unit_index < 0) or np.any(unit_index >= len(x))):
+            raise ValueError("unit_index requires entry and one zero-based covariate row index per record")
+        unit_index = unit_index.astype(np.intp)
+        if np.unique(unit_index).size != len(x):
+            raise ValueError("each covariate row must correspond to at least one risk record")
+        intervals = np.lexsort((entry, unit_index))
+        previous, following = intervals[:-1], intervals[1:]
+        if np.any((unit_index[previous] == unit_index[following]) & (entry[following] < time[previous])):
+            raise ValueError("risk intervals for the same participant must not overlap")
+    if record_covariates is not None:
+        record_covariates = np.asarray(record_covariates)
+        if (record_covariates.ndim != 2 or len(record_covariates) != len(time) or record_covariates.dtype.kind not in "buif"
+                or not np.isfinite(record_covariates).all()):
+            raise ValueError("record_covariates must be a finite numeric matrix with one row per time")
     levels = _category_levels({} if category_levels is None else category_levels, x.shape[1])
     order = np.argsort(time, kind="stable")
-    time, event, x = time[order], event[order].astype(bool), x[order].astype(float)
+    time, event = time[order], event[order].astype(bool)
+    x = (x[order] if unit_index is None else x).astype(float)
     entry = None if entry is None else entry[order]
-    result = _sample_cox(time, event, x, design, levels, ties, options, m, thin, np.random.default_rng(seed), entry=entry)
+    units = None if unit_index is None else unit_index[order]
+    records = None if record_covariates is None else record_covariates[order]
+    result = _sample_cox(time, event, x, design, levels, ties, options, m, thin, np.random.default_rng(seed),
+                         entry=entry, units=units, record_covariates=records)
+    if units is not None:
+        return result
     return SubstantiveCoxImputations(result.covariates[:, np.argsort(order)], result.coefficients,
                                     result.partial_log_likelihood)
 
 
-def _sample_cox(time, event, x, design, levels, ties, options, m, thin, rng, *, entry):
+def _sample_cox(time, event, x, design, levels, ties, options, m, thin, rng, *, entry, units, record_covariates):
     n = len(x)
-    complete = np.isfinite(x).all(axis=1)
+    static = x if units is None else x[units]
+    complete = np.isfinite(static).all(axis=1)
+
+    def make_design(values, rows, width=None):
+        if record_covariates is not None:
+            values = np.column_stack((values, record_covariates[rows]))
+        return _design_rows(design, values, width)
+
     if not np.any(complete & event):
         raise ValueError("a complete-case Cox event is required for initialization")
-    initial = _design_rows(design, x[complete])
+    initial = make_design(static[complete], complete)
     if np.linalg.matrix_rank(np.column_stack((initial, np.ones(len(initial))))) != initial.shape[1] + 1:
         raise ValueError("the complete-case Cox design needs full rank and must omit the intercept")
     initial_entry = None if entry is None else entry[complete]
@@ -206,8 +258,21 @@ def _sample_cox(time, event, x, design, levels, ties, options, m, thin, rng, *, 
     scale = _prior_scale(options.covariate_prior_scale, size, "covariate_prior_scale")
     for column, known in enumerate(responses.expanded.T):
         values[~known, column] = values[known, column].mean()
-    unknown = [(column, np.flatnonzero(~known)) for column, known in enumerate(responses.expanded.T) if not known.all()]
-    matrix = _design_rows(design, responses.decode(values), len(coefficients))
+    record_groups = None if units is None else np.split(np.argsort(units, kind="stable"), np.bincount(units).cumsum()[:-1])
+    unknown = []
+    for column, known in enumerate(responses.expanded.T):
+        rows = np.flatnonzero(~known)
+        if not rows.size:
+            continue
+        if record_groups is None:
+            unknown.append((column, rows, rows, slice(None), None))
+        else:
+            groups = [record_groups[row] for row in rows]
+            sizes = [len(group) for group in groups]
+            unknown.append((column, rows, np.concatenate(groups), np.repeat(np.arange(len(rows)), sizes),
+                            np.r_[0, np.cumsum(sizes)]))
+    decoded = responses.decode(values)
+    matrix = make_design(decoded if units is None else decoded[units], slice(None), len(coefficients))
     output = SubstantiveCoxImputations(np.empty((m, *x.shape)), np.empty((m, len(coefficients))), np.empty(m))
     identity = np.eye(size)
     for iteration in range(options.burn_in + m * thin):
@@ -224,17 +289,18 @@ def _sample_cox(time, event, x, design, levels, ties, options, m, thin, rng, *, 
             covariance = _inverse_wishart(scale + scatter, n - 1, rng)
         precision = cho_solve((np.linalg.cholesky(covariance), True), identity)
         eta = np.einsum("ni,i->n", matrix, coefficients)
-        for column, rows in unknown:
+        for column, rows, records, participants, boundaries in unknown:
             candidates = values[rows]
             delta = rng.normal(scale=np.sqrt(covariance[column, column] / 10), size=len(rows))
             score = np.einsum("ni,i->n", candidates - location, precision[:, column])
             difference = -delta * (score + .5 * delta * precision[column, column])
             candidates[:, column] += delta
-            candidate_matrix = _design_rows(design, responses.decode(candidates), len(coefficients))
+            candidate_matrix = make_design(responses.decode(candidates)[participants], records, len(coefficients))
             proposed = np.einsum("ni,i->n", candidate_matrix, coefficients)
-            accept = risk.accept(eta, rows, proposed, -rng.exponential(size=len(rows)) - difference)
+            accept = risk.accept(eta, records, proposed, -rng.exponential(size=len(rows)) - difference, boundaries=boundaries)
             values[rows[accept], column] = candidates[accept, column]
-            matrix[rows[accept]] = candidate_matrix[accept]
+            accepted_records = accept[participants]
+            matrix[records[accepted_records]] = candidate_matrix[accepted_records]
         likelihood = risk.fit(matrix, coefficients)
         step = iteration + 1 - options.burn_in
         if step > 0 and step % thin == 0:
