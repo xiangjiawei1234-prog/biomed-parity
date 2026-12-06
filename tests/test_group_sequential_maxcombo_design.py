@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from scipy.special import ndtri
 
-from biomed_parity.group_sequential_maxcombo import maxcombo_information
+from biomed_parity.group_sequential_maxcombo import maxcombo_information, maxcombo_power
 from biomed_parity.group_sequential_maxcombo_design import maxcombo_design
 from biomed_parity.group_sequential_survival import SurvivalTrial
 from biomed_parity.group_sequential_weighted_logrank import FlemingHarringtonWeight
@@ -123,6 +123,56 @@ def test_maxcombo_design_matches_live_r():
     )
     for case, reference in zip(_integer_cases(), json.loads(read.stdout)["cases"], strict=True):
         _check_case(case, reference)
+    read = subprocess.run(
+        ["Rscript", "--vanilla", str(FIXTURES / "mixed-drift.R"), str(FIXTURES)],
+        env=env, capture_output=True, check=True, text=True, timeout=120,
+    )
+    for case in json.loads(read.stdout)["cases"]:
+        _check_mixed_drift(case)
+
+
+def _check_mixed_drift(case):
+    trial_options = dict(control_hazards=[.07, .09], hazard_durations=[4], accrual_durations=[12])
+    trial = SurvivalTrial(**trial_options, accrual_rates=[15])
+    weights = [FlemingHarringtonWeight(), FlemingHarringtonWeight(0, 1)]
+    projection = dict(analysis_times=case["times"], hazard_ratios=case["ratios"], active=case["active"])
+    early_futility = len(case["times"]) > 1
+    boundaries = dict(
+        upper_boundaries=[np.inf, 2.2] if early_futility else [2.2],
+        lower_boundaries=[-2.2, -np.inf] if early_futility else [-np.inf],
+        convention=case["convention"],
+    )
+    beta = 1 - case["target"]
+    result = maxcombo_design(trial, weights, beta=beta, **projection, **boundaries)
+    assert result.information.drift.min() < 0 < result.information.drift.max()
+    assert result.accrual_multiplier == pytest.approx(case["first"], abs=3e-6, rel=0)
+    assert result.power == pytest.approx(case["target"], abs=2e-6, rel=0)
+
+    checks = [(100, case["probe"])]
+    if early_futility:
+        checks.append((case["last"], case["target"]))
+    for multiplier, expected in checks:
+        scaled = SurvivalTrial(**trial_options, accrual_rates=[15 * multiplier])
+        info = maxcombo_information(scaled, weights, **projection)
+        assert maxcombo_power(info, **boundaries).power == pytest.approx(expected, abs=2e-6, rel=0)
+    for integer in case["integer"]:
+        options = dict(beta=beta, enrollment_multiple=integer["multiple"], **projection, **boundaries)
+        if integer["enrollment"] is None:
+            with pytest.raises(ValueError, match="cannot attain"):
+                maxcombo_design(trial, weights, **options)
+        else:
+            result = maxcombo_design(trial, weights, **options)
+            assert result.planned_enrollment == integer["enrollment"]
+            assert result.power == pytest.approx(integer["power"], abs=2e-6, rel=0)
+    if early_futility:
+        with pytest.raises(ValueError, match="cannot attain"):
+            maxcombo_design(trial, weights, beta=(1 - case["peak_power"]) / 2, **projection, **boundaries)
+
+
+@pytest.mark.parametrize("case", json.loads((FIXTURES / "mixed-drift-expected.json").read_text())["cases"],
+                         ids=lambda case: case["id"])
+def test_mixed_drift_maxcombo_matches_r_snapshot(case):
+    _check_mixed_drift(case)
 
 
 @pytest.mark.parametrize("target", [.4, .75])
@@ -163,7 +213,7 @@ def test_disabled_look_can_have_negative_drift():
     ("options", "message"),
     [
         ({"hazard_ratios": 1.0}, "positive drift"),
-        ({"hazard_ratios": 1.2}, "nonnegative drift"),
+        ({"hazard_ratios": 1.2}, "positive drift"),
         ({"upper_boundaries": [np.inf], "lower_boundaries": [0.2]}, "cannot attain"),
         ({"upper_boundaries": [-2.0]}, "zero drift"),
         ({"beta": 1.0}, "beta must be"),

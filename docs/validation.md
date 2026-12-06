@@ -96,6 +96,7 @@ Cox 快照 `da604d6` 完成 2,831 项实时对照，跳过 24 项绘图测试。
 | [加权 log-rank 无效界花费](methods/group-sequential-futility-spending.md) | gsDesign2 1.2.0 | 4 组自动边界及 1 组样本量反算，含两种花费假设、约束性、跳期和自定义累计花费 |
 | [正态序贯伤害界](methods/group-sequential-harm.md) | gsDesign2 1.2.0、mvtnorm | 4 组固定及花费型伤害界，含单独监测和主试验分项概率 |
 | [MaxCombo 越界与样本量](methods/group-sequential-maxcombo.md) 与 [固定日历反算](methods/group-sequential-maxcombo-design.md) | gsDesign2 1.2.0、独立 R 计算 | 5 个协方差和越界案例及 4 个固定日历反算案例，均含公开入口对照 |
+| [混合符号漂移的 MaxCombo 反算](methods/group-sequential-maxcombo-design.md) | 独立 R 风险集及多元正态积分 | 3 个场景，覆盖不同期次启用不同权重、每期监测两个组件、同一期权重漂移符号相反、连续首个根与整数最小可行入组量。两套环境各通过 81 项相关检查 |
 | [观察数据的 MaxCombo](methods/maxcombo-test.md) 与 [序贯检验](methods/maxcombo-sequential.md) | maxcombo 1.0、simtrial 1.1.0、独立 R | 6 组单期与 5 组序贯案例，含协方差、条件花费及界值 |
 | [组序贯重复推断](methods/group-sequential-inference.md) | gsDesign 3.11.0 | 10 组重复及序贯 p 值与正态重复区间 |
 | [组序贯预测把握度](methods/group-sequential-predictive.md) | gsDesign 3.11.0、独立 R | 6 组期中更新后的逐期概率，含极端 Z 值对数计算 |

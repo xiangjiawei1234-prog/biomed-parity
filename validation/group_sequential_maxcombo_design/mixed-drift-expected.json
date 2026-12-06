@@ -1,0 +1,79 @@
+{
+  "cases": [
+    {
+      "id": "switch_weights",
+      "active": [
+        [true, false],
+        [false, true]
+      ],
+      "convention": "separate",
+      "ratios": [1.5, 0.40000000000000002],
+      "times": [3, 25],
+      "target": 0.90000000000000002,
+      "first": 1.365836257845406,
+      "last": 3.8769885699621285,
+      "peak_power": 0.93090179952615959,
+      "probe": 0.0068657964374776448,
+      "integer": [
+        {
+          "multiple": 10,
+          "enrollment": 250,
+          "power": 0.90279453526146647
+        },
+        {
+          "multiple": 900,
+          "enrollment": null,
+          "power": null
+        }
+      ]
+    },
+    {
+      "id": "two_weights_each_look",
+      "active": [
+        [true, true],
+        [true, true]
+      ],
+      "convention": "gsdesign2",
+      "ratios": [1.5, 0.40000000000000002],
+      "times": [3, 25],
+      "target": 0.90000000000000002,
+      "first": 1.1817521600934737,
+      "last": 32.520299362350606,
+      "peak_power": 0.98373642328666155,
+      "probe": 0.64725400608197448,
+      "integer": [
+        {
+          "multiple": 25,
+          "enrollment": 225,
+          "power": 0.91486508873594274
+        },
+        {
+          "multiple": 1000,
+          "enrollment": 1000,
+          "power": 0.97737783068635853
+        }
+      ]
+    },
+    {
+      "id": "opposite_signs_same_look",
+      "active": [
+        [true, true]
+      ],
+      "convention": "separate",
+      "ratios": [2, 0.40000000000000002],
+      "times": [15],
+      "target": 0.80000000000000004,
+      "first": 13.181439655913136,
+      "last": null,
+      "peak_power": null,
+      "probe": 0.9999999996848965,
+      "integer": [
+        {
+          "multiple": 100,
+          "enrollment": 2400,
+          "power": 0.80485616588115927
+        }
+      ]
+    }
+  ]
+}

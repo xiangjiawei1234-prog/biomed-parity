@@ -8,6 +8,7 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 from scipy.optimize import brentq
 
+from ._group_sequential_accrual import _mixed_accrual
 from .group_sequential_maxcombo import (
     MaxComboInformation, MaxComboPower, _MaximumDistribution, _maximum_crossings,
     maxcombo_information, maxcombo_power,
@@ -44,7 +45,7 @@ class MaxComboDesign:
         return self.operating_characteristics.power
 
 
-def _solve_scale(info, operating, target, convention, max_points, tolerance):
+def _solve_scale(info, operating, target, convention, max_points, tolerance, enrollment_multiple):
     fractions = operating.alternative.information_fractions
     upper = operating.upper_boundaries
     lower = operating.lower_boundaries
@@ -54,11 +55,28 @@ def _solve_scale(info, operating, target, convention, max_points, tolerance):
     if convention == "gsdesign2":
         enrollment = info.counts.total_enrollment / info.planned_enrollment
         drift *= np.sqrt(enrollment[look]) * np.sqrt(enrollment[-1])
-    if np.any(drift < 0):
-        raise ValueError("sample-size search requires nonnegative drift in all monitored components")
     largest = np.max(drift, initial=0.)
     if largest <= 0:
         raise ValueError("sample-size search requires positive drift at a monitored analysis")
+    baseline_enrollment = info.counts.total_enrollment[-1]
+
+    if np.any(drift < 0):
+        def fixed_power(shift):
+            # An infinite positive component puts that look's maximum above
+            # every finite boundary while leaving disabled boundaries intact.
+            saturated = np.zeros(upper.size, dtype=bool)
+            saturated[look[np.isposinf(shift)]] = True
+            shifted_lower = np.where(saturated & np.isfinite(lower), -np.inf, lower)
+            shifted_upper = np.where(saturated & np.isfinite(upper), -np.inf, upper)
+            means = np.where(saturated[look], 0., shift)
+            distribution = _MaximumDistribution(info.active, means, info.covariance, max_points, tolerance)
+            return _maximum_crossings(distribution, fractions, shifted_lower, shifted_upper).upper_total
+
+        return _mixed_accrual(
+            drift, fixed_power, target, baseline_enrollment, enrollment_multiple,
+            probability_tolerance=tolerance, strength_tolerance=max(1e-8, tolerance),
+        )
+
     positive = np.zeros(info.active.shape, dtype=bool)
     positive[info.active] = drift > 0
     positive_look = positive.any(axis=1)
@@ -87,7 +105,7 @@ def _solve_scale(info, operating, target, convention, max_points, tolerance):
         multiplier = np.square(root / largest)
     if not np.isfinite(multiplier) or multiplier <= 0:
         raise ValueError("the required accrual multiplier is outside the representable range")
-    return float(multiplier)
+    return _integer_accrual_multiplier(multiplier, baseline_enrollment, enrollment_multiple)
 
 
 def maxcombo_design(
@@ -114,10 +132,9 @@ def maxcombo_design(
 
     The timing, component weights, hazard and dropout rates stay fixed.
     Score covariance scales directly with enrollment; standardized means
-    scale with its square root. Every monitored component must have
-    nonnegative drift to make the sample-size objective monotone.
-    With an enrollment_multiple, round enrollment up to a whole multiple
-    before recomputing the projected events and stopping probabilities.
+    scale with its square root. Mixed-sign drift is searched with fixed
+    boundaries for the first feasible enrollment. With an enrollment_multiple,
+    select the first feasible whole multiple and recompute the projections.
     """
     _validate_enrollment_multiple(enrollment_multiple)
     beta = _scalar(beta, "beta", positive=True)
@@ -135,9 +152,8 @@ def maxcombo_design(
         baseline, upper_boundaries=upper_boundaries, alpha=alpha, spending=spending, parameter=parameter,
         **power_options,
     )
-    multiplier = _solve_scale(baseline, operating, target, convention, max_points, integration_tolerance)
-    multiplier, enrollment = _integer_accrual_multiplier(
-        multiplier, baseline.counts.total_enrollment[-1], enrollment_multiple,
+    multiplier, enrollment = _solve_scale(
+        baseline, operating, target, convention, max_points, integration_tolerance, enrollment_multiple,
     )
     with np.errstate(over="ignore", under="ignore"):
         scaled_trial = _with_accrual_scale(trial, multiplier)

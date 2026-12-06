@@ -28,14 +28,18 @@ print(result.trial.accrual_rates)
 ## 日历与求解
 
 - `analysis_times` 是固定、严格递增的日历时点。`active` 按分析期指定参与最大 Z 统计量的组件。可传入固定疗效边界，或用 Hwang–Shih–DeCani 或 Lan–DeMets O’Brien–Fleming 花费校准上界。无效边界固定，`binding` 决定无效停止是否纳入零假设边界校准。
-- 得分的均值和协方差与入组量成比例，标准化备择均值与入组量的平方根成比例。用固定的观察期和边界求解累计疗效概率达到 `1 - beta` 的入组倍数。受监测的备择漂移须非负，至少一项漂移须为正。两条停止边界均为无穷且方向相反的期次可完全跳过。
+- 得分的均值和协方差与入组量成比例，标准化备择均值与入组量的平方根成比例。用固定的观察期和边界求解累计疗效概率达到 `1 - beta` 的最小入组倍数。至少一项受监测的漂移须为正。支持同一期不同组件的漂移符号相反，也支持各期之间变号。两条停止边界均为无穷且方向相反的期次可完全跳过。
 - `sample_size` 是末次分析时已入组的人数。末次分析早于入组结束时，`information.planned_enrollment` 仍表示全计划入组量。分层、分段与两臂脱落的相对结构保留。可在 `information` 查看同一方案的逐期计数和得分矩。
 - 默认 `convention="separate"` 使用两种假设各自的得分协方差。`convention="gsdesign2"` 使用 gsDesign2 1.2.0 的共享相关及早期漂移换算。
-- `enrollment_multiple` 将末次分析前的总入组量向上取到指定分配倍数。`planned_enrollment` 给出该整数。用相同的固定日历重新预测事件、得分协方差及越界概率。按事件进度或信息量调整分析时间、自动无效花费仍在迁移范围内。
+- `enrollment_multiple` 要求末次分析前的总入组量为指定的分配倍数。`planned_enrollment` 给出最先达到目标的整数方案。漂移变号时直接检查整数格点。用相同的固定日历重新预测事件、得分协方差及越界概率。按事件进度或信息量调整分析时间、自动无效花费仍在迁移范围内。
+
+漂移变号的搜索利用固定边界下疗效概率对各得分均值的单调性。对每段入组规模分别提高所有组件的均值到各自可能最大值，用最大统计量的越界概率估计该段可达到的上界。连续搜索及可行性判定的精度取决于多元正态积分的 `integration_tolerance` 和 `max_points`。目标非常接近峰值时，可以收紧容差并增加积分点数。
 
 ## 本地验证
 
 两组整数方案覆盖分层入组和末次分析仍在招募的情形。R 分别计算所选入组量和少一个倍数的把握度。 [整数倍数](../../validation/group_sequential_maxcombo_design/integer-targets.json) · [R 参考结果](../../validation/group_sequential_maxcombo_design/integer-expected.json)
+
+三组混合符号漂移采用独立 R 联合正态积分，覆盖不同期次启用不同权重、每期监测两个组件和同一期组件反向。首例在入组倍数约 1.366 首次达到 90% 把握度，在约 3.877 回落至 90%。最小可行的 10 人倍数为 250 人，指定 900 人倍数时无解。 [R 核对](../../validation/group_sequential_maxcombo_design/mixed-drift.R) · [参考结果](../../validation/group_sequential_maxcombo_design/mixed-drift-expected.json)
 
 独立 R 分段积分、联合正态越界和数值求根覆盖四组人工设计。包含四组件线性相关、早期普通 log-rank 与末期组合、分层脱落及有约束无效停止、末次分析早于入组结束。与独立参考相比，本机末期预计样本量最大绝对差约为 `1.5e-4` 人，逐期概率最大差约为 `7.4e-6`。另用 gsDesign2 1.2.0 的 `gs_design_combo` 核对两组在预计入组结束后完成的固定边界设计，样本量差小于 `0.09` 人，累计越界概率差小于 `5.9e-4`。 [R 验证脚本](../../validation/group_sequential_maxcombo_design/oracle.R) · [参考结果](../../validation/group_sequential_maxcombo_design/expected.json)
 

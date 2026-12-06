@@ -1,13 +1,13 @@
 """Enrollment and event requirements for weighted log-rank trials."""
 
 from dataclasses import dataclass, replace
-from math import sqrt
 from typing import Literal
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 from scipy.optimize import brentq
 
+from ._group_sequential_accrual import _mixed_accrual
 from .group_sequential import _crossings, _information_vector
 from .group_sequential_spending import FutilitySpending, HarmSpending, SpendingFunction
 from .group_sequential_survival import (
@@ -73,54 +73,6 @@ def _planned_timing(project, times, fractions, use_alternative):
     return reference if np.array_equal(adjusted, times) else project(adjusted)
 
 
-def _mixed_accrual(direction, power, target, unit_strength):
-    """Find the first feasible strength or the first feasible enrollment unit."""
-    discrete = unit_strength is not None
-
-    def strength(point):
-        return sqrt(point) * unit_strength if discrete else point
-
-    def evaluate(point):
-        return power(direction * strength(point))
-
-    def optimistic(first, last):
-        # Raising any coordinate of the Gaussian effect can only help a path
-        # reach efficacy before futility with these fixed boundaries.
-        shift = direction * strength(first)
-        positive = direction > 0
-        shift[positive] = np.inf if last is None else direction[positive] * strength(last)
-        return power(shift)
-
-    at_zero = evaluate(0)
-    if at_zero >= target:
-        raise ValueError("target power must exceed the efficacy probability at zero drift")
-    last = 1
-    for _ in range(160 if discrete else 80):
-        at_last = evaluate(last)
-        if at_last >= target or optimistic(last, None) + 2e-12 < target:
-            break
-        last *= 2
-    else:
-        at_last = evaluate(last)
-
-    pending = [(0, last, at_zero, at_last)]
-    while pending:
-        left, right, at_left, at_right = pending.pop()
-        if at_left >= target:
-            return left
-        if optimistic(left, right) + 2e-12 < target:
-            continue
-        short = right - left <= (1 if discrete else 1e-12 * max(1., right))
-        if short:
-            if at_right >= target:
-                return right
-            continue
-        middle = (left + right) // 2 if discrete else (left + right) / 2
-        at_middle = evaluate(middle)
-        pending.extend(((middle, right, at_middle, at_right), (left, middle, at_left, at_middle)))
-    raise ValueError("the stopping boundaries cannot attain the target power within the enrollment search range")
-
-
 def _accrual_multiplier(
     information, operating, alternative_information, target_power, *, enrollment_multiple, recalibrate=None,
 ):
@@ -144,18 +96,7 @@ def _accrual_multiplier(
             adjusted_upper = np.subtract(upper, shift, out=upper.copy(), where=np.isfinite(upper))
             return _crossings(fractions, adjusted_lower, adjusted_upper)[0].sum()
 
-        unit_strength = None if enrollment_multiple is None else maximum * sqrt(enrollment_multiple / baseline_enrollment)
-        first = _mixed_accrual(direction, fixed_power, target_power, unit_strength)
-        if enrollment_multiple is not None:
-            enrollment = int(enrollment_multiple) * first
-            multiplier = enrollment / baseline_enrollment
-        else:
-            enrollment = None
-            with np.errstate(over="ignore", under="ignore"):
-                multiplier = np.square(first / maximum)
-        if not np.isfinite(multiplier) or multiplier <= 0:
-            raise ValueError("the required accrual multiplier is outside the representable range")
-        return float(multiplier), enrollment
+        return _mixed_accrual(drift, fixed_power, target_power, baseline_enrollment, enrollment_multiple)
 
     if recalibrate is None:
         limiting_lower = np.where((drift > 0) & np.isfinite(lower), -np.inf, lower)
