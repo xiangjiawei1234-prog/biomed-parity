@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 from scipy.stats import norm
 
+from biomed_parity.group_sequential_spending import FutilitySpending
 from biomed_parity.group_sequential_survival import SurvivalTrial
 from biomed_parity.group_sequential_weighted_logrank import (
     FlemingHarringtonWeight,
@@ -189,15 +190,76 @@ def test_zero_drift_and_unattainable_futility_limits():
         )
 
 
-def test_initial_harm_is_allowed_only_at_an_inactive_look():
+def test_initial_harm_with_or_without_early_efficacy_monitoring():
     trial = SurvivalTrial(control_hazards=[0.06, 0.09], hazard_durations=[4])
+    monitored = weighted_logrank_design(trial, analysis_times=[3, 30], hazard_ratios=[1.15, 0.56])
+    assert monitored.power == pytest.approx(0.9, abs=1e-11)
     with pytest.raises(ValueError, match="nonnegative drift"):
-        weighted_logrank_design(trial, analysis_times=[3, 30], hazard_ratios=[1.15, 0.56])
+        weighted_logrank_design(
+            trial, analysis_times=[3, 30], hazard_ratios=[1.15, 0.56], futility_spending=FutilitySpending(.1),
+        )
     design = weighted_logrank_design(
         trial, analysis_times=[3, 30], hazard_ratios=[1.15, 0.56], upper_boundaries=[np.inf, 2],
     )
     assert design.power == pytest.approx(0.9, abs=1e-11)
     np.testing.assert_array_equal(design.operating_characteristics.alternative.continuing[:1], [1.0])
+
+
+def _check_mixed_drift(case):
+    trial = SurvivalTrial(
+        control_hazards=[.07, .09], hazard_durations=[4], accrual_rates=[15], accrual_durations=[12],
+    )
+    options = dict(analysis_times=[3, 25], hazard_ratios=case["hazard_ratios"],
+                   upper_boundaries=[np.inf, 2], lower_boundaries=[-2.2, -np.inf])
+    info = weighted_logrank_information(trial, analysis_times=options["analysis_times"],
+                                       hazard_ratios=options["hazard_ratios"])
+    np.testing.assert_allclose(info.theta * np.sqrt(info.null_information), case["drift"], rtol=2e-12)
+    beta = 1 - case["target"]
+    design = weighted_logrank_design(trial, beta=beta, **options)
+    assert design.accrual_multiplier == pytest.approx(case["first"], abs=1e-9, rel=0)
+    assert design.power == pytest.approx(case["target"], abs=2e-12, rel=0)
+
+    for factor, expected in ((case["last"], case["target"]), (100, case["probe_power"])):
+        scaled_trial = SurvivalTrial(
+            control_hazards=[.07, .09], hazard_durations=[4], accrual_rates=[15 * factor], accrual_durations=[12],
+        )
+        projection = weighted_logrank_information(scaled_trial, analysis_times=options["analysis_times"],
+                                                  hazard_ratios=options["hazard_ratios"])
+        power = weighted_logrank_power(projection, upper_boundaries=options["upper_boundaries"],
+                                      lower_boundaries=options["lower_boundaries"])
+        assert power.power == pytest.approx(expected, abs=2e-12, rel=0)
+    for reference in case["integer"]:
+        if reference["enrollment"] is None:
+            with pytest.raises(ValueError, match="cannot attain"):
+                weighted_logrank_design(trial, beta=beta, enrollment_multiple=reference["multiple"], **options)
+        else:
+            integer = weighted_logrank_design(trial, beta=beta, enrollment_multiple=reference["multiple"], **options)
+            assert integer.planned_enrollment == reference["enrollment"]
+            assert integer.power == pytest.approx(reference["power"], abs=2e-12, rel=0)
+    with pytest.raises(ValueError, match="cannot attain"):
+        weighted_logrank_design(trial, beta=1 - (1 + case["peak_power"]) / 2, **options)
+
+
+@pytest.mark.parametrize("case", json.loads((REFERENCE / "mixed-drift-expected.json").read_text())["cases"])
+def test_mixed_drift_enrollment_matches_r_snapshot(case):
+    _check_mixed_drift(case)
+
+
+@pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="live R parity is opt-in")
+def test_mixed_drift_enrollment_matches_live_r(monkeypatch):
+    reference = os.environ.get("BIOMED_WLR_REFERENCE_LIB")
+    if reference:
+        monkeypatch.setenv("R_LIBS_USER", os.pathsep.join(filter(None, (reference, os.environ.get("R_LIBS_USER")))))
+    status = subprocess.run(
+        ["Rscript", "--vanilla", "-e", 'quit(status = as.integer(!requireNamespace("gsDesign2", quietly=TRUE)))'],
+        capture_output=True, timeout=30,
+    )
+    if status.returncode:
+        pytest.skip("install gsDesign2 or set BIOMED_WLR_REFERENCE_LIB for live weighted log-rank checks")
+    run = subprocess.run(["Rscript", "--vanilla", str(REFERENCE / "mixed-drift.R"), str(REFERENCE)],
+                         capture_output=True, text=True, timeout=120, check=True)
+    for case in json.loads(run.stdout)["cases"]:
+        _check_mixed_drift(case)
 
 
 @pytest.mark.parametrize(

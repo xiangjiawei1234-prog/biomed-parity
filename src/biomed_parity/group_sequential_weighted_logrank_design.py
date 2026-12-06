@@ -1,6 +1,7 @@
 """Enrollment and event requirements for weighted log-rank trials."""
 
 from dataclasses import dataclass, replace
+from math import sqrt
 from typing import Literal
 
 import numpy as np
@@ -72,24 +73,96 @@ def _planned_timing(project, times, fractions, use_alternative):
     return reference if np.array_equal(adjusted, times) else project(adjusted)
 
 
-def _accrual_multiplier(information, operating, alternative_information, target_power, *, recalibrate=None):
+def _mixed_accrual(direction, power, target, unit_strength):
+    """Find the first feasible strength or the first feasible enrollment unit."""
+    discrete = unit_strength is not None
+
+    def strength(point):
+        return sqrt(point) * unit_strength if discrete else point
+
+    def evaluate(point):
+        return power(direction * strength(point))
+
+    def optimistic(first, last):
+        # Raising any coordinate of the Gaussian effect can only help a path
+        # reach efficacy before futility with these fixed boundaries.
+        shift = direction * strength(first)
+        positive = direction > 0
+        shift[positive] = np.inf if last is None else direction[positive] * strength(last)
+        return power(shift)
+
+    at_zero = evaluate(0)
+    if at_zero >= target:
+        raise ValueError("target power must exceed the efficacy probability at zero drift")
+    last = 1
+    for _ in range(160 if discrete else 80):
+        at_last = evaluate(last)
+        if at_last >= target or optimistic(last, None) + 2e-12 < target:
+            break
+        last *= 2
+    else:
+        at_last = evaluate(last)
+
+    pending = [(0, last, at_zero, at_last)]
+    while pending:
+        left, right, at_left, at_right = pending.pop()
+        if at_left >= target:
+            return left
+        if optimistic(left, right) + 2e-12 < target:
+            continue
+        short = right - left <= (1 if discrete else 1e-12 * max(1., right))
+        if short:
+            if at_right >= target:
+                return right
+            continue
+        middle = (left + right) // 2 if discrete else (left + right) / 2
+        at_middle = evaluate(middle)
+        pending.extend(((middle, right, at_middle, at_right), (left, middle, at_left, at_middle)))
+    raise ValueError("the stopping boundaries cannot attain the target power within the enrollment search range")
+
+
+def _accrual_multiplier(
+    information, operating, alternative_information, target_power, *, enrollment_multiple, recalibrate=None,
+):
     upper = operating.upper_boundaries
     lower = operating.lower_boundaries
     fractions = operating.alternative.information_fractions
     active = ~(np.isneginf(lower) & np.isposinf(upper))
     drift = np.where(active, information.theta * np.sqrt(alternative_information), 0.0)
-    if np.any(drift < 0):
-        raise ValueError("sample-size search requires nonnegative drift at all active analyses")
     maximum = np.max(drift[np.isfinite(upper)], initial=0.0)
     if maximum <= 0:
         raise ValueError("sample-size search requires positive drift at an active efficacy analysis")
+    direction = drift / maximum
+    baseline_enrollment = information.counts.total_enrollment[-1]
+
+    if np.any(drift < 0):
+        if recalibrate is not None:
+            raise ValueError("alternative futility spending requires nonnegative drift at all active analyses")
+
+        def fixed_power(shift):
+            adjusted_lower = np.subtract(lower, shift, out=lower.copy(), where=np.isfinite(lower))
+            adjusted_upper = np.subtract(upper, shift, out=upper.copy(), where=np.isfinite(upper))
+            return _crossings(fractions, adjusted_lower, adjusted_upper)[0].sum()
+
+        unit_strength = None if enrollment_multiple is None else maximum * sqrt(enrollment_multiple / baseline_enrollment)
+        first = _mixed_accrual(direction, fixed_power, target_power, unit_strength)
+        if enrollment_multiple is not None:
+            enrollment = int(enrollment_multiple) * first
+            multiplier = enrollment / baseline_enrollment
+        else:
+            enrollment = None
+            with np.errstate(over="ignore", under="ignore"):
+                multiplier = np.square(first / maximum)
+        if not np.isfinite(multiplier) or multiplier <= 0:
+            raise ValueError("the required accrual multiplier is outside the representable range")
+        return float(multiplier), enrollment
+
     if recalibrate is None:
         limiting_lower = np.where((drift > 0) & np.isfinite(lower), -np.inf, lower)
         limiting_upper = np.where((drift > 0) & np.isfinite(upper), -np.inf, upper)
         limit = _crossings(fractions, limiting_lower, limiting_upper)[0].sum()
         if target_power >= limit:
             raise ValueError("the stopping boundaries cannot attain the target power at finite enrollment")
-    direction = drift / maximum
 
     def objective(strength):
         shift = direction * strength
@@ -111,7 +184,7 @@ def _accrual_multiplier(information, operating, alternative_information, target_
         multiplier = np.square(strength / maximum)
     if not np.isfinite(multiplier) or multiplier <= 0:
         raise ValueError("the required accrual multiplier is outside the representable range")
-    return float(multiplier)
+    return _integer_accrual_multiplier(multiplier, baseline_enrollment, enrollment_multiple)
 
 
 def weighted_logrank_design(
@@ -147,10 +220,10 @@ def weighted_logrank_design(
     spending is recalibrated at each candidate enrollment.
     Optional harm monitoring is evaluated for the selected enrollment.
 
-    Drift must be nonnegative at each active analysis so that power is
-    nondecreasing with enrollment, with positive drift at an efficacy look.
-    With an enrollment_multiple, round final enrollment up to an integer
-    multiple and recalculate the projections and stopping probabilities.
+    At least one efficacy analysis must have positive drift. With fixed
+    boundaries, nonmonotone power is searched for its earliest crossing.
+    Alternative-based futility spending requires nonnegative drift.
+    With an enrollment_multiple, select the first feasible integer multiple.
     """
     _validate_enrollment_multiple(enrollment_multiple)
     times = _timeline(analysis_times, "analysis_times")
@@ -184,9 +257,9 @@ def weighted_logrank_design(
             model = replace(baseline, theta=shift / np.sqrt(alternative))
             return weighted_logrank_power(model, **options)
 
-    multiplier = _accrual_multiplier(baseline, operating, alternative, target_power, recalibrate=recalibrate)
-    multiplier, enrollment = _integer_accrual_multiplier(
-        multiplier, baseline.counts.total_enrollment[-1], enrollment_multiple,
+    multiplier, enrollment = _accrual_multiplier(
+        baseline, operating, alternative, target_power, enrollment_multiple=enrollment_multiple,
+        recalibrate=recalibrate,
     )
     with np.errstate(over="ignore", under="ignore"):
         scaled_trial = _with_accrual_scale(trial, multiplier)

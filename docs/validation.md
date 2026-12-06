@@ -92,6 +92,7 @@ Cox 快照 `da604d6` 完成 2,831 项实时对照，跳过 24 项绘图测试。
 | [生存终点样本量与日历](methods/group-sequential-survival.md) | gsDesign 3.11.0、4.0.0 | 15 个固定和组序贯场景，含分层入组、不同脱落率、事件目标和日历反算。新增 6 个 6 型、8 型场景，核对无效与伤害花费、首次停止概率和精确二项转换 |
 | [非比例风险加权 log-rank](methods/group-sequential-weighted-logrank.md) | gsDesign2 1.2.0、npsurvSS 1.1.0、mvtnorm | 5 个分层、非恒定风险或分段脱落的设计，独立核对得分矩、边界与越界概率 |
 | [加权 log-rank 样本量反算](methods/group-sequential-weighted-logrank-design.md) | gsDesign2 1.2.0、独立 R 求根 | 5 组连续入组量设计，核对分析时间、事件数、越界概率及目标把握度 |
+| [加权 log-rank 漂移变号](methods/group-sequential-weighted-logrank-design.md) | 独立 R 风险集与条件正态积分 | 3 个把握度目标，核对首次及末次达到目标的入组量、漏过倍增样点的窄可行区间、最小可行整数倍数及无解情形。两套环境各通过 53 项相关检查 |
 | [加权 log-rank 无效界花费](methods/group-sequential-futility-spending.md) | gsDesign2 1.2.0 | 4 组自动边界及 1 组样本量反算，含两种花费假设、约束性、跳期和自定义累计花费 |
 | [正态序贯伤害界](methods/group-sequential-harm.md) | gsDesign2 1.2.0、mvtnorm | 4 组固定及花费型伤害界，含单独监测和主试验分项概率 |
 | [MaxCombo 越界与样本量](methods/group-sequential-maxcombo.md) 与 [固定日历反算](methods/group-sequential-maxcombo-design.md) | gsDesign2 1.2.0、独立 R 计算 | 5 个协方差和越界案例及 4 个固定日历反算案例，均含公开入口对照 |
