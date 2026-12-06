@@ -16,6 +16,7 @@ REFERENCE = Path(__file__).resolve().parents[1] / "validation" / "jomo_substanti
 EXPECTED = json.loads((REFERENCE / "expected.json").read_text())
 DELAYED_ENTRY = json.loads((REFERENCE / "expected-delayed-entry.json").read_text())
 PATHS = json.loads((REFERENCE / "expected-paths.json").read_text())
+PATHS_EFRON = json.loads((REFERENCE / "expected-paths-efron.json").read_text())
 
 
 def _design(x):
@@ -54,14 +55,24 @@ def test_proposed_cox_likelihood_updates_all_affected_risk_sets(sequential):
         np.testing.assert_array_equal(eta, changed)
 
 
-def test_delayed_entry_likelihood_uses_open_starts_and_closed_ends():
+def _event_risk_weights(time, entry, event, *, efron):
+    event_times = time[event]
+    eligible = ((entry < event_times[:, None]) & (event_times[:, None] <= time)).astype(float)
+    if efron:
+        for index, instant in enumerate(event_times):
+            tied = event & (time == instant)
+            eligible[index, tied] -= np.count_nonzero(event_times[:index] == instant) / tied.sum()
+    return eligible
+
+
+@pytest.mark.parametrize("efron", [False, True], ids=["breslow", "efron"])
+def test_delayed_entry_likelihood_uses_open_starts_and_closed_ends(efron):
     time = np.array([1., 2., 2., 2.5, 4., 5., 6., 7.])
     entry = np.array([0., 0., 1., 2., 2., 4., 5., 6.])
     event = np.array([True, True, True, False, True, False, True, False])
     eta = np.array([48., 1., -.3, 2., -.6, 1.8, .7, -1.])
-    risk = _CoxImputationRisk(time, event, False, entry=entry)
-    event_times = time[event]
-    eligible = (entry < event_times[:, None]) & (event_times[:, None] <= time)
+    risk = _CoxImputationRisk(time, event, False, entry=entry, efron=efron)
+    eligible = _event_risk_weights(time, entry, event, efron=efron)
 
     def likelihood(values):
         totals = logsumexp(np.broadcast_to(values, eligible.shape), axis=1, b=eligible)
@@ -162,10 +173,11 @@ def _path_inputs(reference):
             np.asarray(rows["unit"]) - 1, np.asarray(rows["active"]))
 
 
-@pytest.fixture(scope="module", params=["left-entry", "paths"])
+@pytest.fixture(scope="module", params=["left-entry", "paths", "paths-efron"])
 def delayed_entry_moments(request):
-    paths = request.param == "paths"
-    reference = PATHS if paths else DELAYED_ENTRY
+    reference = {"left-entry": DELAYED_ENTRY, "paths": PATHS, "paths-efron": PATHS_EFRON}[request.param]
+    paths = "records" in reference
+    ties = reference.get("ties", "breslow")
     entry, time, event, exposure = _delayed_entry_inputs(reference)
 
     def design(values):
@@ -185,14 +197,13 @@ def delayed_entry_moments(request):
         start, stop, status = entry, time, event
         subject_values = exposure[::-1, None]
         path_options = {}
-    result = impute_substantive_cox(stop[::-1], status[::-1], subject_values, design, entry=start[::-1],
+    result = impute_substantive_cox(stop[::-1], status[::-1], subject_values, design, entry=start[::-1], ties=ties,
                                    options=SubstantiveModelOptions(burn_in=1500, thin=28), m=draws, seed=60179, **path_options)
     values = result.covariates[:, :, 0] if paths else result.covariates[:, ::-1, 0]
     missing = np.isnan(exposure)
     np.testing.assert_array_equal(values[:, ~missing], np.broadcast_to(exposure[~missing], (draws, (~missing).sum())))
     assert np.isfinite(values).all() and np.unique(values[:, missing]).size > missing.sum()
-    event_times = stop[status]
-    eligible = (start < event_times[:, None]) & (event_times[:, None] <= stop)
+    eligible = _event_risk_weights(stop, start, status, efron=ties == "efron")
     for x, coefficients, observed in zip(values, result.coefficients, result.partial_log_likelihood, strict=True):
         model_values = np.column_stack((x[units], active)) if paths else x[:, None]
         eta = np.einsum("ni,i->n", design(model_values), coefficients)
@@ -215,12 +226,14 @@ def test_cox_delayed_entry_matches_saved_r_sampler(delayed_entry_moments):
 def test_cox_delayed_entry_matches_live_r_sampler(delayed_entry_moments):
     moments, saved_reference = delayed_entry_moments
     arguments = ["--paths"] if "records" in saved_reference else []
+    if saved_reference.get("ties") == "efron":
+        arguments.append("--efron")
     result = subprocess.run(["Rscript", "--vanilla", str(REFERENCE / "delayed-entry.R"), *arguments], check=True,
                             capture_output=True, text=True)
     reference = json.loads(result.stdout)
     for actual, saved in zip(_delayed_entry_inputs(reference), _delayed_entry_inputs(saved_reference), strict=True):
         np.testing.assert_allclose(actual, saved, rtol=1e-13, atol=1e-14)
-    if arguments:
+    if "records" in saved_reference:
         for actual, saved in zip(_path_inputs(reference), _path_inputs(saved_reference), strict=True):
             np.testing.assert_array_equal(actual, saved)
     _compare(moments, reference)

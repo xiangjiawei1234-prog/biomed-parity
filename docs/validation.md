@@ -122,6 +122,7 @@ Cox 快照 `da604d6` 完成 2,831 项实时对照，跳过 24 项绘图测试。
 | [Cox 分析模型相容插补](methods/jomo-substantive.md#cox-比例风险分析模型) | jomo 2.7-6 `jomo.coxph` 的隔离状态保护构建 | 13 项插补及逐份重拟合量，另以逐个风险集核对 Breslow 与顺序并列规则 |
 | [左进入的 Cox 相容插补](../validation/jomo_substantive_cox/README.md#左进入和并列事件) | survival 3.8-6 和独立 R 抽样器 | 9 项预测和拟合量，以及直接重建风险集。主要和最低依赖环境各通过 7 项 Cox 插补检查，包括实时对照 |
 | [时变协变量和共享基线的 Cox 相容插补](../validation/jomo_substantive_cox/README.md#时变协变量与共享基线插补) | survival 3.8-6 和独立整人 R 抽样器 | 11 项预测和拟合量，以及逐风险集和整人更新。两套环境各通过 10 项 Cox 插补检查，含实时 R |
+| [Efron 并列的 Cox 相容插补](../validation/jomo_substantive_cox/README.md#时变协变量与共享基线插补) | survival 3.8-6 和独立整人 R 抽样器 | 11 项预测和拟合量、并列死亡权重、左进入和整个参与者的候选更新。两套环境各通过 13 项 Cox 插补检查，含实时 R |
 | [簇特异协变量残差的混合分析插补](methods/jomo-substantive.md#协变量的簇特异残差) | jomo 2.7-6 `jomo.lmer` 原版及自由度续传构建 | 22 项预测和重拟合统计量，含高低残差组，并核对两个 R 选项的同义行为 |
 | [簇级协变量的混合分析插补](methods/jomo-substantive.md#簇级协变量) | jomo 2.7-6 `jomo.lmer` 的 `level` 参数 | 42 簇，连续场景 23 项、连续与名义联合场景 19 项预测和重拟合统计量，覆盖整簇缺失、共享值和跨层交互 |
 | [簇级协变量的 probit 分析和抽样轨迹](methods/jomo-substantive.md#簇级协变量) | jomo 2.7-6 `jomo.glmer`、`jomo.clmm` 及 `MCMCchain` | 二项 21 项、序数 27 项预测和后验统计量，高斯协变量联合模型另核对 14 项抽样量 |

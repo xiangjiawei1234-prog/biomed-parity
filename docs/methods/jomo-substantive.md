@@ -94,7 +94,7 @@ result = impute_substantive_cox(
 )
 ```
 
-并列时间默认使用 Breslow 风险集，同一时刻的事件共享风险集。指定 `ties="jomo-2.7-6"` 时按稳定输入顺序逐行更新并列风险集，复现原版约定。传入 `entry=` 可指定左进入时间。每个事件仅纳入 `entry < event_time <= time` 的记录，完整病例初始化和协变量更新采用相同规则。左进入路径使用 Breslow 部分似然，以独立 R 抽样器和 `survival::coxph` 核对。 [Cox 参考与并列规则](../../validation/jomo_substantive_cox/README.md)
+并列时间默认使用 Breslow 风险集，同一时刻的事件共享风险集。`ties="efron"` 在同一时刻的各分母中逐步扣除并列发生事件者的风险权重。`ties="jomo-2.7-6"` 按稳定输入顺序逐行更新并列风险集，复现原版约定。传入 `entry=` 时，可用 Breslow 或 Efron 风险集。每个事件仅纳入 `entry < event_time <= time` 的记录，完整病例初始化和协变量更新采用相同规则。 [Cox 参考与并列规则](../../validation/jomo_substantive_cox/README.md)
 
 每人有多条起止记录时，用 `unit_index` 将记录映射至 `covariates` 中的零基行号。`record_covariates` 可包含完整观测的时变变量，设计函数收到基线变量和时变变量，可生成两者的交互。插补候选按人评估，接受后同步更新该人的全部记录。允许记录之间有空档，区间须互不重叠。结果按参与者输入顺序返回。缺失的时变轨迹和不完整生存结局仍待扩展。 [多记录 R 对照](../../validation/jomo_substantive_cox/README.md#时变协变量与共享基线插补)
 

@@ -30,24 +30,37 @@ def _suffix_sum(values):
 
 
 class _CoxImputationRisk:
-    def __init__(self, times, events, sequential, entry=None):
+    def __init__(self, times, events, sequential, entry=None, *, efron=False):
         self.events = np.flatnonzero(events)
         self.status = events
+        self.times = times
         self.event_times = times[self.events]
         self.entry = entry
         self.starts = self.events if sequential else np.searchsorted(times, self.event_times, side="left")
         self.counts = np.searchsorted(self.starts, np.arange(len(times)), side="right")
         self.first = (np.zeros(len(times), dtype=int) if entry is None
                       else np.searchsorted(self.event_times, entry, side="right"))
+        self.fractions = None
+        if efron:
+            _, starts, groups, counts = np.unique(self.event_times, return_index=True, return_inverse=True, return_counts=True)
+            if np.any(counts > 1):
+                self.tied_starts, self.tied_groups = starts, groups
+                self.fractions = (np.arange(len(self.events)) - starts[groups]) / counts[groups]
+                self.own_group = np.searchsorted(self.event_times, times, side="left")
 
     def _sums(self, values):
         if self.entry is None:
-            return _suffix_sum(values)[self.starts]
-        # Each individual enters and leaves one contiguous range of event indices.
-        size = len(self.events) + 1
-        entering = np.bincount(self.first, weights=values, minlength=size)
-        leaving = np.bincount(self.counts, weights=values, minlength=size)
-        return np.cumsum(entering - leaving)[:-1]
+            totals = _suffix_sum(values)[self.starts]
+        else:
+            # Each individual enters and leaves one contiguous range of event indices.
+            size = len(self.events) + 1
+            entering = np.bincount(self.first, weights=values, minlength=size)
+            leaving = np.bincount(self.counts, weights=values, minlength=size)
+            totals = np.cumsum(entering - leaving)[:-1]
+        if self.fractions is not None:
+            deaths = np.add.reduceat(values[self.events], self.tied_starts)
+            totals -= self.fractions * deaths[self.tied_groups]
+        return totals
 
     def _rows(self, event_index):
         start = self.starts[event_index]
@@ -55,8 +68,15 @@ class _CoxImputationRisk:
             return slice(start, None)
         return start + np.flatnonzero(self.entry[start:] < self.event_times[event_index])
 
+    def _local_log_risk(self, eta, event_index, rows):
+        scores = eta[rows]
+        if self.fractions is not None:
+            deaths = self.status[rows] & (self.times[rows] == self.event_times[event_index])
+            scores = scores + np.log1p(-self.fractions[event_index]) * deaths
+        return scores
+
     def _log_totals(self, eta):
-        if self.entry is None:
+        if self.entry is None and self.fractions is None:
             return np.logaddexp.accumulate(eta[::-1])[::-1][self.starts]
         shift = eta.max()
         risk = np.exp(eta - shift)
@@ -64,7 +84,7 @@ class _CoxImputationRisk:
         usable = totals > self._roundoff(risk)
         totals[usable] = np.log(totals[usable]) + shift
         for index in np.flatnonzero(~usable):
-            totals[index] = np.logaddexp.reduce(eta[self._rows(index)])
+            totals[index] = np.logaddexp.reduce(self._local_log_risk(eta, index, self._rows(index)))
         return totals
 
     def _roundoff(self, risk):
@@ -85,7 +105,8 @@ class _CoxImputationRisk:
                                    out=np.zeros_like(denominator))
                 for index in np.flatnonzero(~usable):
                     rows = self._rows(index)
-                    local = np.exp(eta[rows] - eta[rows].max())
+                    score = self._local_log_risk(eta, index, rows)
+                    local = np.exp(score - score.max())
                     local /= local.sum()
                     first[index] = np.sum(local * values[rows])
                     second[index] = np.sum(local * values[rows] ** 2)
@@ -106,7 +127,11 @@ class _CoxImputationRisk:
         if first == last:
             return window, 0., 0.
         if abs(change) < 30:
-            share = np.exp(np.minimum(eta[row] - log_totals[window], 0.))
+            log_share = eta[row] - log_totals[window]
+            if self.fractions is not None and self.status[row]:
+                tie_start = self.own_group[row]
+                log_share[tie_start - first:] += np.log1p(-self.fractions[tie_start:last])
+            share = np.exp(np.minimum(log_share, 0.))
             update = np.log1p(share * np.expm1(change))
         else:
             # Rebuild the affected risk sets when removing most of their mass.
@@ -148,7 +173,7 @@ def impute_substantive_cox(
     design: Callable[[NDArray[np.float64]], ArrayLike],
     *,
     category_levels: Mapping[int, Sequence[float]] | None = None,
-    ties: Literal["breslow", "jomo-2.7-6"] = "breslow",
+    ties: Literal["breslow", "efron", "jomo-2.7-6"] = "breslow",
     entry: ArrayLike | None = None,
     unit_index: ArrayLike | None = None,
     record_covariates: ArrayLike | None = None,
@@ -160,7 +185,7 @@ def impute_substantive_cox(
 
     Supply observed exit times and event codes (one for events, zero for
     censoring). ``entry`` defines the open left endpoints of risk intervals
-    for Breslow fits. With several records per participant, ``unit_index``
+    for Breslow or Efron fits. With several records per participant, ``unit_index``
     maps each record to the corresponding zero-based row of ``covariates``.
     Intervals for the same participant must not overlap. Fully observed
     ``record_covariates`` are appended to the participant's covariates before
@@ -177,8 +202,8 @@ def impute_substantive_cox(
     thin = _positive_integer(options.thin, "thin")
     if options.residual_prior_scale is not None:
         raise ValueError("residual_prior_scale applies to Gaussian substantive models")
-    if ties not in ("breslow", "jomo-2.7-6"):
-        raise ValueError("ties must be breslow or jomo-2.7-6")
+    if ties not in ("breslow", "efron", "jomo-2.7-6"):
+        raise ValueError("ties must be breslow, efron or jomo-2.7-6")
     time, event, x = np.asarray(time), np.asarray(event), np.asarray(covariates)
     if time.ndim != 1 or not len(time) or time.dtype.kind not in "buif" or not np.isfinite(time).all() or np.any(time < 0):
         raise ValueError("time must be a nonempty vector of finite nonnegative follow-up times")
@@ -191,8 +216,8 @@ def impute_substantive_cox(
         if (entry.shape != time.shape or entry.dtype.kind not in "uif" or not np.isfinite(entry).all()
                 or np.any(entry >= time)):
             raise ValueError("entry must contain a finite start time strictly earlier than each exit time")
-        if ties != "breslow":
-            raise ValueError("delayed entry requires ties='breslow'")
+        if ties == "jomo-2.7-6":
+            raise ValueError("delayed entry requires Breslow or Efron risk sets")
     if unit_index is None:
         if len(x) != len(time):
             raise ValueError("covariates must have one row per time without unit_index")
@@ -247,8 +272,8 @@ def _sample_cox(time, event, x, design, levels, ties, options, m, thin, rng, *, 
     sets = _RiskSets.build(time[complete], event[complete], initial, np.ones(complete.sum()), np.arange(complete.sum()),
                            entry=initial_entry)
     sequential = ties == "jomo-2.7-6"
-    coefficients, *_ = _fit_likelihood([sets], initial.shape[1], "efron" if sequential else "breslow")
-    risk = _CoxImputationRisk(time, event, sequential, entry=entry)
+    coefficients, *_ = _fit_likelihood([sets], initial.shape[1], "efron" if sequential else ties)
+    risk = _CoxImputationRisk(time, event, sequential, entry=entry, efron=ties == "efron")
     responses = _AugmentedResponses(x, np.ones((n, 1)), levels, -np.inf, np.inf)
     size, values, categorical = responses.size, responses.values, responses.categorical
     if not categorical and n <= size:

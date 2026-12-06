@@ -1,5 +1,7 @@
 set.seed(55317L)
-paths <- "--paths" %in% commandArgs(trailingOnly = TRUE)
+args <- commandArgs(trailingOnly = TRUE)
+paths <- "--paths" %in% args
+ties <- if ("--efron" %in% args) "efron" else "breslow"
 n <- 112L
 exposure <- rnorm(n)
 entry <- sample(0:7, n, replace = TRUE) / 2
@@ -35,6 +37,12 @@ record_rows <- seq_len(nrow(records))
 unit_rows <- split(record_rows, records$unit)
 event_times <- records$time[records$event == 1L]
 eligible <- outer(event_times, records$entry, `>`) & outer(event_times, records$time, `<=`)
+if (ties == "efron") {
+    fractions <- ave(seq_along(event_times), event_times, FUN = function(events) (seq_along(events) - 1) / length(events))
+    tied <- outer(event_times, records$time, `==`) &
+        matrix(records$event == 1L, nrow = length(event_times), ncol = nrow(records), byrow = TRUE)
+    eligible <- eligible - fractions * tied
+}
 risk_log_totals <- function(score) {
     shift <- max(score)
     log(drop(eligible %*% exp(score - shift))) + shift
@@ -42,7 +50,7 @@ risk_log_totals <- function(score) {
 fit <- function(values) {
     model_data <- records
     model_data$exposure <- values[records$unit]
-    coxph(formula, data = model_data, ties = "breslow")
+    coxph(formula, data = model_data, ties = ties)
 }
 seeds <- c(1769L, 3631L, 5317L, 1631L)
 draws <- 100L
@@ -94,4 +102,5 @@ output <- list(R = as.character(getRversion()), survival = as.character(packageV
     data = data, draws = ncol(moments), seeds = seeds, expected = rowMeans(moments), mcse = mcse,
     chain_means = t(chain_means))
 if (paths) output$records <- records[c("unit", "entry", "time", "event", "active")]
+if (ties == "efron") output$ties <- ties
 cat(jsonlite::toJSON(output, dataframe = "columns", auto_unbox = TRUE, digits = 17, na = "null"), "\n", sep = "")

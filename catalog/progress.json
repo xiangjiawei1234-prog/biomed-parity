@@ -403,7 +403,7 @@
         "二项与序数 probit 下的簇特异残差和簇级协变量联合插补，核对高低方差组、层级尺度更新及序数后验阈值",
         "jomo.coxph 单条右删失记录的相容协变量插补，含 Cox 二次项、交互、Breslow 与原版并列风险集",
         "单人单条记录的左进入 Cox 相容插补，以独立 R 抽样器和 survival::coxph 核对并列风险集",
-        "多条起止记录中共享基线协变量的 Cox 相容插补，含已观测时变协变量、交互、间断和整人更新"
+        "多条起止记录中共享基线协变量的 Cox 相容插补，含已观测时变协变量、交互、间断、整人更新与 Efron 并列"
       ],
       "evidence": [
         "docs/methods/mi-pooling.md",
@@ -443,6 +443,7 @@
         "validation/jomo_substantive_cox/expected.json",
         "validation/jomo_substantive_cox/expected-delayed-entry.json",
         "validation/jomo_substantive_cox/expected-paths.json",
+        "validation/jomo_substantive_cox/expected-paths-efron.json",
         "docs/methods/multilevel-imputation.md",
         "docs/methods/mnar-imputation.md",
         "docs/methods/multilevel-binary.md",
