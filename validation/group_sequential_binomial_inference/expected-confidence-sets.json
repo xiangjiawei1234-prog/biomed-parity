@@ -1,0 +1,132 @@
+{
+  "cases": [
+    {
+      "id": "score_disjoint",
+      "sizes": [5, 18],
+      "lower": [1, 6],
+      "upper": [4, 16],
+      "stage": 1,
+      "count": 1,
+      "level": 0.80000000000000004,
+      "ordering": "score",
+      "alternative": "two-sided",
+      "intervals": [
+        [0.021566688464607776, 0.59710368139315961],
+        [0.59938133390477377, 0.61640342232565271]
+      ]
+    },
+    {
+      "id": "likelihood_disjoint",
+      "sizes": [11, 26, 40],
+      "lower": [8, 7, 6],
+      "upper": [12, 21, 10],
+      "stage": 1,
+      "count": 6,
+      "level": 0.90000000000000002,
+      "ordering": "signed_likelihood",
+      "alternative": "two-sided",
+      "intervals": [
+        [0.27138175036438883, 0.80282201496524408],
+        [0.80572673518338656, 0.80662972700415825]
+      ]
+    },
+    {
+      "id": "score_singleton",
+      "sizes": [3, 8, 9, 12],
+      "lower": [2, 3, 4, 3],
+      "upper": [4, 6, 10, 6],
+      "stage": 4,
+      "count": 8,
+      "level": 0.20000000000000001,
+      "ordering": "score",
+      "alternative": "two-sided",
+      "intervals": [
+        [0.66666666666666563, 0.66666666666666763]
+      ]
+    },
+    {
+      "id": "mle_early_stop",
+      "sizes": [5, 18],
+      "lower": [1, 6],
+      "upper": [4, 16],
+      "stage": 1,
+      "count": 1,
+      "level": 0.80000000000000004,
+      "ordering": "mle",
+      "alternative": "two-sided",
+      "intervals": [
+        [0.021807644951008946, 0.583957825217988]
+      ]
+    },
+    {
+      "id": "score_one_sided",
+      "sizes": [5, 18],
+      "lower": [1, 6],
+      "upper": [4, 16],
+      "stage": 2,
+      "count": 10,
+      "level": 0.94999999999999996,
+      "ordering": "score",
+      "alternative": "lower",
+      "intervals": [
+        [0.30724446807427241, 1]
+      ]
+    },
+    {
+      "id": "likelihood_one_sided",
+      "sizes": [5, 18],
+      "lower": [1, 6],
+      "upper": [4, 16],
+      "stage": 1,
+      "count": 1,
+      "level": 0.94999999999999996,
+      "ordering": "signed_likelihood",
+      "alternative": "upper",
+      "intervals": [
+        [0, 0.67239454844568658]
+      ]
+    },
+    {
+      "id": "score_zero",
+      "sizes": [4, 9],
+      "lower": [0, 2],
+      "upper": [4, 7],
+      "stage": 1,
+      "count": 0,
+      "level": 0.94999999999999996,
+      "ordering": "score",
+      "alternative": "two-sided",
+      "intervals": [
+        [0, 0.60788218991961696]
+      ]
+    },
+    {
+      "id": "likelihood_all",
+      "sizes": [4, 9],
+      "lower": [0, 2],
+      "upper": [4, 7],
+      "stage": 1,
+      "count": 4,
+      "level": 0.94999999999999996,
+      "ordering": "signed_likelihood",
+      "alternative": "two-sided",
+      "intervals": [
+        [0.39211781008038293, 1]
+      ]
+    },
+    {
+      "id": "fixed_look",
+      "sizes": 19,
+      "lower": -1,
+      "upper": 20,
+      "stage": 1,
+      "count": 6,
+      "level": 0.94999999999999996,
+      "ordering": "signed_likelihood",
+      "alternative": "two-sided",
+      "intervals": [
+        [0.12576063587298331, 0.56550156884615088]
+      ]
+    }
+  ]
+}

@@ -52,12 +52,29 @@ interval = binomial_stagewise_confidence_interval(*plan, stage=1, count=0)
 
 独立 R 脚本枚举完整二项路径，核对六个停止情形的四种 p 值、阶段尾部概率和按阶段排序的区间。首期疗效例的按阶段 p 值为 0.0850，按得分排序为 0.1195。 [R 枚举脚本](../../validation/group_sequential_binomial_inference/terminal.R) · [参考输出](../../validation/group_sequential_binomial_inference/expected-terminal.json)
 
+### 任意排序的置信集合
+
+`binomial_terminal_confidence_set` 反演上述四种排序的精确单侧或等尾检验。`intervals` 返回按概率排序的闭区间，允许多段、单点或空集合。`estimate` 返回停止时的观测比例。给定末期总事件数，前缀事件数服从超几何分布，由此得到固定尾部的 Bernstein 多项式系数。得分及似然比排序随零假设变化的交点将参数空间分段。各段分别找根并核对接受区域，交点本身按包含并列的规则计算。
+
+```python
+from biomed_parity.group_sequential_binomial_confidence import binomial_terminal_confidence_set
+
+result = binomial_terminal_confidence_set(
+    [5, 18], [1, 6], [4, 16], stage=1, count=1, confidence_level=.8, ordering="score",
+)
+print(result.intervals)
+# ((0.021567, 0.597104), (0.599381, 0.616403))，端点已舍入
+```
+
+独立 R 对照枚举各期增量，并复核得分与有符号似然比的分离区间、得分并列单点、单侧反演和边界计数。离散概率使用有限样本分布，端点和几乎重合的交点受浮点分辨率限制。其他排序会改变置信集合与原计划疗效决策的对应关系。需要中位数无偏点估计时仍须另行反演。 [多阶段二项置信集合原始研究](https://hdl.handle.net/1813/8529) · [R 对照](../../validation/group_sequential_binomial_inference/confidence-sets.R) · [参考输出](../../validation/group_sequential_binomial_inference/expected-confidence-sets.json)
+
 ## 本地对照
 
 六组累计事件路径覆盖 HSD、LDOF、自定义幂花费、四种非绑定设计类型、提前分析、末期超出计划事件数、两端截断及极端事件计数。另有五组固定期次区间。p 值以 R 4.5.3 的 gsDesign 3.11.0 和 4.0.0 为参考，整数界要求逐项一致。重复与序贯置信区间快照来自维护者发布的 R-universe gsDesign 4.0.0。固定期次区间同时与 R 的 `binom.test` 核对。 [用例](../../validation/group_sequential_binomial_inference/cases.json) · [参考脚本](../../validation/group_sequential_binomial_inference/oracle.R) · [R 快照](../../validation/group_sequential_binomial_inference/expected.json) · [维护者 R-universe](https://keaven.r-universe.dev/gsDesign)
 
 ```sh
-R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 python -m pytest -q -W error tests/test_group_sequential_binomial_inference.py
+R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 python -m pytest -q -W error \
+  tests/test_group_sequential_binomial_inference.py tests/test_group_sequential_binomial_confidence.py
 ```
 
 用 `BIOMED_GSDESIGN_REFERENCE_LIB` 指定独立的 4.0.0 R 库，可在同一测试中实时调用 R 的重复与序贯置信区间入口。

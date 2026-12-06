@@ -68,6 +68,29 @@ def _terminal_score(count, size, probability, ordering):
     return np.sign(difference) * np.sqrt(np.maximum(0., 2 * size * divergence))
 
 
+def _terminal_plan(sample_sizes, lower_boundaries, upper_boundaries, stage, count):
+    sizes = _sample_sizes(sample_sizes)
+    lower = _thresholds(lower_boundaries, "lower_boundaries", sizes, lower=True)
+    upper = _thresholds(upper_boundaries, "upper_boundaries", sizes)
+    _check_threshold_order(lower, upper)
+    if (not isinstance(stage, Integral) or isinstance(stage, (bool, np.bool_)) or not 1 <= stage <= len(sizes)
+            or not isinstance(count, Integral) or isinstance(count, (bool, np.bool_)) or not 0 <= count <= sizes[stage - 1]):
+        raise ValueError("stage and count must identify an in-range planned analysis and count")
+    observed = int(stage) - 1
+    if observed < len(sizes) - 1 and lower[observed] < count < upper[observed]:
+        raise ValueError("the observed count does not stop the trial at the supplied stage")
+    increment = np.diff(sizes, prepend=0)
+    smallest = largest = 0
+    for index in range(observed):
+        smallest = max(smallest, lower[index] + 1)
+        largest = min(largest + increment[index], upper[index] - 1)
+        if smallest > largest:
+            raise ValueError("the supplied stage cannot be reached under the planned stopping rules")
+    if not smallest <= count <= largest + increment[observed]:
+        raise ValueError("the supplied count cannot be reached under the planned stopping rules")
+    return sizes, lower, upper, observed, increment
+
+
 def binomial_terminal_pvalue(
     sample_sizes: ArrayLike,
     lower_boundaries: ArrayLike,
@@ -86,13 +109,7 @@ def binomial_terminal_pvalue(
     look and all active futility boundaries. Tied outcomes are included
     in the tail. ``probability`` specifies a simple null hypothesis.
     """
-    sizes = _sample_sizes(sample_sizes)
-    lower = _thresholds(lower_boundaries, "lower_boundaries", sizes, lower=True)
-    upper = _thresholds(upper_boundaries, "upper_boundaries", sizes)
-    _check_threshold_order(lower, upper)
-    if (not isinstance(stage, Integral) or isinstance(stage, (bool, np.bool_)) or not 1 <= stage <= len(sizes)
-            or not isinstance(count, Integral) or isinstance(count, (bool, np.bool_)) or not 0 <= count <= sizes[stage - 1]):
-        raise ValueError("stage and count must identify an in-range planned analysis and count")
+    sizes, lower, upper, observed, increment = _terminal_plan(sample_sizes, lower_boundaries, upper_boundaries, stage, count)
     if direction not in ("lower", "upper"):
         raise ValueError("direction must be lower or upper")
     if ordering not in ("stagewise", "mle", "score", "signed_likelihood"):
@@ -102,19 +119,7 @@ def binomial_terminal_pvalue(
     elif (not isinstance(probability, Real) or isinstance(probability, (bool, np.bool_))
             or not np.isfinite(probability) or not 0 <= probability <= 1):
         raise ValueError("probability must be in [0, 1]")
-    observed = int(stage) - 1
     final = len(sizes) - 1
-    if observed < final and lower[observed] < count < upper[observed]:
-        raise ValueError("the observed count does not stop the trial at the supplied stage")
-    increment = np.diff(sizes, prepend=0)
-    smallest = largest = 0
-    for index in range(observed):
-        smallest = max(smallest, lower[index] + 1)
-        largest = min(largest + increment[index], upper[index] - 1)
-        if smallest > largest:
-            raise ValueError("the supplied stage cannot be reached under the planned stopping rules")
-    if not smallest <= count <= largest + increment[observed]:
-        raise ValueError("the supplied count cannot be reached under the planned stopping rules")
     sign = -1 if direction == "lower" else 1
 
     def stage_zone(index, counts):

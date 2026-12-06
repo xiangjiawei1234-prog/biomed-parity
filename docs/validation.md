@@ -53,6 +53,8 @@ Cox 快照 `da604d6` 完成 2,831 项实时对照，跳过 24 项绘图测试。
 
 高斯协方差核快照 `d3d0496` 完成 2,900 项实时对照，跳过 24 项绘图测试。主要和最低依赖环境各通过 2,688 项默认测试，跳过 236 项。wheel 和源码包均已构建。wheel 在最低依赖环境和仓库外工作目录独立安装后，通过 50 项 Cox 插补、混合 Cox 及 `lmekin` 检查，含实时 R 对照。
 
+含 Efron 并列插补、Brewer 多阶段 PPS 与列线图绘图的快照 `f415f42` 完成 2,908 项实时对照，跳过 26 项可选绘图测试。主要与最低依赖环境各通过 2,695 项默认测试，跳过 239 项。14 项回归和构建任务全部退出为 0，wheel 和源码包均已构建。
+
 含两相抽样和精确 PPS 方差的快照 `71e988f` 完成 2,888 项实时对照，跳过 24 项绘图测试。主要和最低依赖环境各通过 2,679 项默认测试，跳过 233 项。wheel 和源码包均已构建。
 
 将 CRAN 的 metafor 5.2-1 安装在独立 R 库后，八个 Meta 分析实时测试全部通过，涵盖抽样协方差、影响诊断、多层和多结局回归、预测、随机斜率、空间距离和区间。仓库内的原始参考快照保留记录的 metafor 5.0-1 版本。 [CRAN 版本](https://cran.r-project.org/web/packages/metafor/index.html)
@@ -99,6 +101,7 @@ Cox 快照 `da604d6` 完成 2,831 项实时对照，跳过 24 项绘图测试。
 | [精确二项组序贯](methods/group-sequential-binomial.md) | gsDesign 3.11.0 | 10 组越界、条件概率、伤害、整数疗效界和 SPRT |
 | [精确二项疗效推断](methods/group-sequential-binomial-inference.md) | gsDesign 3.11.0、4.0.0 | 6 组重复和序贯 p 值及区间，5 组固定期次 Clopper–Pearson 区间 |
 | [精确二项停止排序](methods/group-sequential-binomial-inference.md#停止后的精确推断) | 独立 R 全路径枚举 | 六组停止情形，四种排序 p 值、各期尾部概率与阶段排序区间。两套环境各通过 69 项精确二项检查，含实时 R |
+| [精确二项置信集合](methods/group-sequential-binomial-inference.md#任意排序的置信集合) | 独立 R 增量枚举 | 九组停止情形，核对分离的得分及似然比区间、仅包含排序并列点的集合、单侧区间和零或全事件。两套环境各通过 89 项精确二项检查，含实时 R |
 | [精确二项花费与整数反算](methods/group-sequential-binomial-spending.md) | gsDesign 4.0.0 | 6 组第 1、4、6、8 类停止界及生存计划转换，26 个候选事件数含非单调把握度 |
 | [逻辑回归验证](methods/logistic-validation.md) | rms 8.2-1 | 3 份数据及 R 选出的 53 次固定抽样。核对 11 个性能指标 |
 | [病例加权逻辑回归验证](methods/logistic-validation.md#病例加权) | 独立 R `glm.fit`、rms 8.2-1 行为检查 | 2 组 18 次成功重拟合，11 个性能指标与区间 |
