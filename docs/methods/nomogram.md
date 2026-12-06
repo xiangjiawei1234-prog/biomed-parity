@@ -26,9 +26,9 @@ print(scale.predictor_axes, scale.outcome_axes)
 
 同一打分项的所有条件轴共用最小效应。将每个效应减去该最小值，再用全模型中跨度最大的打分项确定统一的点数尺度。选择每个打分项中适用的一条轴并合计点数，`to_linear_predictor` 可将总点数换回模型预测尺度。`outcomes` 中的变换接受线性预测轴上的数值，并逐个返回结局轴刻度标签。
 
-可显式提供各变量和线性预测的刻度，以对齐既有 R 图。默认连续轴在已观测范围内均匀取点。R 的 `pretty` 刻度选择、图形布局和列线图的区间仍待迁移。
+可显式提供各变量和线性预测的刻度，以对齐既有 R 图。默认连续轴在已观测范围内均匀取点。设 `tick_rule="rms"` 可自动生成接近 `n_ticks` 个间隔的十进制刻度，并返回 `total_ticks`。传入 `observed_linear_predictor=` 可按原拟合样本的预测值范围计算线性轴。自动结局轴先对变换后的范围选刻度，再按 1,000 个线性预测点逆插值。也可给结局轴指定线性预测刻度。 [R pretty 刻度](https://stat.ethz.ch/R-manual/R-devel/library/base/html/pretty.html) · [rms::nomogram](https://search.r-project.org/CRAN/refmans/rms/html/nomogram.html)
 
-本地用 R 4.5.3 和 rms 8.2-1 核对两组人工数据，包含限制性三次样条的加性 OLS、名义因子与样条交互的二元 logistic 模型，以及指数与反 logit 结局轴。验证各轴效应和分值、共同零点、比例、结局刻度与合计分值换算。 [R 验证脚本](../../validation/nomogram/oracle.R)
+本地用 R 4.5.3 和 rms 8.2-1 核对加性样条 OLS 和因子交互 logistic 两类模型。每类分别核对显式与自动刻度，验证各轴效应和分值、共同零点、比例、指数及反 logit 结局刻度与合计分值。另用 10 组区间核对 `pretty` 刻度，涵盖跨零、单值、近常数和大数值范围。图形布局和列线图区间仍待迁移。 [R 验证脚本](../../validation/nomogram/oracle.R)
 
 ```sh
 R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 .venv/bin/python -m pytest -q -W error tests/test_nomogram.py

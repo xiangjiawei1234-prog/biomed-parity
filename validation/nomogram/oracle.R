@@ -25,11 +25,12 @@ evaluate <- function(case) {
             eps = 1e-10)
     }
     scale <- if (additive) exp else plogis
-    axes <- nomogram(
-        fit, age = unlist(case$age), z = unlist(case$z), lp.at = unlist(case$lp),
-        fun = list(outcome = scale), fun.lp.at = unlist(case$outcome_at),
-        maxscale = case$max_points
-    )
+    axes <- if (isTRUE(case$automatic)) {
+        nomogram(fit, fun = list(outcome = scale), nint = case$n_ticks, maxscale = case$max_points)
+    } else {
+        nomogram(fit, age = unlist(case$age), z = unlist(case$z), lp.at = unlist(case$lp),
+                 fun = list(outcome = scale), fun.lp.at = unlist(case$outcome_at), maxscale = case$max_points)
+    }
     info <- attr(axes, "info")
     settings <- names(axes)[!names(axes) %in% c("total.points", "lp", "outcome")]
     details <- lapply(axes[settings], function(axis) {
@@ -39,11 +40,20 @@ evaluate <- function(case) {
              effects = I(axis$Xbeta), points = I(axis$points))
     })
     list(axes = unname(details), scale = info$sc, zero = info$Intercept,
-         lp_points = I(axes$lp$x), outcome_label = I(axes$outcome$x.real),
+         lp_points = I(axes$lp$x), lp_ticks = I(axes$lp$x.real), total_ticks = I(axes$total.points$x),
+         outcome_label = I(axes$outcome$x.real),
          outcome_lp = I(axes$outcome$x / info$sc + info$Intercept), outcome_points = I(axes$outcome$x))
 }
 results <- lapply(cases, evaluate)
 names(results) <- vapply(cases, function(case) case$id, character(1))
+pretty_cases <- list(
+    list(values = c(-.07, .19), n = 7L), list(values = c(-.02, 1.25), n = 4L),
+    list(values = c(-30, -5), n = 12L), list(values = c(9, 72), n = 4L),
+    list(values = pi, n = 10L), list(values = 0, n = 10L), list(values = c(100, 100 + 1e-13), n = 7L),
+    list(values = c(.001, .001 + 2e-19), n = 3L), list(values = c(-1e100, 1e100), n = 9L),
+    list(values = c(0, .0000153), n = 10L)
+)
+pretty_cases <- lapply(pretty_cases, function(case) c(case, list(ticks = I(pretty(case$values, n = case$n)))))
 cat(jsonlite::toJSON(list(r_version = as.character(getRversion()),
-    package_version = as.character(packageVersion("rms")), results = results),
+    package_version = as.character(packageVersion("rms")), results = results, pretty_cases = pretty_cases),
     auto_unbox = TRUE, digits = NA, pretty = TRUE, na = "null", null = "null"), "\n", sep = "")

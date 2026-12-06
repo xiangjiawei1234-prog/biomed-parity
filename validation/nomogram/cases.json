@@ -3,5 +3,7 @@
    "z": [-1, 0, 1], "lp": [-3, -1, 0, 1, 3], "outcome_at": [-2, 0, 2], "max_points": 100},
   {"id": "factor-interaction-logistic", "model": "lrm", "age": [-4, -2, 0, 2, 4],
    "z": [-2, -1, 1, 2], "lp": [-5, -2, 0, 2, 5], "outcome_at": [-3, 0, 1, 3],
-   "max_points": 80}
+   "max_points": 80},
+  {"id": "automatic-spline-ols", "model": "ols", "automatic": true, "n_ticks": 9, "max_points": 100},
+  {"id": "automatic-factor-interaction", "model": "lrm", "automatic": true, "n_ticks": 15, "max_points": 80}
 ]

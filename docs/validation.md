@@ -53,6 +53,8 @@ Cox 快照 `da604d6` 完成 2,831 项实时对照，跳过 24 项绘图测试。
 
 高斯协方差核快照 `d3d0496` 的 wheel 在 Python 3.11 最低依赖环境和仓库外工作目录独立安装后，通过 50 项 Cox 插补、混合 Cox 及 `lmekin` 检查，含实时 R 对照。
 
+含两相抽样和精确 PPS 方差的快照 `71e988f` 完成 2,888 项实时对照，跳过 24 项绘图测试。主要和最低依赖环境各通过 2,679 项默认测试，跳过 233 项。wheel 和源码包均已构建。
+
 将 CRAN 的 metafor 5.2-1 安装在独立 R 库后，八个 Meta 分析实时测试全部通过，涵盖抽样协方差、影响诊断、多层和多结局回归、预测、随机斜率、空间距离和区间。仓库内的原始参考快照保留记录的 metafor 5.0-1 版本。 [CRAN 版本](https://cran.r-project.org/web/packages/metafor/index.html)
 
 ## 方法对照
@@ -102,7 +104,7 @@ Cox 快照 `da604d6` 完成 2,831 项实时对照，跳过 24 项绘图测试。
 | [二分类校准曲线](methods/logistic-calibration-curve.md) | rms 8.2-1，Hmisc 5.3-1 | 5 组输入和 62 次重采样，含普通 Bootstrap、.632、交叉验证与随机化 |
 | [限制性三次样条](methods/restricted-cubic-splines.md) | Hmisc 5.3-1，rms 8.2-1 | 19 组固定输入，并在 540 组随机输入上核对自动选结点 |
 | [预测网格与置信带](methods/rms-prediction.md) | rms 8.2-1、multcomp 1.4-31 | 12 组数值与名义因子、样条、参考归零、Cox 定中心、点态与同时区间 |
-| [列线图分值](methods/nomogram.md) | rms 8.2-1 | 2 组样条、分类交互及线性和结局轴分值 |
+| [列线图分值和刻度](methods/nomogram.md) | rms 8.2-1、R `pretty` | 4 组显式和自动刻度，10 个区间基准，含样条、分类交互、线性和结局轴。两套环境各通过 7 项实时对照套件检查 |
 | [二元惩罚似然拟合](methods/rms-logistic.md) | rms 8.2-1 | 13 组系数、惩罚、协方差、有效自由度、加权和偏移量 |
 | [有序累积概率回归](methods/rms-ordinal.md) | rms 8.2-1 | 7 组、五种链接及 511 阈值特例，含权重、偏移量、协方差和类别预测 |
 | [有序结局删失回归](methods/rms-ordinal.md#删失或只观察到区间的结局) | rms 8.2-1、独立 R 似然 | 3 组、两种单侧端点口径，含区间、权重、协方差及有序标签 |
