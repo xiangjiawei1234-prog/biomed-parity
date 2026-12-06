@@ -9,6 +9,7 @@ from scipy.special import expit
 
 from biomed_parity.calibration import _logistic_fit
 from biomed_parity.nomogram import NomogramTerm, _pretty_ticks, nomogram
+from biomed_parity.nomogram_plot import plot_nomogram
 from biomed_parity.rms_prediction import datadist
 from biomed_parity.splines import fit_restricted_cubic_spline
 
@@ -82,6 +83,7 @@ def _compare(case, reference):
     np.testing.assert_allclose(result.linear_axis.points, reference["lp_points"], rtol=2e-6, atol=2e-5)
     if case.get("automatic", False):
         np.testing.assert_allclose(result.total_ticks, reference["total_ticks"], atol=1e-13, rtol=0)
+        np.testing.assert_allclose(result.points_ticks, reference["score_ticks"], atol=1e-13, rtol=0)
     outcome = result.outcome_axes["outcome"]
     np.testing.assert_allclose(outcome.ticks, reference["outcome_label"], rtol=1e-13, atol=1e-13)
     np.testing.assert_allclose(outcome.linear_predictor, reference["outcome_lp"], atol=1e-13)
@@ -138,3 +140,48 @@ def test_nomogram_rejects_overlapping_terms_and_unknown_numeric_interaction_tick
         nomogram(distribution, {"x": NomogramTerm([1, 2]), "z": NomogramTerm([2])}, design, [0, 5, 1])
     with pytest.raises(ValueError, match="give interaction levels"):
         nomogram(distribution, {"x": NomogramTerm([1, 2], by={"z": None})}, design, [0, 5, 1])
+
+
+def test_nomogram_plot_positions_and_rows_match_rms_axes():
+    matplotlib = pytest.importorskip("matplotlib")
+    matplotlib.use("Agg")
+    from matplotlib import pyplot as plt
+
+    case = next(case for case in CASES if case["id"] == "automatic-factor-interaction")
+    model, _, _ = _fit(case)
+    expected = EXPECTED["results"][case["id"]]
+    figure, ax = plot_nomogram(model, predictor_labels={"age": "Age", "arm": "Arm"}, show_guides=False)
+    try:
+        figure.canvas.draw()
+        titles = [artist.get_text() for artist in ax.texts if artist.get_ha() == "right"]
+        assert titles == ["Points", "Age (Arm=control)", "Age (Arm=therapy)", "z", "Total Points", "Linear Predictor", "outcome"]
+        first = [expected["score_ticks"], *(axis["points"] for axis in expected["axes"])]
+        last = [expected["total_ticks"], expected["lp_points"], expected["outcome_points"]]
+        positions = [np.asarray(values) / case["max_points"] for values in first]
+        positions += [np.asarray(values) / max(expected["total_ticks"]) for values in last]
+        for ticks, reference in zip(ax.collections[1::2], positions, strict=True):
+            coordinates = np.asarray(ticks.get_segments())[:, 0, 0]
+            np.testing.assert_allclose(coordinates, reference, atol=2e-7, rtol=2e-6)
+        lanes = {}
+        for artist in ax.texts:
+            if artist.get_ha() == "center":
+                lanes.setdefault(artist.get_position()[1], []).append(artist.get_window_extent())
+        for lane in lanes.values():
+            lane.sort(key=lambda box: box.xmin)
+            assert all(left.xmax <= right.xmin for left, right in zip(lane, lane[1:]))
+    finally:
+        plt.close(figure)
+
+
+def test_nomogram_plot_can_use_existing_axes_without_linear_row():
+    matplotlib = pytest.importorskip("matplotlib")
+    matplotlib.use("Agg")
+    from matplotlib import pyplot as plt
+
+    model, _, _ = _fit(CASES[0])
+    figure, ax = plt.subplots()
+    try:
+        assert plot_nomogram(model, ax=ax, show_linear=False) == (figure, ax)
+        assert "Linear Predictor" not in [artist.get_text() for artist in ax.texts]
+    finally:
+        plt.close(figure)

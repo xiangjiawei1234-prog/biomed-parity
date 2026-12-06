@@ -40,6 +40,7 @@ evaluate <- function(case) {
              effects = I(axis$Xbeta), points = I(axis$points))
     })
     list(axes = unname(details), scale = info$sc, zero = info$Intercept,
+         score_ticks = I(pretty(c(0, case$max_points), n = info$nint)),
          lp_points = I(axes$lp$x), lp_ticks = I(axes$lp$x.real), total_ticks = I(axes$total.points$x),
          outcome_label = I(axes$outcome$x.real),
          outcome_lp = I(axes$outcome$x / info$sc + info$Intercept), outcome_points = I(axes$outcome$x))

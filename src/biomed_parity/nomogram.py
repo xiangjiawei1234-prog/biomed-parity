@@ -47,6 +47,7 @@ class Nomogram:
     zero_point_predictor: float
     maximum_total_points: float
     total_ticks: NDArray[np.float64] | None = None
+    points_ticks: NDArray[np.float64] | None = None
 
     def to_linear_predictor(self, points: ArrayLike) -> NDArray[np.float64]:
         """Convert total nomogram points to the model's linear predictor."""
@@ -261,7 +262,9 @@ def nomogram(
     linear_axis = OutcomeAxis(linear_ticks.copy(), linear_ticks, (linear_ticks - zero) * scale)
     maximum = float(scale * spans.sum())
     total_ticks = None
+    points_ticks = None
     if tick_rule == "rms":
+        points_ticks = _pretty_ticks([0., max_points], n_ticks)
         display_maximum = max_points if len(terms) == 1 else max(max_points, scale * (linear_ticks.max() - zero))
         total_ticks = _pretty_ticks([0., display_maximum], n_ticks)
-    return Nomogram(predictors, linear_axis, axes, float(scale), float(zero), maximum, total_ticks)
+    return Nomogram(predictors, linear_axis, axes, float(scale), float(zero), maximum, total_ticks, points_ticks)
