@@ -106,6 +106,20 @@ def _check_threshold_order(lower, upper):
         raise ValueError("lower_boundaries must be strictly below the active upper stopping thresholds")
 
 
+def _stage_count_probabilities(increment, support, lower, upper, probability, initial_count):
+    remaining = np.ones(1)
+    offset = initial_count
+    for size, possible, low, high in zip(increment, support, lower, upper, strict=True):
+        mass = np.convolve(remaining, binom.pmf(possible, size, probability))
+        left = max(0, low - offset + 1)
+        right = max(0, high - offset)
+        yield mass, offset, left, right
+        remaining = mass[left:right]
+        if not remaining.any():
+            break
+        offset += left
+
+
 def _propagate(sizes, lower, upper, probabilities, *, initial_size=0, initial_count=0, harm=None):
     increment = np.diff(sizes, prepend=initial_size)
     support = [np.arange(count + 1) for count in increment]
@@ -114,23 +128,14 @@ def _propagate(sizes, lower, upper, probabilities, *, initial_size=0, initial_co
     if harm is not None:
         futility_prob, harm_prob = np.zeros((2, *shape))
     for j, p in enumerate(probabilities):
-        remaining = np.ones(1)
-        offset = initial_count
-        for i, possible in enumerate(support):
-            mass = np.convolve(remaining, binom.pmf(possible, increment[i], p))
-            left = max(0, lower[i] - offset + 1)
-            right = max(0, upper[i] - offset)
+        for i, (mass, offset, left, right) in enumerate(_stage_count_probabilities(increment, support, lower, upper, p, initial_count)):
             low_prob[i, j] = mass[:left].sum()
             high_prob[i, j] = mass[right:].sum()
             if harm is not None:
                 harm_start = max(0, harm[i] - offset)
                 futility_prob[i, j] = mass[right:harm_start].sum()
                 harm_prob[i, j] = mass[harm_start:].sum()
-            remaining = mass[left:right]
-            cont_prob[i, j] = remaining.sum()
-            if not cont_prob[i, j]:
-                break
-            offset += left
+            cont_prob[i, j] = mass[left:right].sum()
     # The first reported analysis is reached with probability one. Each
     # later increment is accrued only after continuing at the prior look.
     expected = sizes[0] + np.diff(sizes) @ cont_prob[:-1]

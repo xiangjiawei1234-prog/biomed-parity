@@ -5,18 +5,21 @@ import subprocess
 
 import numpy as np
 import pytest
-from scipy.stats import binom
+from scipy.stats import binom, binomtest
 
 from biomed_parity.group_sequential_binomial_inference import (
     binomial_efficacy_confidence_interval,
     binomial_efficacy_confidence_intervals,
     binomial_repeated_pvalues,
+    binomial_stagewise_confidence_interval,
+    binomial_terminal_pvalue,
 )
 
 
 REFERENCE_DIR = Path(__file__).resolve().parents[1] / "validation" / "group_sequential_binomial_inference"
 CASES = json.loads((REFERENCE_DIR / "cases.json").read_text(encoding="utf-8"))
 EXPECTED = json.loads((REFERENCE_DIR / "expected.json").read_text(encoding="utf-8"))
+TERMINAL = json.loads((REFERENCE_DIR / "expected-terminal.json").read_text(encoding="utf-8"))
 
 
 def _check_case(case, reference):
@@ -116,3 +119,48 @@ def test_cumulative_counts_must_allow_valid_binomial_increments():
         binomial_efficacy_confidence_intervals([6, 8], [2, 5])
     with pytest.raises(ValueError, match="cumulative event counts"):
         binomial_repeated_pvalues([6, 8], [2, 1], .5)
+
+
+def _check_terminal(case):
+    for ordering, expected in case["results"].items():
+        result = binomial_terminal_pvalue(case["sizes"], case["lower"], case["upper"], stage=case["stage"],
+                                           count=case["count"], probability=case["probability"],
+                                           direction=case["direction"], ordering=ordering)
+        assert result.ordering == ordering
+        np.testing.assert_allclose(result.stop_by_stage, case["stop_by_stage"], atol=2e-14, rtol=0)
+        np.testing.assert_allclose(result.stop_by_stage.sum(), 1., atol=2e-14, rtol=0)
+        np.testing.assert_allclose(result.observed_probability, case["observed_probability"], atol=2e-14, rtol=0)
+        np.testing.assert_allclose(result.tail_by_stage, expected["tail_by_stage"], atol=2e-14, rtol=0)
+        np.testing.assert_allclose(result.p_value, expected["p_value"], atol=2e-14, rtol=0)
+    interval = binomial_stagewise_confidence_interval(case["sizes"], case["lower"], case["upper"],
+                                                       stage=case["stage"], count=case["count"])
+    np.testing.assert_allclose([interval.lower, interval.upper], case["confidence"], atol=2e-13, rtol=0)
+
+
+@pytest.mark.parametrize("case", TERMINAL["cases"], ids=lambda case: case["id"])
+def test_terminal_binomial_ordering_matches_saved_r(case):
+    _check_terminal(case)
+
+
+@pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="set BIOMED_R_PARITY=1")
+def test_terminal_binomial_ordering_matches_live_enumeration():
+    run = subprocess.run(["Rscript", "--vanilla", str(REFERENCE_DIR / "terminal.R")], check=True, capture_output=True,
+                         text=True)
+    for case in json.loads(run.stdout)["cases"]:
+        _check_terminal(case)
+
+
+def test_terminal_binomial_ordering_rejects_nonterminal_and_unreachable_observations():
+    with pytest.raises(ValueError, match="does not stop"):
+        binomial_terminal_pvalue([4, 8], [0, 1], [4, 7], stage=1, count=2, probability=.4)
+    with pytest.raises(ValueError, match="count cannot be reached"):
+        binomial_terminal_pvalue([4, 8], [0, 1], [4, 7], stage=2, count=0, probability=.4)
+    with pytest.raises(ValueError, match="stage cannot be reached"):
+        binomial_terminal_pvalue([4, 8], [1, 1], [2, 7], stage=2, count=3, probability=.4)
+
+
+@pytest.mark.parametrize(("alternative", "reference_tail"), [("lower", "greater"), ("upper", "less"), ("two-sided", "two-sided")])
+def test_stagewise_interval_reduces_to_fixed_look_clopper_pearson(alternative, reference_tail):
+    interval = binomial_stagewise_confidence_interval([19], [-1], [20], stage=1, count=6, alternative=alternative)
+    expected = binomtest(6, 19, alternative=reference_tail).proportion_ci()
+    np.testing.assert_allclose([interval.lower, interval.upper], [expected.low, expected.high], atol=2e-12, rtol=0)

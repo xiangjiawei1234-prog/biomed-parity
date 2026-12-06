@@ -33,6 +33,25 @@ print(fixed.lower, fixed.upper)
 
 重复 p 值采用与 gsDesign 相同的对数 α 二分法，搜索默认截于 `[1e-20, 0.9999]`。整数界随 α 变化时可能出现非单调跳变，`check=True` 会对 25 点网格内发现的跳变发出警告。仅有一期时，gsDesign 3.11.0 与 4.0.0 的重复 p 值接口可能将结果行重复一次，Python 每期返回一行。 [gsDesign 3.11.0 精确 p 值实现](https://github.com/keaven/gsDesign/blob/v3.11.0/R/binomialExactPValues.R)
 
+## 停止后的精确推断
+
+`binomial_terminal_pvalue` 接收完整预定试验的累计事件数及上下停止界，返回给定零假设概率下的精确单侧 p 值、各期停止概率及尾部贡献。`stage` 从 1 开始。末期的所有可达计数都属于停止样本空间。提前停止须符合预定界。要让某期下界或上界不停止，分别设为 `-1` 或大于该期累计事件数。
+
+支持按停止阶段、最大似然估计、标准化得分和有符号二项似然比排序。按阶段排序时，早期疗效停止排在末期之前，末期排在早期无效停止之前。疗效组内优先较早阶段，无效组内优先较晚阶段。同一期用事件数决定极端程度，所有并列结果都计入尾部。该排序支持 `binomial_stagewise_confidence_interval` 求二项概率的等尾或单侧区间。单次分析得到 Clopper–Pearson 区间。 [组序贯停止后的原始方法](https://rss.onlinelibrary.wiley.com/doi/10.1111/j.1467-9868.2012.01030.x) · [SEQTEST 排序文档](https://support.sas.com/documentation/cdl/en/statug/66103/HTML/default/statug_seqtest_details22.htm)
+
+```python
+from biomed_parity.group_sequential_binomial_inference import (
+    binomial_stagewise_confidence_interval,
+    binomial_terminal_pvalue,
+)
+
+plan = ([4, 8, 12], [0, 1, 3], [4, 7, 13])
+test = binomial_terminal_pvalue(*plan, stage=1, count=0, probability=.46, ordering="score")
+interval = binomial_stagewise_confidence_interval(*plan, stage=1, count=0)
+```
+
+独立 R 脚本枚举完整二项路径，核对六个停止情形的四种 p 值、阶段尾部概率和按阶段排序的区间。首期疗效例的按阶段 p 值为 0.0850，按得分排序为 0.1195。 [R 枚举脚本](../../validation/group_sequential_binomial_inference/terminal.R) · [参考输出](../../validation/group_sequential_binomial_inference/expected-terminal.json)
+
 ## 本地对照
 
 六组累计事件路径覆盖 HSD、LDOF、自定义幂花费、四种非绑定设计类型、提前分析、末期超出计划事件数、两端截断及极端事件计数。另有五组固定期次区间。p 值以 R 4.5.3 的 gsDesign 3.11.0 和 4.0.0 为参考，整数界要求逐项一致。重复与序贯置信区间快照来自维护者发布的 R-universe gsDesign 4.0.0。固定期次区间同时与 R 的 `binom.test` 核对。 [用例](../../validation/group_sequential_binomial_inference/cases.json) · [参考脚本](../../validation/group_sequential_binomial_inference/oracle.R) · [R 快照](../../validation/group_sequential_binomial_inference/expected.json) · [维护者 R-universe](https://keaven.r-universe.dev/gsDesign)

@@ -1,4 +1,4 @@
-"""Repeated inference for nonbinding exact binomial efficacy monitoring."""
+"""Repeated and terminal inference for exact binomial efficacy monitoring."""
 
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -9,14 +9,18 @@ from warnings import warn
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
+from scipy.optimize import brentq
+from scipy.special import rel_entr
 from scipy.stats import beta
 
 from .group_sequential import _spending
 from .group_sequential_binomial import (
+    _check_threshold_order,
     _increment_masses,
     _integer_efficacy_thresholds,
     _open_probability,
     _sample_sizes,
+    _stage_count_probabilities,
     _thresholds,
 )
 from .group_sequential_inference import RepeatedConfidenceIntervals, RepeatedPValues, _increasing, _numeric_vector
@@ -30,6 +34,156 @@ class BinomialRepeatedPValues(RepeatedPValues):
     """Repeated p-values, running minima and the integer limits at those p-values."""
 
     efficacy_boundaries: NDArray[np.intp]
+
+
+@dataclass(frozen=True)
+class BinomialTerminalPValue:
+    """Point-null p-value evaluated on the planned stopping sample space."""
+
+    p_value: float
+    observed_probability: float
+    stop_by_stage: NDArray[np.float64]
+    tail_by_stage: NDArray[np.float64]
+    ordering: str
+
+
+@dataclass(frozen=True)
+class BinomialStagewiseInterval:
+    """Exact stagewise confidence interval for the binomial probability."""
+
+    estimate: float
+    lower: float
+    upper: float
+    confidence_level: float
+
+
+def _terminal_score(count, size, probability, ordering):
+    if ordering == "mle":
+        return count / size
+    difference = count - size * probability
+    if ordering == "score":
+        return difference / np.sqrt(size * probability * (1 - probability))
+    estimate = count / size
+    divergence = rel_entr(estimate, probability) + rel_entr(1 - estimate, 1 - probability)
+    return np.sign(difference) * np.sqrt(np.maximum(0., 2 * size * divergence))
+
+
+def binomial_terminal_pvalue(
+    sample_sizes: ArrayLike,
+    lower_boundaries: ArrayLike,
+    upper_boundaries: ArrayLike,
+    *,
+    stage: int,
+    count: int,
+    probability: float,
+    direction: Literal["lower", "upper"] = "lower",
+    ordering: Literal["stagewise", "mle", "score", "signed_likelihood"] = "stagewise",
+) -> BinomialTerminalPValue:
+    """Calculate an exact one-sided p-value at a planned terminal outcome.
+
+    ``stage`` is one-based. ``count`` is the binomial count at stopping.
+    The complete planned design sets the sample space, including the last
+    look and all active futility boundaries. Tied outcomes are included
+    in the tail. ``probability`` specifies a simple null hypothesis.
+    """
+    sizes = _sample_sizes(sample_sizes)
+    lower = _thresholds(lower_boundaries, "lower_boundaries", sizes, lower=True)
+    upper = _thresholds(upper_boundaries, "upper_boundaries", sizes)
+    _check_threshold_order(lower, upper)
+    if (not isinstance(stage, Integral) or isinstance(stage, (bool, np.bool_)) or not 1 <= stage <= len(sizes)
+            or not isinstance(count, Integral) or isinstance(count, (bool, np.bool_)) or not 0 <= count <= sizes[stage - 1]):
+        raise ValueError("stage and count must identify an in-range planned analysis and count")
+    if direction not in ("lower", "upper"):
+        raise ValueError("direction must be lower or upper")
+    if ordering not in ("stagewise", "mle", "score", "signed_likelihood"):
+        raise ValueError("ordering must be stagewise, mle, score or signed_likelihood")
+    if ordering in ("score", "signed_likelihood"):
+        probability = _open_probability(probability, "probability")
+    elif (not isinstance(probability, Real) or isinstance(probability, (bool, np.bool_))
+            or not np.isfinite(probability) or not 0 <= probability <= 1):
+        raise ValueError("probability must be in [0, 1]")
+    observed = int(stage) - 1
+    final = len(sizes) - 1
+    if observed < final and lower[observed] < count < upper[observed]:
+        raise ValueError("the observed count does not stop the trial at the supplied stage")
+    increment = np.diff(sizes, prepend=0)
+    smallest = largest = 0
+    for index in range(observed):
+        smallest = max(smallest, lower[index] + 1)
+        largest = min(largest + increment[index], upper[index] - 1)
+        if smallest > largest:
+            raise ValueError("the supplied stage cannot be reached under the planned stopping rules")
+    if not smallest <= count <= largest + increment[observed]:
+        raise ValueError("the supplied count cannot be reached under the planned stopping rules")
+    sign = -1 if direction == "lower" else 1
+
+    def stage_zone(index, counts):
+        if index == final:
+            return np.ones_like(counts)
+        efficacy = counts <= lower[index] if direction == "lower" else counts >= upper[index]
+        return 2 * efficacy.astype(np.intp)
+
+    if ordering == "stagewise":
+        observed_zone = int(stage_zone(observed, np.asarray(count)))
+    else:
+        observed_score = sign * _terminal_score(count, sizes[observed], probability, ordering)
+        tolerance = 16 * np.finfo(float).eps * max(1., abs(observed_score))
+    total = np.zeros(len(sizes))
+    tail = np.zeros(len(sizes))
+    observed_probability = 0.
+    support = [np.arange(size + 1) for size in increment]
+    for index, (mass, offset, _, _) in enumerate(_stage_count_probabilities(increment, support, lower, upper, probability, 0)):
+        counts = np.arange(offset, offset + len(mass))
+        if index != final:
+            stops = (counts <= lower[index]) | (counts >= upper[index])
+            counts, mass = counts[stops], mass[stops]
+        total[index] = mass.sum()
+        if index == observed:
+            observed_probability = float(mass[counts == count].sum())
+        if ordering == "stagewise":
+            zone = stage_zone(index, counts)
+            preferred_stage = (index < observed and observed_zone == 2) or (index > observed and observed_zone == 0)
+            preferred_count = (index == observed) & (sign * counts >= sign * count)
+            selected = (zone > observed_zone) | ((zone == observed_zone) & (preferred_stage | preferred_count))
+        else:
+            score = sign * _terminal_score(counts, sizes[index], probability, ordering)
+            selected = score >= observed_score - tolerance
+        tail[index] = mass[selected].sum()
+    return BinomialTerminalPValue(float(np.clip(tail.sum(), 0., 1.)), observed_probability, total, tail, ordering)
+
+
+def binomial_stagewise_confidence_interval(
+    sample_sizes: ArrayLike,
+    lower_boundaries: ArrayLike,
+    upper_boundaries: ArrayLike,
+    *,
+    stage: int,
+    count: int,
+    confidence_level: float = .95,
+    alternative: Literal["two-sided", "lower", "upper"] = "two-sided",
+) -> BinomialStagewiseInterval:
+    """Invert the planned stagewise stopping tails for a binomial probability.
+
+    ``lower`` and ``upper`` request a one-sided lower or upper bound.
+    ``two-sided`` allocates the same error probability to each tail.
+    """
+    confidence_level = _open_probability(confidence_level, "confidence_level")
+    if alternative not in ("two-sided", "lower", "upper"):
+        raise ValueError("alternative must be two-sided, lower or upper")
+    alpha = (1 - confidence_level) / (2 if alternative == "two-sided" else 1)
+
+    def tail(probability, direction):
+        return binomial_terminal_pvalue(sample_sizes, lower_boundaries, upper_boundaries, stage=stage, count=count,
+                                         probability=probability, direction=direction).p_value - alpha
+
+    lower = 0.
+    if alternative != "upper" and tail(0., "upper") < 0:
+        lower = brentq(lambda probability: tail(probability, "upper"), 0., 1., xtol=5e-15)
+    upper = 1.
+    if alternative != "lower" and tail(1., "lower") < 0:
+        upper = brentq(lambda probability: tail(probability, "lower"), 0., 1., xtol=5e-15)
+    estimate = count / np.asarray(sample_sizes)[stage - 1]
+    return BinomialStagewiseInterval(float(estimate), lower, upper, float(confidence_level))
 
 
 @dataclass(frozen=True)

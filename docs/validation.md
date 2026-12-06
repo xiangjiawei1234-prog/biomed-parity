@@ -51,7 +51,7 @@ Cox 快照 `da604d6` 完成 2,831 项实时对照，跳过 24 项绘图测试。
 
 显式随机设计快照 `e6fedce` 完成 2,882 项实时对照，跳过 24 项绘图测试。主要和最低依赖环境各通过 2,675 项默认测试，跳过 231 项。wheel 和源码包均已构建。wheel 在最低依赖环境独立安装后通过 32 项检查，含左进入 Cox 插补及两套混合 Cox 的实时 R 对照。修复实时随机设计测试使用的源数据路径后，临时目录中运行的独立检查也通过。
 
-高斯协方差核快照 `d3d0496` 的 wheel 在 Python 3.11 最低依赖环境和仓库外工作目录独立安装后，通过 50 项 Cox 插补、混合 Cox 及 `lmekin` 检查，含实时 R 对照。
+高斯协方差核快照 `d3d0496` 完成 2,900 项实时对照，跳过 24 项绘图测试。主要和最低依赖环境各通过 2,688 项默认测试，跳过 236 项。wheel 和源码包均已构建。wheel 在最低依赖环境和仓库外工作目录独立安装后，通过 50 项 Cox 插补、混合 Cox 及 `lmekin` 检查，含实时 R 对照。
 
 含两相抽样和精确 PPS 方差的快照 `71e988f` 完成 2,888 项实时对照，跳过 24 项绘图测试。主要和最低依赖环境各通过 2,679 项默认测试，跳过 233 项。wheel 和源码包均已构建。
 
@@ -98,6 +98,7 @@ Cox 快照 `da604d6` 完成 2,831 项实时对照，跳过 24 项绘图测试。
 | [组序贯预测把握度](methods/group-sequential-predictive.md) | gsDesign 3.11.0、独立 R | 6 组期中更新后的逐期概率，含极端 Z 值对数计算 |
 | [精确二项组序贯](methods/group-sequential-binomial.md) | gsDesign 3.11.0 | 10 组越界、条件概率、伤害、整数疗效界和 SPRT |
 | [精确二项疗效推断](methods/group-sequential-binomial-inference.md) | gsDesign 3.11.0、4.0.0 | 6 组重复和序贯 p 值及区间，5 组固定期次 Clopper–Pearson 区间 |
+| [精确二项停止排序](methods/group-sequential-binomial-inference.md#停止后的精确推断) | 独立 R 全路径枚举 | 六组停止情形，四种排序 p 值、各期尾部概率与阶段排序区间。两套环境各通过 69 项精确二项检查，含实时 R |
 | [精确二项花费与整数反算](methods/group-sequential-binomial-spending.md) | gsDesign 4.0.0 | 6 组第 1、4、6、8 类停止界及生存计划转换，26 个候选事件数含非单调把握度 |
 | [逻辑回归验证](methods/logistic-validation.md) | rms 8.2-1 | 3 份数据及 R 选出的 53 次固定抽样。核对 11 个性能指标 |
 | [病例加权逻辑回归验证](methods/logistic-validation.md#病例加权) | 独立 R `glm.fit`、rms 8.2-1 行为检查 | 2 组 18 次成功重拟合，11 个性能指标与区间 |

@@ -160,6 +160,7 @@
         "正态序贯及重复 p 值、单侧或对称重复 Wald 区间",
         "单样本精确二项越界及条件推断、整数疗效花费、无效与伤害界、截断 SPRT",
         "精确二项重复与序贯 p 值、固定期次及反演疗效区间",
+        "精确二项停止样本空间的阶段、最大似然、得分和有符号似然比 p 值，以及阶段排序区间",
         "精确二项 1、4、6、8 类非绑定花费、伤害监测和最小整数事件数反算",
         "比例风险生存设计对象到精确二项的转换，继承花费计划并支持按实际事件数重校准",
         "比例风险连续生存试验的 6 型、8 型日历、零假设无效花费及独立伤害界，含分层入组和精确二项转换",
@@ -180,6 +181,7 @@
         "docs/methods/group-sequential-inference.md",
         "docs/methods/group-sequential-binomial.md",
         "docs/methods/group-sequential-binomial-inference.md",
+        "validation/group_sequential_binomial_inference/expected-terminal.json",
         "docs/methods/group-sequential-binomial-spending.md",
         "docs/methods/group-sequential-weighted-logrank.md",
         "docs/methods/group-sequential-weighted-logrank-design.md",
@@ -194,7 +196,7 @@
         "docs/methods/group-sequential-predictive.md"
       ],
       "remaining": [
-        "精确二项其他阶段排序规则",
+        "最大似然、得分和有符号似然比排序的置信集合与中位数无偏估计",
         "非比例风险下双向备择漂移，以及依据期中数据重估事件目标和分析时点"
       ]
     },
