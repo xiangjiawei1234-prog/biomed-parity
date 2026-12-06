@@ -110,7 +110,7 @@
       ],
       "remaining": [
         "大规模稀疏设计与稀疏协方差核、不同的交叉或多层参数约束",
-        "蒙特卡洛拉普拉斯修正、推断与外部预测接口，以及 lmekin"
+        "蒙特卡洛拉普拉斯修正、推断与外部预测接口"
       ]
     },
     "riskregression-competing-score": {
@@ -197,6 +197,16 @@
         "精确二项其他阶段排序规则",
         "非比例风险下双向备择漂移，以及依据期中数据重估事件目标和分析时点"
       ]
+    },
+    "coxme-lmekin": {
+      "status": "native_and_adoption_validated",
+      "covered": [
+        "单个和多个已知核的 ML 与 REML，含固定相对尺度、BLUP、模型协方差和零方差边界",
+        "相关中心截距和斜率、交叉实验室效应、残差精度权重及已知均值偏移",
+        "statsmodels 多核候选、glimix-core 单核候选及 REML 似然归一差异"
+      ],
+      "evidence": ["docs/methods/lmekin.md", "validation/lmekin/expected.json", "validation/lmekin/candidate-results.json"],
+      "remaining": ["大型稀疏核、公式适配、置信区间和小样本推断"]
     },
     "rms-clinical-modeling": {
       "status": "native_validated",

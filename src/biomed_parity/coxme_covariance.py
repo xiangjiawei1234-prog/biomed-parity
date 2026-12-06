@@ -2,7 +2,6 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from numbers import Real
 from typing import Literal
 
 import numpy as np
@@ -10,6 +9,7 @@ from numpy.typing import ArrayLike, NDArray
 from scipy.linalg import cho_factor, cho_solve
 from scipy.optimize import minimize, minimize_scalar
 
+from ._covariance_kernels import _kernel_components
 from ._cox import _RiskSets
 from ._survival_inputs import _encode_labels, _event_vector, _numeric_vector
 
@@ -40,39 +40,6 @@ class CoxCovarianceFit:
     def random_effect_ids(self) -> tuple:
         """Labels in the random design and kernel order."""
         return self.cluster_ids
-
-
-def _kernels(covariance_kernels, random_count, scales):
-    kernels = np.asarray(covariance_kernels)
-    if kernels.ndim == 2:
-        kernels = kernels[None, :, :]
-    if (kernels.ndim != 3 or not len(kernels) or kernels.shape[1:] != (random_count, random_count)
-            or kernels.dtype.kind not in "buif" or not np.isfinite(kernels).all()):
-        raise ValueError("covariance_kernels must contain finite square matrices in random-effect order")
-    if not np.allclose(kernels, kernels.swapaxes(1, 2), atol=1e-12, rtol=1e-12):
-        raise ValueError("each covariance kernel must be symmetric")
-    kernels = (kernels.astype(float) + kernels.swapaxes(1, 2)) / 2
-    norms = np.linalg.norm(kernels.reshape(len(kernels), -1), axis=1)
-    if np.any(norms == 0.) or np.any(np.linalg.eigvalsh(kernels)[:, 0] < -1e-11 * norms):
-        raise ValueError("each covariance kernel must be nonzero and positive semidefinite")
-    scales = [None] * len(kernels) if scales is None else list(scales)
-    if len(scales) != len(kernels):
-        raise ValueError("kernel_scales must give one value or None per kernel")
-    if any(value is not None and (not isinstance(value, Real) or isinstance(value, (bool, np.bool_))
-                                  or not np.isfinite(value) or value < 0) for value in scales):
-        raise ValueError("fixed kernel scales must be finite nonnegative numbers")
-    estimate = np.array([value is None for value in scales])
-    values = np.asarray([1. if value is None else value for value in scales], dtype=float)
-    if estimate.any():
-        normalized = kernels[estimate] / norms[estimate, None, None]
-        if np.linalg.matrix_rank(normalized.reshape(estimate.sum(), -1)) != estimate.sum():
-            raise ValueError("the estimated covariance kernels must be linearly independent")
-    total = np.einsum("g,gij->ij", values, kernels)
-    try:
-        np.linalg.cholesky(total)
-    except np.linalg.LinAlgError as error:
-        raise ValueError("the combined covariance of the active kernels must be positive definite") from error
-    return kernels, values, estimate
 
 
 def _mode(risk_sets, prior, start, dimension, ties):
@@ -199,7 +166,12 @@ def _fit_covariance_design(time, event, covariates, random_design, labels, covar
     dimension = x.shape[1]
     if np.linalg.matrix_rank(np.column_stack((x, np.ones(n)))) != dimension + 1:
         raise ValueError("fixed covariates must have full rank and omit the intercept")
-    kernels, scales, estimate = _kernels(covariance_kernels, count, kernel_scales)
+    kernels, scales, estimate = _kernel_components(covariance_kernels, count, kernel_scales)
+    combined = np.einsum("g,gij->ij", scales, kernels)
+    try:
+        cho_factor(combined, lower=True)
+    except np.linalg.LinAlgError as error:
+        raise ValueError("the combined covariance of the active kernels must be positive definite") from error
     design = np.column_stack((x, random_design))
     codes = np.zeros(n, dtype=int) if strata is None else _encode_labels(strata, None, n, "strata")[1]
     weights = np.ones(n) if weights is None else _numeric_vector(weights, "weights")

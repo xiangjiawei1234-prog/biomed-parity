@@ -1,0 +1,7 @@
+--- a/R/lmekin.R
++++ b/R/lmekin.R
+@@ -354,3 +354,3 @@
+                   p= as.integer(c(0, cumsum(unlist(lapply(itemp, length))))),
+-                  Dim=as.integer(c(n, max(fmat))),
++                  Dim=as.integer(c(n, max(c(0L, fmat)))),
+                   Dimnames= list(NULL, NULL),

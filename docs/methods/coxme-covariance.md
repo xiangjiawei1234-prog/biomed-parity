@@ -52,4 +52,4 @@ fit = CoxMixedEffects.fit(
 
 `interlace-lme` 0.3.2 在相同随机斜率案例中，固定系数最大绝对差为 0.112，该版本的公式入口拒绝三列 `Surv(start, stop, event)`。其结果保存在同一候选对照中。 [interlace 项目文档](https://heliopais.github.io/interlace/index.html) · [候选对照](../../validation/coxme_covariance/candidate-results.json)
 
-较大稀疏核、`coxme` 的蒙特卡洛拉普拉斯误差修正和 `lmekin` 仍待扩展。 [本地复验](../../validation/coxme_covariance/README.md)
+较大稀疏核和 `coxme` 的蒙特卡洛拉普拉斯误差修正仍待扩展。高斯结局的 ML 与 REML 另有 `lmekin` 接口。 [本地复验](../../validation/coxme_covariance/README.md) · [高斯协方差核](lmekin.md)

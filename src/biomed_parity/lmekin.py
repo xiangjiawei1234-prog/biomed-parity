@@ -1,0 +1,142 @@
+"""Gaussian linear mixed models with specified covariance kernels."""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Literal
+
+import numpy as np
+from numpy.typing import ArrayLike, NDArray
+from scipy.linalg import cho_factor, cho_solve, qr
+from scipy.optimize import minimize
+
+from ._covariance_kernels import _kernel_components
+from ._survival_inputs import _numeric_vector
+
+
+@dataclass(frozen=True)
+class GaussianKernelFit:
+    """GLS, variance components and conditional means from a Gaussian mixed fit."""
+
+    coefficients: NDArray[np.float64]
+    covariance: NDArray[np.float64]
+    kernel_ratios: NDArray[np.float64]
+    kernel_scales: NDArray[np.float64]
+    residual_variance: float
+    random_effects: NDArray[np.float64]
+    random_covariance: NDArray[np.float64]
+    marginal_mean: NDArray[np.float64]
+    conditional_mean: NDArray[np.float64]
+    log_likelihood: float
+    method: str
+
+
+def lmekin(
+    response: ArrayLike,
+    covariates: ArrayLike,
+    random_design: ArrayLike,
+    covariance_kernels: ArrayLike,
+    *,
+    kernel_ratios: Sequence[float | None] | None = None,
+    weights: ArrayLike | None = None,
+    offset: ArrayLike | None = None,
+    method: Literal["ML", "REML"] = "ML",
+) -> GaussianKernelFit:
+    """Fit a Gaussian mixed model by profiling the residual variance.
+
+    ``covariates`` is the fixed design, including an intercept if needed.
+    ``random_design`` maps coefficients to rows, and each kernel is in its
+    column order. A fixed ``kernel_ratios`` entry specifies that kernel's
+    scale relative to the residual variance, as with ``lmekin(vfixed=...)``.
+    ``None`` entries are estimated. Positive weights multiply residual
+    precision, and offsets enter the mean with coefficient one.
+    """
+    if method not in ("ML", "REML"):
+        raise ValueError("method must be ML or REML")
+    response = _numeric_vector(response, "response")
+    n = len(response)
+    fixed, random = np.asarray(covariates), np.asarray(random_design)
+    for matrix, name in ((fixed, "covariates"), (random, "random_design")):
+        if (matrix.ndim != 2 or len(matrix) != n or matrix.dtype.kind not in "buif"
+                or not np.isfinite(matrix).all()):
+            raise ValueError(f"{name} must be a finite numeric matrix with one row per response")
+    if not random.shape[1]:
+        raise ValueError("random_design must contain at least one column")
+    width = fixed.shape[1]
+    if width >= n or (width and np.linalg.matrix_rank(fixed) != width):
+        raise ValueError("the fixed design must have full column rank and residual degrees of freedom")
+    weights = np.ones(n) if weights is None else _numeric_vector(weights, "weights")
+    if weights.shape != response.shape or np.any(weights <= 0):
+        raise ValueError("weights must have one positive value per response")
+    offset = np.zeros(n) if offset is None else _numeric_vector(offset, "offset")
+    if offset.shape != response.shape:
+        raise ValueError("offset must have one value per response")
+    fixed = fixed.astype(float)
+    random = random.astype(float)
+    response = response - offset
+    kernels, ratios, estimate = _kernel_components(covariance_kernels, random.shape[1], kernel_ratios,
+                                                  scale_name="kernel_ratios")
+    observed = np.einsum("ni,kij->knj", random, kernels)
+    observed = np.einsum("kni,mi->knm", observed, random)
+    noise = np.diag(1 / weights)
+    divisor = n - width if method == "REML" else n
+    active = observed[estimate].diagonal(axis1=1, axis2=2).mean(axis=1)
+    if np.any(active <= 0):
+        raise ValueError("each estimated kernel must contribute variance in the random design")
+    variable = observed[estimate] / active[:, None, None]
+    fixed_covariance = noise + np.einsum("k,kij->ij", ratios[~estimate], observed[~estimate])
+    if len(active):
+        components = np.concatenate((fixed_covariance[None], variable))
+        components /= np.linalg.norm(components.reshape(len(components), -1), axis=1)[:, None, None]
+        if method == "REML" and width:
+            contrasts = qr(fixed, mode="full")[0][:, width:]
+            components = np.einsum("kni,nj->kji", components, contrasts)
+            components = np.einsum("kjn,ni->kji", components, contrasts)
+        if np.linalg.matrix_rank(components.reshape(len(components), -1)) != len(components):
+            raise ValueError("the residual and estimated covariance components are not separately identifiable")
+    identity = np.eye(n)
+
+    def profile(parameters, *, return_fit=False):
+        covariance = fixed_covariance + np.einsum("k,kij->ij", parameters, variable)
+        factor = cho_factor(covariance, lower=True)
+        weighted_fixed = cho_solve(factor, fixed)
+        fixed_information = np.einsum("ni,nj->ij", fixed, weighted_fixed)
+        fixed_root = cho_factor(fixed_information, lower=True)
+        fixed_inverse = cho_solve(fixed_root, np.eye(width))
+        coefficients = np.einsum("ij,nj,n->i", fixed_inverse, weighted_fixed, response)
+        residual = response - np.einsum("ni,i->n", fixed, coefficients)
+        solved_residual = cho_solve(factor, residual)
+        residual_variance = float(np.dot(residual, solved_residual) / divisor)
+        if residual_variance <= np.finfo(float).tiny:
+            raise ValueError("the response must have variation after the fixed effects")
+        determinant = 2 * np.log(factor[0].diagonal()).sum()
+        if method == "REML":
+            determinant += 2 * np.log(fixed_root[0].diagonal()).sum()
+        objective = .5 * (divisor * (np.log(2 * np.pi * residual_variance) + 1) + determinant)
+
+        if return_fit:
+            selected = ratios.copy()
+            selected[estimate] = parameters / active
+            prior = np.einsum("k,kij->ij", selected, kernels)
+            effect = np.einsum("ij,nj,n->i", prior, random, solved_residual)
+            mean = offset + np.einsum("ni,i->n", fixed, coefficients)
+            conditional = mean + np.einsum("ni,i->n", random, effect)
+            return GaussianKernelFit(coefficients, residual_variance * fixed_inverse, selected,
+                                     residual_variance * selected, residual_variance, effect,
+                                     residual_variance * prior, mean, conditional, -float(objective), method)
+
+        precision = cho_solve(factor, identity)
+        if method == "REML":
+            projection = np.einsum("ni,ij->nj", weighted_fixed, fixed_inverse)
+            precision -= np.einsum("ni,mi->nm", projection, weighted_fixed)
+        trace = np.einsum("ij,kji->k", precision, variable)
+        quadratic = np.einsum("i,kij,j->k", solved_residual, variable, solved_residual)
+        return objective, .5 * (trace - quadratic / residual_variance)
+
+    parameters = np.ones(len(active))
+    if len(parameters):
+        fit = minimize(profile, parameters, jac=True, method="L-BFGS-B", bounds=[(0, None)] * len(parameters),
+                       options={"ftol": 1e-13, "gtol": 1e-8, "maxiter": 300})
+        if not fit.success:
+            raise ArithmeticError("the Gaussian covariance components did not converge")
+        parameters = fit.x
+    return profile(parameters, return_fit=True)

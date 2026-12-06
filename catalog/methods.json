@@ -424,6 +424,27 @@
       ]
     },
     {
+      "id": "coxme-lmekin",
+      "category": "clinical-modeling",
+      "priority": "P1",
+      "r_package": "coxme",
+      "r_entrypoints": ["coxme::lmekin", "coxme::coxmeMlist"],
+      "license": "LGPL-2.0-only",
+      "assessment": "compatibility_gap",
+      "python_candidates": ["statsmodels.MixedLM", "glimix_core.lmm.LMM"],
+      "gap": "statsmodels 通过核分解可拟合多个方差分量，固定效应协方差字段存在口径差。glimix-core 单核 REML 的似然归一约定不同。仓库验证了直接的已知核、相对尺度、权重和偏移入口。",
+      "validation_targets": [
+        "已知核的 ML 与 REML、相对于残差的固定尺度和零方差边界",
+        "相关中心随机斜率和交叉实验室、固定协方差以及 BLUP",
+        "权重作为残差精度、偏移进入均值、R 与 Python 候选的似然口径"
+      ],
+      "sources": [
+        {"label": "R lmekin 手册", "url": "https://search.r-project.org/CRAN/refmans/coxme/html/lmekin.html"},
+        {"label": "statsmodels 方差分量", "url": "https://www.statsmodels.org/stable/examples/notebooks/generated/variance_components.html"},
+        {"label": "glimix-core", "url": "https://pypi.org/project/glimix-core/3.1.14/"}
+      ]
+    },
+    {
       "id": "rms-clinical-modeling",
       "category": "clinical-modeling",
       "priority": "P1",

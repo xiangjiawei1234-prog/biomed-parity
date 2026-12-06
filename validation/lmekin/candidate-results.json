@@ -1,0 +1,78 @@
+{
+  "versions": {
+    "statsmodels": "0.14.6",
+    "glimix-core": "3.1.14",
+    "numpy": "2.5.5",
+    "scipy": "1.18.1"
+  },
+  "statsmodels": {
+    "ml": {
+      "beta_max_abs": 2.493538360792691e-07,
+      "kernel_scale_max_abs": 4.863688465039928e-05,
+      "residual_variance_abs": 1.4444724036888346e-06,
+      "fixed_covariance_max_abs": 9.580505234699915e-06,
+      "loglik_abs": 3.2556499718339182e-09,
+      "converged": true,
+      "random_effect_max_abs": 2.653556613552155e-06,
+      "warnings": []
+    },
+    "reml": {
+      "beta_max_abs": 1.5002229482585783e-06,
+      "kernel_scale_max_abs": 0.0003407308249254726,
+      "residual_variance_abs": 8.902853225079e-06,
+      "fixed_covariance_max_abs": 5.632202803690367e-05,
+      "loglik_abs": 1.2546445304906229e-07,
+      "converged": true,
+      "random_effect_max_abs": 1.5965296214615066e-05,
+      "warnings": []
+    },
+    "crossed": {
+      "beta_max_abs": 9.87084568082608e-07,
+      "kernel_scale_max_abs": 6.046154358507749e-05,
+      "residual_variance_abs": 5.049175013815965e-06,
+      "fixed_covariance_max_abs": 2.9132809314984243e-05,
+      "loglik_abs": 1.8461633999322657e-08,
+      "converged": true,
+      "random_effect_max_abs": 1.3621252953344154e-05,
+      "warnings": [
+        "divide by zero encountered in slogdet",
+        "invalid value encountered in slogdet",
+        "overflow encountered in slogdet"
+      ]
+    },
+    "weighted_offset": {
+      "beta_max_abs": 1.3822435690480361e-07,
+      "kernel_scale_max_abs": 1.832661058132068e-05,
+      "residual_variance_abs": 1.4309356199948553e-07,
+      "fixed_covariance_max_abs": 1.787252715346188e-05,
+      "loglik_abs": 5.540243819268653e-10,
+      "converged": true,
+      "random_effect_max_abs": 1.0511567547222267e-06,
+      "warnings": [
+        "divide by zero encountered in slogdet",
+        "invalid value encountered in slogdet",
+        "overflow encountered in slogdet"
+      ]
+    }
+  },
+  "glimix_core": {
+    "ml": {
+      "beta_max_abs": 4.1556347252225123e-10,
+      "kernel_scale_max_abs": 8.105895044074884e-08,
+      "residual_variance_abs": 2.4072988602519274e-09,
+      "fixed_covariance_max_abs": 1.4552010041413155e-08,
+      "loglik_abs": 5.684341886080802e-14,
+      "raw_loglik_difference": 5.684341886080802e-14,
+      "likelihood_adjustment": 0.0
+    },
+    "reml": {
+      "beta_max_abs": 8.203405454931811e-09,
+      "kernel_scale_max_abs": 1.8635536975786238e-06,
+      "residual_variance_abs": 4.8681761233293486e-08,
+      "fixed_covariance_max_abs": 3.346873115872562e-07,
+      "loglik_abs": 4.661160346586257e-12,
+      "raw_loglik_difference": 6.523479013262886,
+      "likelihood_adjustment": 6.523479013258232
+    }
+  }
+}
