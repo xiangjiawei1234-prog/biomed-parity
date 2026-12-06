@@ -131,6 +131,7 @@ Cox 快照 `da604d6` 完成 2,831 项实时对照，跳过 24 项绘图测试。
 | [混合 Cox 的显式随机设计](methods/coxme-covariance.md#相关斜率与交叉效应) | coxme 2.2-22 `coxmeMlist` | 相关中心随机截距及斜率、交叉实验室效应和核重排。两套环境各通过 22 项常规与复杂抽样混合 Cox 检查，含实时 R |
 | [显式随机设计的复杂抽样混合 Cox](methods/survey-mixed-cox.md) | coxme 2.2-22、svycoxme 1.0.0、survey 4.5 | 含相关中心随机斜率及交叉实验室效应的 Taylor 亚总体与整簇复制。两套环境各通过 25 项混合 Cox 检查，含实时 R |
 | [两相抽样混合 Cox](methods/survey-mixed-cox.md#两相抽样) | coxme 2.2-22、survival 3.8-6、survey 4.5 | 两相方差分量与重复记录影响量，覆盖分层单位和整簇抽样。两套环境各通过 28 项混合 Cox 和普通两相 Cox 检查，含实时 R |
+| [PPS 混合 Cox](methods/survey-mixed-cox.md#无放回-pps) | coxme 2.2-22、survival 3.8-6、survey 4.5 | 精确联合纳入概率、聚合单位影响量、两种方差和 PSU 顺序。两套环境各通过 31 项混合 Cox 检查，含实时 R |
 | [字符分类插补](methods/chained-imputation.md#字符分类变量) | mice 3.20.0 | 二分类和有序结局各 600 份插补，同时核对声明顺序、初始化和被动回调 |
 | [插补链收敛诊断](methods/chained-imputation.md#收敛诊断) | mice 3.20.0、rstan 2.32.7 | 核对四条链在 13 轮的累积自相关和折叠分链 R-hat，含常量与缺失值 |
 | [非随机缺失插补](methods/mnar-imputation.md) | mice 3.19.0 | 3 组连续和二元偏移，对照抽样均值及固定种子下偏移的作用 |

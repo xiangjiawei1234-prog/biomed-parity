@@ -16,6 +16,12 @@
 
 R 用 `coxme` 拟合，`survival::coxph` 复算条件得分残差，并用 `survey::twophase2var` 对已按单位汇总的影响量估计两相方差。与 Python 比较，总方差与两相分量的最大绝对差小于 `4e-15`，影响量最大绝对差小于 `3e-14`。 [两相 R 脚本](two-phase.R) · [参考输出](expected-two-phase.json) · [R 两相方差](https://search.r-project.org/CRAN/refmans/survey/html/twophase.html)
 
+## 无放回 PPS
+
+两个层各从 7 个 PSU 中不等概率抽取 4 个。脚本在层内枚举全部可能样本，计算精确的一阶和联合纳入概率。模型数据共 144 条记录，分析域内 120 条，包含相关斜率、交叉效应和已知风险偏移。R 在 PSU 层用 `ppsmat` 与 `ppsvar` 计算 Horvitz–Thompson 和 Yates–Grundy 方差。Python 用相同概率复算两个估计，并用逆序矩阵检查 PSU 标记。
+
+R 4.5 参考库中，直接将同一 PSU 的联合概率展开到逐患者矩阵会让患者级差分进入 Yates–Grundy 项。本例第一个系数的方差因此为 −0.243。按 PSU 汇总影响量后，R 与 Python 都得到 0.179。参考输出保留逐患者矩阵所得结果以便复核。 [PPS R 脚本](pps.R) · [参考输出](expected-pps.json) · [R PPS 设计](https://search.r-project.org/CRAN/refmans/survey/html/svydesign.html)
+
 ```sh
 export BIOMED_COXME_REFERENCE_LIB="$PWD/.r-lib/coxme-reference"
 export BIOMED_SVYCOXME_REFERENCE_LIB="$PWD/.r-lib/svycoxme-reference"

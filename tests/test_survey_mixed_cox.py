@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from biomed_parity.survey_mixed_cox import svycoxme, svycoxme_replicates, svycoxme_twophase
+from biomed_parity.survey_mixed_cox import svycoxme, svycoxme_pps, svycoxme_replicates, svycoxme_twophase
 from biomed_parity.survey_replicates import svrepdesign
 
 
@@ -16,6 +16,7 @@ RANDOM_DESIGN_SOURCE = REFERENCE.with_name("coxme_covariance") / "expected-rando
 RANDOM_DESIGN = json.loads(RANDOM_DESIGN_SOURCE.read_text())
 CROSSED = json.loads((REFERENCE / "expected-random-design.json").read_text())
 TWO_PHASE = json.loads((REFERENCE / "expected-two-phase.json").read_text())
+PPS = json.loads((REFERENCE / "expected-pps.json").read_text())
 CASES = ("taylor", "counting", "analytic", "combined", "uncombined", "stratified", "offset_taylor", "offset_replicates")
 
 
@@ -209,3 +210,41 @@ def test_two_phase_survey_mixed_cox_matches_live_r(two_phase_fits):
     reference = _live_survey_reference("two-phase.R", RANDOM_DESIGN_SOURCE)
     for name, fit in two_phase_fits.items():
         _check_two_phase(fit, reference, name)
+
+
+@pytest.fixture(scope="module")
+def pps_fits():
+    data = RANDOM_DESIGN["data"]
+    x, _, random_design = _crossed_random_design(data)
+    rows = PPS["sampled_rows"]
+    time, event, site, start, offset = (np.asarray(data[key])[rows] for key in ("time", "event", "site", "entry", "known_offset"))
+    joint = np.asarray(PPS["joint"])
+    labels = PPS["labels"]
+    options = dict(psu=site, strata=PPS["strata"], subset=PPS["in_domain"], start=start, offset=offset,
+                   random_design=random_design[rows], random_effect_ids=RANDOM_DESIGN["labels"],
+                   covariance_kernels=RANDOM_DESIGN["kernels"], kernel_scales=PPS["kernel_scales"])
+    return {
+        "HT": svycoxme_pps(time, event, x[rows], None, joint, variance="HT", **options),
+        "YG": svycoxme_pps(time, event, x[rows], None, joint[::-1, ::-1], psu_order=labels[::-1], variance="YG", **options),
+    }
+
+
+def _check_pps(fit, reference, estimator):
+    assert fit.design_df == reference["cases"][estimator]["design_df"]
+    np.testing.assert_array_equal(fit.included, reference["in_domain"])
+    np.testing.assert_allclose(fit.coefficients, reference["beta"], rtol=0, atol=1e-8)
+    np.testing.assert_allclose(fit.fit.covariance, reference["naive_covariance"], rtol=0, atol=1e-8)
+    np.testing.assert_allclose(fit.linearized, reference["influence"], rtol=0, atol=1e-8)
+    np.testing.assert_allclose(fit.covariance, reference["cases"][estimator]["covariance"], rtol=0, atol=1e-8)
+
+
+@pytest.mark.parametrize("estimator", ["HT", "YG"])
+def test_pps_survey_mixed_cox_matches_saved_r(pps_fits, estimator):
+    _check_pps(pps_fits[estimator], PPS, estimator)
+
+
+@pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="set BIOMED_R_PARITY=1")
+def test_pps_survey_mixed_cox_matches_live_r(pps_fits):
+    reference = _live_survey_reference("pps.R", RANDOM_DESIGN_SOURCE)
+    for estimator, fit in pps_fits.items():
+        _check_pps(fit, reference, estimator)

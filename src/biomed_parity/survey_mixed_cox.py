@@ -3,6 +3,7 @@
 from collections.abc import Hashable, Mapping, Sequence
 from dataclasses import dataclass, replace
 import warnings
+from typing import Literal
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
@@ -316,3 +317,76 @@ def svycoxme_twophase(
     degrees = _design_df(design_clusters, design_strata, included)
     return SurveyTwoPhaseMixedCoxFit(result, first + second, degrees, degrees - width + 1, included,
                                       linearized=linearized, phase1_covariance=first, phase2_covariance=second)
+
+
+def svycoxme_pps(
+    time: ArrayLike,
+    status: ArrayLike,
+    covariates: ArrayLike,
+    cluster: ArrayLike | None,
+    joint_inclusion: ArrayLike,
+    *,
+    psu: ArrayLike | None = None,
+    psu_order: Sequence | None = None,
+    strata: ArrayLike | None = None,
+    covariance_kernels: ArrayLike | None = None,
+    kernel_scales: Sequence[float | None] | None = None,
+    cluster_order: Sequence | None = None,
+    random_design: ArrayLike | None = None,
+    random_effect_ids: Sequence | None = None,
+    start: ArrayLike | None = None,
+    model_strata: ArrayLike | None = None,
+    subset: ArrayLike | None = None,
+    offset: ArrayLike | None = None,
+    rescale: bool = True,
+    variance: Literal["HT", "YG"] = "HT",
+    ties: str = "efron",
+) -> SurveyMixedCoxFit:
+    """Fit a mixed Cox model with one-stage PPS sampling without replacement.
+
+    Supply joint inclusion probabilities for the sampled PSUs, in sorted
+    PSU order or in ``psu_order``. The diagonal gives the first-order
+    probabilities. Without ``psu``, each model row is its own unit. Influence
+    is aggregated within a PSU before applying the HT or Yates–Grundy estimator.
+    """
+    if variance not in ("HT", "YG"):
+        raise ValueError("variance must be HT or YG")
+    if not isinstance(rescale, (bool, np.bool_)):
+        raise ValueError("rescale must be Boolean")
+    time = _numeric_vector(time, "time")
+    count = len(time)
+    psu = np.arange(count) if psu is None else psu
+    labels, group = _encode_labels(psu, psu_order, count, "psu")
+    joint = np.asarray(joint_inclusion)
+    if (joint.shape != (len(labels), len(labels)) or joint.dtype.kind not in "buif"
+            or not np.isfinite(joint).all() or np.any(joint <= 0) or np.any(joint > 1)
+            or not np.allclose(joint, joint.T, rtol=1e-12, atol=0)):
+        raise ValueError("joint_inclusion must be a symmetric probability matrix in sampled PSU order")
+    marginal = joint.diagonal().astype(float)
+    upper = np.minimum.outer(marginal, marginal)
+    lower = np.maximum(0, marginal[:, None] + marginal - 1)
+    if np.any(joint > upper * (1 + 1e-12)) or np.any(joint < lower - 1e-12):
+        raise ValueError("joint inclusion probabilities are inconsistent with the marginal probabilities")
+    strata_codes = np.zeros(count, dtype=int) if strata is None else _encode_labels(strata, None, count, "strata")[1]
+    if len(np.unique(np.column_stack((group, strata_codes)), axis=0)) != len(labels):
+        raise ValueError("each PSU must belong to one sampling stratum")
+    domain = _domain(subset, count)
+    if not domain.any():
+        raise ValueError("the domain must contain at least one record")
+    data = _SurveyMixedCoxData(time, status, covariates, cluster, covariance_kernels, kernel_scales,
+                               cluster_order, start, model_strata, ties, count, offset, random_design, random_effect_ids)
+    weights = 1 / marginal[group[domain]]
+    if rescale:
+        weights /= weights.mean()
+    result, fit_group = data.fit(domain, weights)
+    width = len(result.coefficients)
+    linearized = np.zeros((count, width))
+    linearized[domain] = data.influence(domain, weights, result, fit_group)
+    aggregate = np.zeros((len(labels), width))
+    np.add.at(aggregate, group, linearized)
+    factors = 1 - np.outer(marginal, marginal) / joint
+    if variance == "YG":
+        factors[np.diag_indices(len(labels))] -= factors.sum(axis=1)
+    covariance = np.einsum("ip,ij,jq->pq", aggregate, factors, aggregate)
+    degrees = np.unique(group[domain]).size - np.unique(strata_codes[domain]).size
+    return SurveyMixedCoxFit(result, covariance, degrees, degrees - width + 1, domain, linearized=linearized)

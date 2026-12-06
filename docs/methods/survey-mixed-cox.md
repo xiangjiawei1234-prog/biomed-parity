@@ -30,3 +30,7 @@ R 1.0.0 的重复权重入口默认将全样本权重归一到和为 1。指定 
 `svycoxme_twophase` 接收完整第一相抽样框和第二相纳入掩码 `phase2`。模型输入可按完整抽样框或第二相顺序提供。每人有多条起止记录时，用 `unit_index` 将每条模型记录映射到第一相抽样框的零基行号。`subset` 选择第二相中的分析域，域外单位在原抽样设计中的影响量取零。拟合默认将域内权重归一到均值为 1，`rescale=False` 使用原始逆纳入概率。 [R 两相抽样手册](https://search.r-project.org/CRAN/refmans/survey/html/twophase.html)
 
 `phase1_covariance` 和 `phase2_covariance` 给出两相各自的方差贡献。`linearized` 按第一相抽样框排列，重复记录先在单位内汇总。支持第一相分层有限总体、第二相分层或整簇抽样，以及相关随机斜率和交叉效应。 [两相抽样混合 Cox 基准](../../validation/survey_mixed_cox/README.md#两相抽样)
+
+## 无放回 PPS
+
+`svycoxme_pps` 用抽中 PSU 的联合纳入概率矩阵估计方差。对角线给出各 PSU 的边际纳入概率，用于模型权重。矩阵默认按排序后的 PSU 标签排列，`psu_order` 可声明其他顺序。`variance="HT"` 使用 Horvitz–Thompson 方差，`variance="YG"` 使用 Yates–Grundy 方差。每个抽中 PSU 的记录影响量先在 PSU 内汇总。支持单阶段整群、分层和亚总体。 [R 联合纳入概率接口](https://search.r-project.org/CRAN/refmans/survey/html/HR.html) · [PPS 混合 Cox 基准](../../validation/survey_mixed_cox/README.md#无放回-pps)
