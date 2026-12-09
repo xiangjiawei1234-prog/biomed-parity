@@ -4,6 +4,8 @@
 
 详见 [方法目录](../catalog/methods.json)。目录中的 `assessment` 表示调研结论，使用 `compatibility_gap` 标记同类工具与 R 的兼容性事项，`verify_existing` 标记优先实测的现成候选，`workflow_gap` 标记核查范围内缺少完整组合的流程。上游文档声明与本地验证按证据来源各自记载。
 
+2026-12-09 复核了 gsDesign 4.0.0 的 R-universe 源码 `7474926`。该构建新增精确二项重复与序贯中位数估计，并对可能非单调的拒绝域追踪整数界变化。仓库已用该构建核对中位数、重复 p 值和置信区间，对照包含零事件、重复评审与非单调接受区间。 [R-universe 手册](https://keaven.r-universe.dev/gsDesign/doc/manual.pdf) · [Python 入口与验证](methods/group-sequential-binomial-inference.md)
+
 ## 优先级
 
 | 优先级 | 安排依据 | 方法 |

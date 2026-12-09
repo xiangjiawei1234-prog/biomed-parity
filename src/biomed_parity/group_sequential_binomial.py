@@ -248,24 +248,32 @@ def _increment_masses(sizes, probability, *, reflect=False):
     return masses
 
 
-def _integer_efficacy_thresholds(masses, spend_limit, *, testing=None):
+def _integer_efficacy_path(masses, spend_limit, *, testing=None):
+    """Return the greedy bounds and the spending needed to raise each by one."""
     boundaries = np.empty(len(masses), dtype=np.intp)
     achieved = np.empty(len(masses))
+    next_spending = np.full(len(masses), np.inf)
     remaining, offset, spent = np.ones(1), 0, 0.0
     for i, increment_mass in enumerate(masses):
         mass = np.convolve(remaining, increment_mass)
         cumulative = np.cumsum(mass)
         available = max(0, spend_limit[i] - spent)
         # Keep the highest possible count outside the rejection region.
-        count = (min(int(np.searchsorted(cumulative, available, side="right")), mass.size - 1)
-                 if testing is None or testing[i] else 0)
+        enabled = testing is None or testing[i]
+        count = min(int(np.searchsorted(cumulative, available, side="right")), mass.size - 1) if enabled else 0
         boundaries[i] = offset + count - 1
+        if enabled and count < mass.size - 1:
+            next_spending[i] = spent + cumulative[count]
         if count:
             spent += cumulative[count - 1]
         achieved[i] = spent
         remaining = mass[count:]
         offset += count
-    return boundaries, achieved
+    return boundaries, achieved, next_spending
+
+
+def _integer_efficacy_thresholds(masses, spend_limit, *, testing=None):
+    return _integer_efficacy_path(masses, spend_limit, testing=testing)[:2]
 
 
 def binomial_efficacy_boundaries(

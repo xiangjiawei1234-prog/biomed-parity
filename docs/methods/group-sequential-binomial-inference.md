@@ -31,7 +31,11 @@ print(fixed.lower, fixed.upper)
 
 两组累计事件数必须非负且分别非递减。默认花费时间为累计总事件数除以 `planned_final_events`，末期超过计划值时将时间截为 1。省略计划总事件数时，最后一个已观测期次用完整预算。也可提供独立的 `spending_times`，或通过 `spending` 传入接收 `(alpha, times)` 的累计花费函数。内置支持 HSD 和 LDOF。
 
-重复 p 值采用与 gsDesign 相同的对数 α 二分法，搜索默认截于 `[1e-20, 0.9999]`。整数界随 α 变化时可能出现非单调跳变，`check=True` 会对 25 点网格内发现的跳变发出警告。仅有一期时，gsDesign 3.11.0 与 4.0.0 的重复 p 值接口可能将结果行重复一次，Python 每期返回一行。 [gsDesign 3.11.0 精确 p 值实现](https://github.com/keaven/gsDesign/blob/v3.11.0/R/binomialExactPValues.R)
+默认的 `inversion="bisection"` 对应 gsDesign 早期构建中的对数 α 二分法，搜索截于 `[1e-20, 0.9999]`。`check=True` 会对 25 点网格内发现的非单调跳变发出警告。仅有一期时，gsDesign 3.11.0 及早期 4.0.0 构建的重复 p 值接口可能将结果行重复一次，Python 每期返回一行。 [gsDesign 3.11.0 精确 p 值实现](https://github.com/keaven/gsDesign/blob/v3.11.0/R/binomialExactPValues.R)
+
+`binomial_repeated_pvalues` 和 `binomial_efficacy_confidence_intervals` 接受 `inversion="hull"`。该模式按新版 gsDesign 追踪整数界每次变化。重复 p 值取仍能接受当前计数的最大候选 α，置信区间取未拒绝概率集合的外端点。支持初始零事件、累计计数不变和重复花费时间。用一基 `final_review` 指定预算耗尽的分析期。自定义 p 值花费函数在各期的累计额须随总 α 非递减。 [新版 R p 值实现](https://github.com/keaven/gsDesign/blob/7474926c329cf1b16239425a5ffd39352afdf401/R/binomialExactPValues.R) · [新版 R 区间实现](https://github.com/keaven/gsDesign/blob/7474926c329cf1b16239425a5ffd39352afdf401/R/ciBinomialExact.R)
+
+实时对照中，第三次分析的观测值为 4/15，p 值经全路径反演为 0.5370，二分法得到 0.4666。另一个小样本例的第二期疗效下限分别为 −2.1175 和 −1.8628。疗效尺度可放大概率端点的数值误差，极端计数对照使用 `tolerance=1e-12`。 [R 对照](../../validation/group_sequential_binomial_inference/hull-intervals.R) · [参考值](../../validation/group_sequential_binomial_inference/expected-hull.json)
 
 ## 停止后的精确推断
 
@@ -94,7 +98,7 @@ print(fit.sequential.median_unbiased)
 ```sh
 R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 python -m pytest -q -W error \
   tests/test_group_sequential_binomial_inference.py tests/test_group_sequential_binomial_confidence.py \
-  tests/test_group_sequential_binomial_median.py
+  tests/test_group_sequential_binomial_median.py tests/test_group_sequential_binomial_hull.py
 ```
 
 用 `BIOMED_GSDESIGN_REFERENCE_LIB` 指定独立的 4.0.0 R 库，可在同一测试中实时调用 R 的重复与序贯置信区间入口。
