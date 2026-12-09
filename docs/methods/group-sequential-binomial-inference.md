@@ -66,7 +66,26 @@ print(result.intervals)
 # ((0.021567, 0.597104), (0.599381, 0.616403))，端点已舍入
 ```
 
-独立 R 对照枚举各期增量，并复核得分与有符号似然比的分离区间、得分并列单点、单侧反演和边界计数。离散概率使用有限样本分布，端点和几乎重合的交点受浮点分辨率限制。其他排序会改变置信集合与原计划疗效决策的对应关系。需要中位数无偏点估计时仍须另行反演。 [多阶段二项置信集合原始研究](https://hdl.handle.net/1813/8529) · [R 对照](../../validation/group_sequential_binomial_inference/confidence-sets.R) · [参考输出](../../validation/group_sequential_binomial_inference/expected-confidence-sets.json)
+独立 R 对照枚举各期增量，并复核得分与有符号似然比的分离区间、得分并列单点、单侧反演和边界计数。离散概率使用有限样本分布，端点和几乎重合的交点受浮点分辨率限制。其他排序会改变置信集合与原计划疗效决策的对应关系。 [多阶段二项置信集合原始研究](https://hdl.handle.net/1813/8529) · [R 对照](../../validation/group_sequential_binomial_inference/confidence-sets.R) · [参考输出](../../validation/group_sequential_binomial_inference/expected-confidence-sets.json)
+
+### 中位数估计
+
+`binomial_stagewise_median_estimate` 在预定停止样本空间反演各为 0.5 的两尾概率，给出二项事件概率的上下界和算术中点。六组 R 枚举覆盖早停、末期和零事件。 [停止路径对照](../../validation/group_sequential_binomial_inference/expected-terminal.json)
+
+`binomial_efficacy_median_estimates` 在每个已完成分析用总额为 0.5 的两尾花费函数反演重复界，取对数风险比尺度的中点。序贯界累计保留两侧最强证据，即使上下界交叉，中点仍有定义。双侧无界时返回 `NaN`。由于计数离散，这是近似中位数无偏估计。可用 `scale="HR"` 或默认疗效尺度 `1 - HR`。支持零事件、连续两期事件数不变、独立花费时间和一基 `final_review`。 [gsDesign 方法文档](https://keaven.r-universe.dev/gsDesign/doc/manual.pdf) · [原实现提交](https://github.com/keaven/gsDesign/commit/f12e9c75984287e269b82d37fff88153bb524e79)
+
+```python
+from biomed_parity.group_sequential_binomial_median import binomial_efficacy_median_estimates
+
+fit = binomial_efficacy_median_estimates(
+    [10, 22, 35], [2, 9, 14], allocation_ratio=2,
+    spending_times=[.25, .6, .9], final_review=3, spending="ldpocock", scale="HR",
+)
+print(fit.sequential.median_unbiased)
+# [0.116633, 0.293449, 0.312696]，已舍入
+```
+
+整数边界可能随候选事件概率非单调变化。反演逐段追踪边界跳变，保留最后一个未拒绝的概率。三期病例的末期计数为 12/26，在候选概率 0.635 时拒绝，在 0.648 时重新接受。七组用例与 gsDesign 4.0.0 的 R-universe 源码提交 `c64944c`、`7474926` 实时对照，两份 R 输出逐字节一致。 [R 对照](../../validation/group_sequential_binomial_inference/median-estimates.R) · [参考值](../../validation/group_sequential_binomial_inference/expected-median.json)
 
 ## 本地对照
 
@@ -74,7 +93,10 @@ print(result.intervals)
 
 ```sh
 R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 python -m pytest -q -W error \
-  tests/test_group_sequential_binomial_inference.py tests/test_group_sequential_binomial_confidence.py
+  tests/test_group_sequential_binomial_inference.py tests/test_group_sequential_binomial_confidence.py \
+  tests/test_group_sequential_binomial_median.py
 ```
 
 用 `BIOMED_GSDESIGN_REFERENCE_LIB` 指定独立的 4.0.0 R 库，可在同一测试中实时调用 R 的重复与序贯置信区间入口。
+
+中位数估计的实时对照用 `BIOMED_GSDESIGN_MEDIAN_REFERENCE_LIB` 指定新版 R 库。如果依赖装在另一个库中，可将该目录加到 `R_LIBS_USER`。旧参考库仍用于验证原有快照。

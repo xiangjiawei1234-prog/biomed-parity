@@ -53,11 +53,14 @@ evaluate <- function(case) {
     tails <- lapply(ordered, by_stage)
     low_tail <- path_probability(stagewise_tail(-1))
     high_tail <- path_probability(stagewise_tail(1))
-    alpha <- .025
-    confidence_lower <- if (high_tail(0) >= alpha) 0 else uniroot(function(p) high_tail(p) - alpha, c(0, 1), tol = 1e-14)$root
-    confidence_upper <- if (low_tail(1) >= alpha) 1 else uniroot(function(p) low_tail(p) - alpha, c(0, 1), tol = 1e-14)$root
+    bounds <- function(alpha) {
+        lower <- if (high_tail(0) >= alpha) 0 else uniroot(function(p) high_tail(p) - alpha, c(0, 1), tol = 1e-14)$root
+        upper <- if (low_tail(1) >= alpha) 1 else uniroot(function(p) low_tail(p) - alpha, c(0, 1), tol = 1e-14)$root
+        c(lower, upper)
+    }
+    half_tail <- bounds(.5)
     c(case, list(observed_probability = path_probability(observed)(p), stop_by_stage = by_stage(rep(TRUE, nrow(bits))),
-                 confidence = c(confidence_lower, confidence_upper),
+                 confidence = bounds(.025), median = c(half_tail, mean(half_tail)),
                  results = lapply(tails, function(tail) list(p_value = sum(tail), tail_by_stage = tail))))
 }
 cat(jsonlite::toJSON(list(R = as.character(getRversion()), cases = lapply(cases, evaluate)),

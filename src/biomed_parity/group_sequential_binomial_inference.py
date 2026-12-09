@@ -57,6 +57,15 @@ class BinomialStagewiseInterval:
     confidence_level: float
 
 
+@dataclass(frozen=True)
+class BinomialStagewiseMedian:
+    """Half-tail bounds and their midpoint on the event probability scale."""
+
+    lower: float
+    upper: float
+    median_unbiased: float
+
+
 def _terminal_score(count, size, probability, ordering):
     if ordering == "mle":
         return count / size
@@ -157,6 +166,22 @@ def binomial_terminal_pvalue(
     return BinomialTerminalPValue(float(np.clip(tail.sum(), 0., 1.)), observed_probability, total, tail, ordering)
 
 
+def _stagewise_limits(sample_sizes, lower_boundaries, upper_boundaries, stage, count, alpha, alternative):
+    def tail(probability, direction):
+        return binomial_terminal_pvalue(
+            sample_sizes, lower_boundaries, upper_boundaries, stage=stage, count=count,
+            probability=probability, direction=direction,
+        ).p_value - alpha
+
+    lower = 0.
+    if alternative != "upper" and tail(0., "upper") < 0:
+        lower = brentq(lambda probability: tail(probability, "upper"), 0., 1., xtol=5e-15)
+    upper = 1.
+    if alternative != "lower" and tail(1., "lower") < 0:
+        upper = brentq(lambda probability: tail(probability, "lower"), 0., 1., xtol=5e-15)
+    return lower, upper
+
+
 def binomial_stagewise_confidence_interval(
     sample_sizes: ArrayLike,
     lower_boundaries: ArrayLike,
@@ -176,19 +201,26 @@ def binomial_stagewise_confidence_interval(
     if alternative not in ("two-sided", "lower", "upper"):
         raise ValueError("alternative must be two-sided, lower or upper")
     alpha = (1 - confidence_level) / (2 if alternative == "two-sided" else 1)
-
-    def tail(probability, direction):
-        return binomial_terminal_pvalue(sample_sizes, lower_boundaries, upper_boundaries, stage=stage, count=count,
-                                         probability=probability, direction=direction).p_value - alpha
-
-    lower = 0.
-    if alternative != "upper" and tail(0., "upper") < 0:
-        lower = brentq(lambda probability: tail(probability, "upper"), 0., 1., xtol=5e-15)
-    upper = 1.
-    if alternative != "lower" and tail(1., "lower") < 0:
-        upper = brentq(lambda probability: tail(probability, "lower"), 0., 1., xtol=5e-15)
+    lower, upper = _stagewise_limits(
+        sample_sizes, lower_boundaries, upper_boundaries, stage, count, alpha, alternative,
+    )
     estimate = count / np.asarray(sample_sizes)[stage - 1]
     return BinomialStagewiseInterval(float(estimate), lower, upper, float(confidence_level))
+
+
+def binomial_stagewise_median_estimate(
+    sample_sizes: ArrayLike,
+    lower_boundaries: ArrayLike,
+    upper_boundaries: ArrayLike,
+    *,
+    stage: int,
+    count: int,
+) -> BinomialStagewiseMedian:
+    """Use the midpoint of the discrete stagewise half-tail bounds."""
+    lower, upper = _stagewise_limits(
+        sample_sizes, lower_boundaries, upper_boundaries, stage, count, .5, "two-sided",
+    )
+    return BinomialStagewiseMedian(lower, upper, (lower + upper) / 2)
 
 
 @dataclass(frozen=True)

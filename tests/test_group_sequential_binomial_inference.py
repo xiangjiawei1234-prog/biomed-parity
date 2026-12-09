@@ -12,6 +12,7 @@ from biomed_parity.group_sequential_binomial_inference import (
     binomial_efficacy_confidence_intervals,
     binomial_repeated_pvalues,
     binomial_stagewise_confidence_interval,
+    binomial_stagewise_median_estimate,
     binomial_terminal_pvalue,
 )
 
@@ -135,6 +136,9 @@ def _check_terminal(case):
     interval = binomial_stagewise_confidence_interval(case["sizes"], case["lower"], case["upper"],
                                                        stage=case["stage"], count=case["count"])
     np.testing.assert_allclose([interval.lower, interval.upper], case["confidence"], atol=2e-13, rtol=0)
+    median = binomial_stagewise_median_estimate(case["sizes"], case["lower"], case["upper"], stage=case["stage"],
+                                               count=case["count"])
+    np.testing.assert_allclose([median.lower, median.upper, median.median_unbiased], case["median"], atol=2e-13, rtol=0)
 
 
 @pytest.mark.parametrize("case", TERMINAL["cases"], ids=lambda case: case["id"])

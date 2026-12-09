@@ -104,6 +104,7 @@ Cox 快照 `da604d6` 完成 2,831 项实时对照，跳过 24 项绘图测试。
 | [精确二项疗效推断](methods/group-sequential-binomial-inference.md) | gsDesign 3.11.0、4.0.0 | 6 组重复和序贯 p 值及区间，5 组固定期次 Clopper–Pearson 区间 |
 | [精确二项停止排序](methods/group-sequential-binomial-inference.md#停止后的精确推断) | 独立 R 全路径枚举 | 六组停止情形，四种排序 p 值、各期尾部概率与阶段排序区间。两套环境各通过 69 项精确二项检查，含实时 R |
 | [精确二项置信集合](methods/group-sequential-binomial-inference.md#任意排序的置信集合) | 独立 R 增量枚举 | 九组停止情形，核对分离的得分及似然比区间、仅包含排序并列点的集合、单侧区间和零或全事件。两套环境各通过 89 项精确二项检查，含实时 R |
+| [精确二项中位数估计](methods/group-sequential-binomial-inference.md#中位数估计) | gsDesign 4.0.0 源码 `7474926`、独立 R 枚举 | 七组重复与序贯中位数估计，包括零事件、重复计数、非单调拒绝、不同花费与报告尺度。六组另核对阶段排序的停止中位数。两套环境各通过 101 项精确二项检查，含实时 R |
 | [精确二项花费与整数反算](methods/group-sequential-binomial-spending.md) | gsDesign 4.0.0 | 6 组第 1、4、6、8 类停止界及生存计划转换，26 个候选事件数含非单调把握度 |
 | [逻辑回归验证](methods/logistic-validation.md) | rms 8.2-1 | 3 份数据及 R 选出的 53 次固定抽样。核对 11 个性能指标 |
 | [病例加权逻辑回归验证](methods/logistic-validation.md#病例加权) | 独立 R `glm.fit`、rms 8.2-1 行为检查 | 2 组 18 次成功重拟合，11 个性能指标与区间 |
@@ -299,6 +300,7 @@ R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 .venv/bin/python -m pytest -q -W err
 | 环境变量 | 专项参考 |
 | --- | --- |
 | `BIOMED_GSDESIGN_REFERENCE_LIB` | gsDesign 4.0.0。[精确二项花费](methods/group-sequential-binomial-spending.md) |
+| `BIOMED_GSDESIGN_MEDIAN_REFERENCE_LIB` | gsDesign 4.0.0 源码 `7474926`。[精确二项中位数](methods/group-sequential-binomial-inference.md#中位数估计) |
 | `BIOMED_WLR_REFERENCE_LIB` | gsDesign2 1.2.0、npsurvSS 1.1.0。[加权 log-rank](methods/group-sequential-weighted-logrank.md) |
 | `BIOMED_MAXCOMBO_REFERENCE_LIB` | maxcombo 1.0、simtrial 1.1.0。[MaxCombo 检验](methods/maxcombo-test.md) |
 | `BIOMED_FLEXSURV_REFERENCE_LIB` | flexsurv 2.4.0。[相对生存](methods/royston-parmar-relative.md) |
