@@ -76,6 +76,8 @@ print(result.intervals)
 
 `binomial_stagewise_median_estimate` 在预定停止样本空间反演各为 0.5 的两尾概率，给出二项事件概率的上下界和算术中点。六组 R 枚举覆盖早停、末期和零事件。 [停止路径对照](../../validation/group_sequential_binomial_inference/expected-terminal.json)
 
+`binomial_terminal_confidence_set(..., confidence_level=0)` 返回使观测结果同时达到两尾各 0.5 的事件概率集合，支持四种排序。得分排序的对照只接受并列点 `2/3`。有符号似然比排序的对照在 0.50242 到 0.50255 之间出现间隙。保留这些集合端点可复核中位数反演遇到的跳变。 [R 参考值](../../validation/group_sequential_binomial_inference/expected-confidence-sets.json)
+
 `binomial_efficacy_median_estimates` 在每个已完成分析用总额为 0.5 的两尾花费函数反演重复界，取对数风险比尺度的中点。序贯界累计保留两侧最强证据，即使上下界交叉，中点仍有定义。双侧无界时返回 `NaN`。由于计数离散，这是近似中位数无偏估计。可用 `scale="HR"` 或默认疗效尺度 `1 - HR`。支持零事件、连续两期事件数不变、独立花费时间和一基 `final_review`。 [gsDesign 方法文档](https://keaven.r-universe.dev/gsDesign/doc/manual.pdf) · [原实现提交](https://github.com/keaven/gsDesign/commit/f12e9c75984287e269b82d37fff88153bb524e79)
 
 ```python

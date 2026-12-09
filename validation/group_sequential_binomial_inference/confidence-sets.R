@@ -16,7 +16,13 @@ cases <- list(
     list(id = "likelihood_all", sizes = c(4L, 9L), lower = c(0L, 2L), upper = c(4L, 7L),
          stage = 1L, count = 4L, level = .95, ordering = "signed_likelihood", alternative = "two-sided"),
     list(id = "fixed_look", sizes = 19L, lower = -1L, upper = 20L,
-         stage = 1L, count = 6L, level = .95, ordering = "signed_likelihood", alternative = "two-sided")
+         stage = 1L, count = 6L, level = .95, ordering = "signed_likelihood", alternative = "two-sided"),
+    list(id = "mle_median", sizes = c(5L, 18L), lower = c(1L, 6L), upper = c(4L, 16L),
+         stage = 1L, count = 1L, level = 0, ordering = "mle", alternative = "two-sided"),
+    list(id = "score_median_singleton", sizes = c(3L, 8L, 9L, 12L), lower = c(2L, 3L, 4L, 3L), upper = c(4L, 6L, 10L, 6L),
+         stage = 4L, count = 8L, level = 0, ordering = "score", alternative = "two-sided"),
+    list(id = "likelihood_median", sizes = c(11L, 26L, 40L), lower = c(8L, 7L, 6L), upper = c(12L, 21L, 10L),
+         stage = 1L, count = 6L, level = 0, ordering = "signed_likelihood", alternative = "two-sided")
 )
 
 evaluate <- function(case) {

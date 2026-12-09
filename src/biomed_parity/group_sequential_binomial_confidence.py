@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from math import comb
+from numbers import Real
 from typing import Literal
 
 import numpy as np
@@ -15,6 +16,7 @@ from .group_sequential_binomial_inference import (
     _terminal_plan,
     _terminal_score,
     binomial_stagewise_confidence_interval,
+    binomial_stagewise_median_estimate,
 )
 
 
@@ -187,12 +189,21 @@ def binomial_terminal_confidence_set(
     The one-sided alternatives impose the corresponding lower or upper bound.
     The two-sided set allocates equal error to both tails. Components can include
     a singleton at an ordering tie. At zero and one, the null distribution is
-    deterministic. Computation uses the planned terminal sample space.
+    deterministic. A zero two-sided confidence level gives the set of null
+    probabilities at which the observed outcome is a median of the ranking.
     """
-    confidence_level = _open_probability(confidence_level, "confidence_level")
     if alternative not in ("two-sided", "lower", "upper"):
         raise ValueError("alternative must be two-sided, lower or upper")
+    median = (alternative == "two-sided" and isinstance(confidence_level, Real)
+              and not isinstance(confidence_level, (bool, np.bool_)) and confidence_level == 0)
+    confidence_level = 0. if median else _open_probability(confidence_level, "confidence_level")
     if ordering == "stagewise":
+        if median:
+            bounds = binomial_stagewise_median_estimate(
+                sample_sizes, lower_boundaries, upper_boundaries, stage=stage, count=count,
+            )
+            estimate = count / np.asarray(sample_sizes)[stage - 1]
+            return BinomialTerminalConfidenceSet(float(estimate), ((bounds.lower, bounds.upper),), 0., ordering)
         interval = binomial_stagewise_confidence_interval(
             sample_sizes, lower_boundaries, upper_boundaries, stage=stage, count=count,
             confidence_level=confidence_level, alternative=alternative,

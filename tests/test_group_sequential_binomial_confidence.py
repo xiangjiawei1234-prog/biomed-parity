@@ -7,7 +7,7 @@ import subprocess
 
 import numpy as np
 import pytest
-from scipy.stats import binomtest
+from scipy.stats import beta, binomtest
 
 from biomed_parity.group_sequential_binomial_confidence import (
     _bernstein_roots,
@@ -29,7 +29,7 @@ def _check(case):
     assert result.ordering == case["ordering"]
     assert result.estimate == case["count"] / np.atleast_1d(case["sizes"])[case["stage"] - 1]
     np.testing.assert_allclose(result.intervals, case["intervals"], rtol=0, atol=2e-12)
-    if case["id"] == "score_singleton":
+    if case["id"] in ("score_singleton", "score_median_singleton"):
         assert result.intervals == ((2 / 3, 2 / 3),)
 
 
@@ -51,6 +51,15 @@ def test_fixed_look_reduces_to_clopper_pearson(ordering):
     result = binomial_terminal_confidence_set([19], [-1], [20], stage=1, count=6, ordering=ordering)
     expected = binomtest(6, 19).proportion_ci()
     np.testing.assert_allclose(result.intervals, [(expected.low, expected.high)], rtol=0, atol=2e-12)
+
+
+@pytest.mark.parametrize("ordering", ORDERINGS)
+def test_fixed_look_median_set_contains_the_two_beta_medians(ordering):
+    result = binomial_terminal_confidence_set([19], [-1], [20], stage=1, count=6, ordering=ordering,
+                                              confidence_level=0)
+    expected = [(beta.ppf(.5, 6, 14), beta.ppf(.5, 7, 13))]
+    assert result.confidence_level == 0
+    np.testing.assert_allclose(result.intervals, expected, rtol=0, atol=2e-12)
 
 
 @pytest.mark.parametrize("ordering", ORDERINGS)

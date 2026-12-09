@@ -127,6 +127,49 @@
       "intervals": [
         [0.12576063587298331, 0.56550156884615088]
       ]
+    },
+    {
+      "id": "mle_median",
+      "sizes": [5, 18],
+      "lower": [1, 6],
+      "upper": [4, 16],
+      "stage": 1,
+      "count": 1,
+      "level": 0,
+      "ordering": "mle",
+      "alternative": "two-sided",
+      "intervals": [
+        [0.15064795403668102, 0.32167923993377179]
+      ]
+    },
+    {
+      "id": "score_median_singleton",
+      "sizes": [3, 8, 9, 12],
+      "lower": [2, 3, 4, 3],
+      "upper": [4, 6, 10, 6],
+      "stage": 4,
+      "count": 8,
+      "level": 0,
+      "ordering": "score",
+      "alternative": "two-sided",
+      "intervals": [
+        [0.66666666666666563, 0.66666666666666763]
+      ]
+    },
+    {
+      "id": "likelihood_median",
+      "sizes": [11, 26, 40],
+      "lower": [8, 7, 6],
+      "upper": [12, 21, 10],
+      "stage": 1,
+      "count": 6,
+      "level": 0,
+      "ordering": "signed_likelihood",
+      "alternative": "two-sided",
+      "intervals": [
+        [0.50144721659450409, 0.50242181982104395],
+        [0.50254555411804325, 0.59099538884095404]
+      ]
     }
   ]
 }
