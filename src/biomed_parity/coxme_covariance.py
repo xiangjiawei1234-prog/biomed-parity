@@ -36,6 +36,7 @@ class CoxCovarianceFit:
     offset: NDArray[np.float64] | None = None
     refinement: CoxLaplaceRefinement | None = None
     baseline: tuple[CoxCovarianceBaseline, ...] = ()
+    joint_covariance: NDArray[np.float64] | None = None
 
     @property
     def risk_linear_predictor(self) -> NDArray[np.float64]:
@@ -57,14 +58,17 @@ class CoxCovarianceFit:
         strata: ArrayLike | None = None,
         offset: ArrayLike = 0.,
         entry: ArrayLike | None = None,
+        confidence_level: float | None = None,
     ) -> CoxCovariancePrediction:
         """Predict conditional on the requested fitted random effects.
 
         Specify one cluster label or random design row per profile. The default
         random contribution is zero. Entry conditions survival on reaching the
-        supplied follow-up time. Outputs have profiles on rows and times on columns.
+        supplied follow-up time. Set confidence_level for model-based pointwise
+        log-minus-log intervals with the fitted kernel scales held fixed.
+        Outputs have profiles on rows and times on columns.
         """
-        return _predict_survival(self, times, covariates, cluster, random_design, strata, offset, entry)
+        return _predict_survival(self, times, covariates, cluster, random_design, strata, offset, entry, confidence_level)
 
     def predict_marginal_survival(
         self,
@@ -273,7 +277,7 @@ def _fit_covariance_design(time, event, covariates, random_design, labels, covar
                 )
             return CoxCovarianceFit(beta[:dimension], joint_inverse[:dimension, :dimension], labels, beta[dimension:],
                                     current_scales, covariance, linear, integrated, partial, penalized, null, offset,
-                                    refinement, baseline)
+                                    refinement, baseline, joint_inverse)
         return -integrated
 
     parameters = np.zeros(estimate.sum())

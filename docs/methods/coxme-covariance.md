@@ -57,6 +57,12 @@ print(prediction.survival)
 
 本机 coxme 2.2-22 的 `predict.coxme` 在传入 `newdata` 时返回错误。R 对照将拟合所得对数风险传入 `survival::coxph` 的固定偏移，在各层通过 `survfit` 核对累计基线风险和新数据条件生存。两组案例覆盖 Breslow、加权 Efron、开放左进入、分层与新行偏移。 [R 生存预测手册](https://cran.r-project.org/web/packages/survival/refman/survival.html) · [本地参考](../../validation/coxme_covariance/laplace-expected.json)
 
+### 条件生存的逐点区间
+
+在 `predict_survival` 传入 `confidence_level=.90` 可得到累计风险标准误 `cumulative_hazard_se`、生存概率标准误 `survival_se` 和生存区间 `lower`、`upper`。区间采用 log-minus-log 变换。给定入组时间时，风险增量和基线方差累加事件区间 \((L,t]\) 内的贡献，系数误差使用该区间的联合风险梯度。无风险增量的时刻输出生存 1 和零标准误。
+
+`fit.joint_covariance` 给出固定系数和已拟合随机效应的联合惩罚信息矩阵的逆，列顺序为固定效应后接随机效应。逐点区间使用该协方差与基线风险方差，条件于已拟合的核尺度。对于给定入组时间的相关截距模型和加权分层随机斜率模型，R 的 `coxsurv.fit` 采用同一建模口径，从计数过程预测区间计算标准误和区间端点。 [R 累计风险方差公式](https://github.com/therneau/survival/blob/master/R/coxsurvfit.R) · [R 并列事件计算](https://github.com/therneau/survival/blob/master/R/agsurv.R) · [本地验证脚本](../../validation/coxme_covariance/laplace-refinement.R)
+
 ## 边际生存
 
 `fit.predict_marginal_survival` 按拟合的高斯随机效应分布积分，返回个体协变量和分层给定时的人群生存。必须提供一种随机效应方差来源。`cluster` 选取已拟合簇的方差，`random_design` 按拟合协方差计算该行随机效应组合的方差，`random_variance` 可直接指定方差或逐行给定方差。方差为零时使用固定效应曲线。

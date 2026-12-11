@@ -41,7 +41,8 @@ evaluate <- function(entry_model) {
     loss <- function(par) -partial(par[1], par[-1]) + drop(crossprod(par[-1], precision %*% par[-1])) / 2
     fit <- optim(rep(0, q + 1), loss, method = "BFGS", control = list(reltol = 1e-14))
     stopifnot(fit$convergence == 0L)
-    random_information <- optimHess(fit$par, loss, control = list(ndeps = rep(1e-4, q + 1)))[-1, -1, drop = FALSE]
+    information <- optimHess(fit$par, loss, control = list(ndeps = rep(1e-4, q + 1)))
+    random_information <- information[-1, -1, drop = FALSE]
     approximate <- -fit$value - sum(log(diag(chol(covariance)))) - sum(log(diag(chol(random_information))))
     # For two random intercepts the common shift cancels, leaving a scalar
     # normal integral in the contrast. The explicit slope is scalar already.
@@ -71,6 +72,26 @@ evaluate <- function(entry_model) {
         curve <- curves[[as.character(profile$stratum[i])]]
         pmax(0, hazard_at(curve, times) - hazard_at(curve, profile$entry[i])) * exp(profile_eta[i])
     }, numeric(length(times))))
+    # The R survival kernel accepts the inverse joint penalized information.
+    # Each new profile uses one counting-process interval starting at its entry.
+    joint <- solve(information)
+    interval_curves <- survival::coxsurv.fit(
+        ctype = if (entry_model) 2 else 1, stype = 2, se.fit = TRUE, varmat = joint, cluster = NULL,
+        y = survival::Surv(start, stop, event), x = cbind(x, z), wt = weight, risk = exp(reference$eta),
+        position = NULL, strata = stratum, oldid = NULL,
+        y2 = survival::Surv(profile$entry, rep(max(times) + 1, nrow(profile)), rep(0, nrow(profile))),
+        x2 = cbind(profile$x, profile_z), risk2 = exp(profile_eta), strata2 = factor(profile$stratum),
+        id2 = seq_len(nrow(profile)), unlist = FALSE
+    )
+    intervals <- lapply(interval_curves, function(curve) {
+        i <- 1L + findInterval(times, curve$time)
+        h <- c(0, curve$cumhaz)[i]
+        se <- c(0, curve$std.err)[i]
+        stopifnot(all(is.finite(se)))
+        surv <- exp(-h)
+        bounds <- survival:::survfit_confint(surv, se, logse = TRUE, conf.type = "log-log", conf.int = .90)
+        list(cumulative = h, hazard_se = se, survival_se = surv * se, lower = bounds$lower, upper = bounds$upper)
+    })
     v <- rowSums((profile_z %*% covariance) * profile_z)
     marginal_eta <- profile$x * fit$par[1] + profile$offset
     marginal <- t(vapply(seq_len(nrow(profile)), function(i) {
@@ -90,7 +111,8 @@ evaluate <- function(entry_model) {
     }))
     prediction <- list(times = times, profiles = as.list(profile), z = unname(profile_z), eta = profile_eta,
                        cumulative = unname(cumulative), survival = unname(exp(-cumulative)), baseline = baseline,
-                       marginal = unname(marginal), variance = v)
+                       marginal = unname(marginal), variance = v, joint_covariance = unname(joint),
+                       intervals = unname(intervals))
     package <- NULL
     if (!entry_model && requireNamespace("coxme", quietly = TRUE)) {
         input <- data.frame(time = stop, event = event, x = x, site = factor(group))

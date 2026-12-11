@@ -1,6 +1,6 @@
 """Baseline hazards and survival prediction for fitted mixed Cox models."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 from math import exp, expm1, log
 from numbers import Integral
@@ -10,6 +10,7 @@ from numpy.typing import NDArray
 from scipy.integrate import quad
 from scipy.special import logsumexp, roots_hermitenorm, wrightomega
 
+from ._coxme_uncertainty import _BaselineMoments, _curve_intervals, _event_moments
 from ._survival_inputs import _numeric_vector
 
 
@@ -20,6 +21,7 @@ class CoxCovarianceBaseline:
     stratum: object
     times: NDArray[np.float64]
     log_cumulative_hazard: NDArray[np.float64]
+    _moments: _BaselineMoments | None = field(default=None, repr=False)
 
     @property
     def cumulative_hazard(self) -> NDArray[np.float64]:
@@ -30,30 +32,46 @@ class CoxCovarianceBaseline:
         position = np.searchsorted(self.times, times, side="right")
         return np.r_[-np.inf, self.log_cumulative_hazard][position]
 
+    def _between(self, times, entry):
+        after = np.broadcast_to(self._at(times), (len(entry), len(times)))
+        before = self._at(entry)
+        result = _interval_log_hazard(after, before)
+        if self._moments is not None:
+            stops = np.searchsorted(self.times, times, side="right")
+            starts = np.searchsorted(self.times, entry, side="right")
+            short = (stops > starts[:, None]) & (after <= before[:, None] + 1e-3)
+            for row, column in zip(*np.nonzero(short)):
+                result[row, column] = logsumexp(self._moments.log_jumps[starts[row]:stops[column]])
+        return result
+
 
 @dataclass(frozen=True)
 class CoxCovariancePrediction:
-    """Conditional survival and cumulative hazard for each profile and time."""
+    """Survival and cumulative hazard for each profile and time."""
 
     times: NDArray[np.float64]
     survival: NDArray[np.float64]
     cumulative_hazard: NDArray[np.float64]
     linear_predictor: NDArray[np.float64]
+    cumulative_hazard_se: NDArray[np.float64] | None = None
+    survival_se: NDArray[np.float64] | None = None
+    lower: NDArray[np.float64] | None = None
+    upper: NDArray[np.float64] | None = None
 
 
 def _fit_baseline(time, eta, risk_sets, labels, ties):
     baseline = []
     for label, risk in zip(labels, risk_sets, strict=True):
         log_risk = eta[risk.order, None] + np.log(risk.weights[:, None])
-        indices, increments = [], []
-        for index, deaths, log_denominators in risk.event_log_denominators(log_risk, ties):
-            indices.append(risk.order[risk.starts[index]])
-            total = risk.weights[deaths].sum()
-            increments.append(np.log(total) + logsumexp(-log_denominators[:, 0]) - np.log(len(log_denominators)))
-        baseline.append(CoxCovarianceBaseline(
-            label, time[np.array(indices[::-1], dtype=np.intp)],
-            np.logaddexp.accumulate(np.asarray(increments[::-1], dtype=float)),
-        ))
+        jumps = list(_event_moments(risk, log_risk, ties))[::-1]
+        indices, log_jumps, log_variances, means = zip(*jumps) if jumps else ((), (), (), ())
+        log_jumps = np.asarray(log_jumps, dtype=float)
+        log_cumulative = np.logaddexp.accumulate(log_jumps)
+        moments = _BaselineMoments.from_jumps(
+            log_jumps, np.asarray(log_variances, dtype=float),
+            np.asarray(means).reshape(-1, risk.design.shape[1]), log_cumulative,
+        )
+        baseline.append(CoxCovarianceBaseline(label, time[np.asarray(indices, dtype=np.intp)], log_cumulative, moments))
     return tuple(baseline)
 
 
@@ -101,7 +119,7 @@ def _profiles(fit, times, covariates, strata, offset, entry):
         strata = fit.baseline[0].stratum
     codes = _profile_codes(strata, tuple(base.stratum for base in fit.baseline), size, "strata")
     left = None if entry is None else _profile_vector(entry, size, "entry")
-    return grid, eta, codes, left
+    return grid, x, eta, codes, left
 
 
 def _interval_log_hazard(after, before):
@@ -112,30 +130,38 @@ def _interval_log_hazard(after, before):
     return increment
 
 
-def _predict_survival(fit, times, covariates, cluster, random_design, strata, offset, entry):
+def _predict_survival(fit, times, covariates, cluster, random_design, strata, offset, entry, level):
     if cluster is not None and random_design is not None:
         raise ValueError("cluster and random_design are alternative descriptions of the random contributions")
-    grid, eta, codes, left = _profiles(fit, times, covariates, strata, offset, entry)
+    grid, x, eta, codes, left = _profiles(fit, times, covariates, strata, offset, entry)
     size = len(eta)
+    random_codes = z = None
     if cluster is not None:
-        eta += fit.random_effects[_profile_codes(cluster, fit.cluster_ids, size, "cluster")]
+        random_codes = _profile_codes(cluster, fit.cluster_ids, size, "cluster")
+        eta += fit.random_effects[random_codes]
     if random_design is not None:
         z = _profile_design(random_design, len(fit.random_effects), "random_design", size)
         eta += np.einsum("ij,j->i", z, fit.random_effects)
     if not np.isfinite(eta).all():
         raise ValueError("profiles must give finite log-risk predictors")
-    log_hazard = np.empty((size, len(grid)))
+    log_baseline = np.empty((size, len(grid)))
     for code in np.unique(codes):
         rows = codes == code
         base = fit.baseline[code]
-        after = np.broadcast_to(base._at(grid), (rows.sum(), len(grid)))
-        if left is not None:
-            after = _interval_log_hazard(after, base._at(left[rows]))
-        log_hazard[rows] = after + eta[rows, None]
+        log_baseline[rows] = base._at(grid) if left is None else base._between(grid, left[rows])
+    log_hazard = log_baseline + eta[:, None]
     with np.errstate(over="ignore", under="ignore"):
         cumulative = np.exp(log_hazard)
         survival = np.exp(-cumulative)
-    return CoxCovariancePrediction(grid, survival, cumulative, eta)
+    if level is None:
+        return CoxCovariancePrediction(grid, survival, cumulative, eta)
+    if z is None:
+        z = np.zeros((size, len(fit.random_effects)))
+        if random_codes is not None:
+            z[np.arange(size), random_codes] = 1.
+    intervals = _curve_intervals(fit, grid, codes, left, np.column_stack((x, z)),
+                                 log_baseline, log_hazard, level)
+    return CoxCovariancePrediction(grid, survival, cumulative, eta, *intervals)
 
 
 @lru_cache(maxsize=8)
@@ -215,7 +241,7 @@ def _predict_marginal_survival(fit, times, covariates, variance, cluster, random
         raise ValueError("provide exactly one of random_variance, cluster or random_design")
     if not isinstance(order, Integral) or isinstance(order, (bool, np.bool_)) or order < 1:
         raise ValueError("quadrature_order must be a positive integer")
-    grid, eta, codes, left = _profiles(fit, times, covariates, strata, offset, entry)
+    grid, _, eta, codes, left = _profiles(fit, times, covariates, strata, offset, entry)
     size = len(eta)
     if cluster is not None:
         indices = _profile_codes(cluster, fit.cluster_ids, size, "cluster")
@@ -234,9 +260,7 @@ def _predict_marginal_survival(fit, times, covariates, variance, cluster, random
         fixed = (codes == code) & (variance == 0)
         random = (codes == code) & (variance > 0)
         if fixed.any():
-            hazard = np.broadcast_to(base._at(grid), (fixed.sum(), len(grid)))
-            if left is not None:
-                hazard = _interval_log_hazard(hazard, base._at(left[fixed]))
+            hazard = base._at(grid) if left is None else base._between(grid, left[fixed])
             with np.errstate(over="ignore", under="ignore"):
                 cumulative[fixed] = np.exp(hazard + eta[fixed, None])
         if random.any():

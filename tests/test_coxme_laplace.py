@@ -1,3 +1,4 @@
+from dataclasses import replace
 import json
 import os
 from pathlib import Path
@@ -7,7 +8,8 @@ import numpy as np
 import pytest
 
 from biomed_parity._cox import _RiskSets
-from biomed_parity._coxme_survival import _marginal_log_survival
+from biomed_parity._coxme_survival import CoxCovarianceBaseline, _marginal_log_survival
+from biomed_parity._coxme_uncertainty import _BaselineMoments, _event_moments
 from biomed_parity.coxme_covariance import coxme_covariance, coxme_covariance_design
 
 
@@ -115,6 +117,31 @@ def _check_marginal_probes(probes):
                                probes["log_survival"], atol=2e-10, rtol=0)
 
 
+def _check_intervals(case):
+    fit = _fit(case)
+    reference = case["prediction"]
+    profile = reference["profiles"]
+    x = np.asarray(profile["x"])[:, None]
+    options = dict(offset=profile["offset"], entry=profile["entry"])
+    if case["id"] == "entry_weighted_efron":
+        options.update(strata=profile["stratum"], random_design=reference["z"])
+    else:
+        options["cluster"] = profile["group"]
+    predicted = fit.predict_survival(reference["times"], x, confidence_level=.90, **options)
+    np.testing.assert_allclose(fit.joint_covariance, reference["joint_covariance"], atol=3e-7, rtol=0)
+    np.testing.assert_array_equal(fit.joint_covariance[:1, :1], fit.covariance)
+    for feature, name, tolerance in (
+        ("cumulative_hazard", "cumulative", 9e-8), ("cumulative_hazard_se", "hazard_se", 4e-8),
+        ("survival_se", "survival_se", 7e-9), ("lower", "lower", 2e-8), ("upper", "upper", 2e-8),
+    ):
+        np.testing.assert_allclose(getattr(predicted, feature), [row[name] for row in reference["intervals"]],
+                                   atol=tolerance, rtol=0)
+    narrower = fit.predict_survival(reference["times"], x, confidence_level=.80, **options)
+    assert np.all(predicted.lower <= narrower.lower)
+    assert np.all(predicted.upper >= narrower.upper)
+    assert fit.predict_survival(reference["times"], x, **options).survival_se is None
+
+
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case["id"])
 def test_laplace_refinement_matches_r_quadrature(case):
     _check(case)
@@ -132,6 +159,11 @@ def test_marginal_mixed_cox_survival_matches_r_normal_integral(case):
 
 def test_log_survival_stays_finite_when_probability_underflows():
     _check_marginal_probes(EXPECTED["marginal_probes"])
+
+
+@pytest.mark.parametrize("case", CASES, ids=lambda case: case["id"])
+def test_conditional_survival_intervals_match_r_counting_process_curves(case):
+    _check_intervals(case)
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case["id"])
@@ -161,6 +193,7 @@ def test_laplace_refinement_matches_live_r():
         _check(case)
         _check_survival(case)
         _check_marginal(case)
+        _check_intervals(case)
     _check_marginal_probes(expected["marginal_probes"])
 
 
@@ -173,6 +206,22 @@ def test_dominant_risk_is_excluded_until_its_open_entry():
     risks = _RiskSets.build(np.array([1., 2., 3.]), np.array([True, False, False]),
                             np.array([[0.], [0.], [1.]]), np.ones(3), np.arange(3), entry=np.array([0., 0., 1.]))
     np.testing.assert_allclose(risks.log_likelihood_many(np.array([[0.], [10000.]]), "efron"), -np.log(2))
+    log_risk = np.array([[10000.], [0.], [0.]])
+    _, log_jump, log_variance, mean = next(_event_moments(risks, log_risk, "efron"))
+    np.testing.assert_allclose([log_jump, log_variance, *mean], [-np.log(2), -np.log(4), 0])
+
+
+def test_conditional_interval_preserves_small_hazard_after_large_early_jump():
+    fit = _fit(CASES[0])
+    log_jumps = np.array([50., 0.])
+    log_cumulative = np.logaddexp.accumulate(log_jumps)
+    moments = _BaselineMoments.from_jumps(log_jumps, 2 * log_jumps,
+                                          np.zeros((2, len(fit.joint_covariance))), log_cumulative)
+    fit = replace(fit, baseline=(CoxCovarianceBaseline(0, np.array([1., 2.]), log_cumulative, moments),))
+    result = fit.predict_survival([1, 2, 3], [[0]], entry=1, confidence_level=.95)
+    np.testing.assert_array_equal(result.cumulative_hazard, [[0, 1, 1]])
+    np.testing.assert_array_equal(result.cumulative_hazard_se, [[0, 1, 1]])
+    np.testing.assert_allclose(result.survival_se, np.exp(-1) * np.array([[0, 1, 1]]))
 
 
 def test_censor_only_stratum_predicts_survival_one():
