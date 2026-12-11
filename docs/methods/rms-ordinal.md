@@ -44,7 +44,7 @@ rms 8.2-1 的 `orm` 拟合使用公式偏移。在本地对照中，`predict.orm
 
 公式 `Ocens(lower, upper) ~ age + treatment` 会在删除缺失行后建立支持区间。用 `y_precision` 设置用于数值区间编码的舍入位数，也可以用 `levels` 指定支持集。以 `censoring_convention="rms_8.2-1"` 复现该包的公式结果时，只有精确与右删失观测的资料沿用 Kaplan–Meier 快捷编码，混合删失资料复现该版本的额外阈值移动。两组 R 对照同时检查缺失行、合并尾部、区间支持、系数、协方差和新数据概率。 [R 删失公式对照](../../validation/rms_ordinal/formula-censoring.R)
 
-组内相关或重复测量的结局可使用 [簇随机效应模型](rms-ordinal-mixed.md)。
+组内相关或重复测量的结局可在同一公式中使用 `cluster(site)`。 [簇随机效应模型](rms-ordinal-mixed.md)
 
 传入 `upper` 后，`y` 是每行的下界，`upper` 是上界。两端有限时纳入两端对应的级别。数值左删失使用 `(-inf, b)`，右删失使用 `(a, inf)`，有限端点按开放区间解释。可用 `levels` 明确指定数值支持集；省略时使用精确观测值作为支持。字符串结局支持有限区间，可传入顺序明确的 `levels`。
 

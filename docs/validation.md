@@ -126,6 +126,7 @@ Cox 快照 `da604d6` 完成 2,831 项实时对照，跳过 24 项绘图测试。
 | [有序删失公式](methods/rms-ordinal.md#删失或只观察到区间的结局) | rms 8.2-1 公开 `orm(Ocens(...))` | 两组，包括纯右删失与混合删失。核对自动支持、缺失行、拟合、协方差及新数据；两套环境各通过 36 项相关与目录检查 |
 | [有序删失自动支持](methods/ordinal-censoring.md) | rms 8.2-1、独立 R 拟合 | 6 组支持编码，含右删失尾部、区间合并、无精确值及两种回归端点口径 |
 | [有序模型簇随机效应](methods/rms-ordinal-mixed.md) | rms 8.2-1、独立 R 积分 | 7 组五链接边际拟合，含带符号混合尺度、权重、高方差、小簇与模型预测 |
+| [有序簇模型公式](methods/rms-ordinal-mixed.md#公式接口) | rms 8.2-1 的 `orm`、R Gauss–Hermite 积分 | 普通随机截距和负第二尺度两组，核对遗漏行、带偏移的拟合和两类预测。两套环境各通过 112 项有序回归、公式和目录检查 |
 | [惩罚网格及连续优化](methods/rms-penalty.md) 与 [连续选择](methods/rms-penalty-optimization.md) | rms 8.2-1、独立 R 优化 | 7 组 38 个网格点与 6 组连续案例，含权重、偏移量、目标自由度和 Gray 协方差 |
 | [按变量组快速向后筛选](methods/rms-fastbw.md) | rms 8.2-1、R `lm.fit` | 8 组及 22 个筛选步骤，含 9 次 OLS 直接重拟合 |
 | [重采样内的变量筛选](methods/rms-backward-validation.md) | rms 8.2-1 | 36 次重抽样、11 次仅截距模型，核对保留组、指标和区间 |

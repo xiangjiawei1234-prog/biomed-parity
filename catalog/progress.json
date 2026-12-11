@@ -233,6 +233,7 @@
         "orm 的 Ocens 删失公式、缺失端点筛选、自动支持与两种 R 端点路径",
         "Ocens2ord 的自动支持区间、Turnbull 质量、零质量合并、KM 尾部类别及与有序拟合的集成",
         "orm 的簇随机截距及带符号的混合尺度，含自适应 Gauss–Hermite 积分、五种链接、删失和边际预测",
+        "orm 的 cluster 与 mix_re 簇公式，含缺失行、含偏移的边际与条件预测",
         "二元 lrm 病例权重、归一化权重、logit 偏移量及仅截距拟合",
         "pentrace 二元惩罚网格、病例权重、偏移量、信息准则和 Gray 协方差",
         "标量或命名惩罚连续优化，及按标量或比例路径反解目标有效自由度",
@@ -251,13 +252,14 @@
         "validation/rms_ordinal/formula-censoring-expected.json",
         "docs/methods/ordinal-censoring.md",
         "docs/methods/rms-ordinal-mixed.md",
+        "validation/rms_ordinal_mixed/formula-expected.json",
         "docs/methods/rms-penalty.md",
         "docs/methods/rms-penalty-optimization.md",
         "docs/methods/rms-fastbw.md",
         "docs/methods/rms-backward-validation.md"
       ],
       "remaining": [
-        "有序簇模型公式、受限交互和簇模型拟合优度检验，列线图分页和重采样区间",
+        "有序回归受限交互和簇模型拟合优度检验，列线图分页和重采样区间",
         "联合病例权重或整群抽样的变量筛选、偏移量验证、其他结局"
       ]
     },

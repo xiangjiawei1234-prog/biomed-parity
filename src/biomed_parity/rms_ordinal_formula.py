@@ -12,12 +12,13 @@ from numpy.typing import ArrayLike, NDArray
 from ._survival_formula_expression import _COLUMN_TERM, _compile_expression, _evaluate_expression, _referenced_columns
 from .ordinal_censoring import encode_censored_ordinal
 from .rms_ordinal import OrdinalRegressionFit, fit_ordinal
+from .rms_ordinal_mixed import ClusteredOrdinalFit, fit_clustered_ordinal
 from .splines import RestrictedCubicSpline, fit_restricted_cubic_spline
 from .survival_formula import _label, _missing, _model_terms, _numeric, _row_indices, _split
 
 
 _TRANSFORM = re.compile(r"(asis|catg|factor|scored|pol|lsp|rcs)\s*\((.*)\)", re.DOTALL)
-_OFFSET = re.compile(r"offset\s*\((.*)\)", re.DOTALL)
+_SPECIAL = re.compile(r"(offset|cluster|mix_re)\s*\((.*)\)", re.DOTALL)
 _CENSORED = re.compile(r"(?:rms::)?Ocens\s*\((.*)\)", re.DOTALL)
 
 
@@ -210,14 +211,36 @@ class _OrdinalDesign:
         return design, offset
 
 
+def _formula_specials(terms):
+    groups = []
+    special = {"offset": [], "cluster": [], "mix_re": []}
+    for term in terms:
+        matches = [match for part in term if (match := _SPECIAL.fullmatch(part))]
+        if not matches:
+            groups.append(term)
+        elif len(term) != 1:
+            raise ValueError("offset, cluster and mix_re must be additive terms")
+        else:
+            name, expression = matches[0].groups()
+            special[name].append(expression)
+    if len(special["cluster"]) > 1 or len(special["mix_re"]) > 1:
+        raise ValueError("a formula can contain at most one cluster and one mix_re term")
+    cluster, = special["cluster"] or [None]
+    mixture, = special["mix_re"] or [None]
+    if mixture is not None and cluster is None:
+        raise ValueError("mix_re requires a cluster term")
+    return groups, tuple(special["offset"]), cluster, mixture
+
+
 @dataclass(frozen=True)
 class OrdinalFormulaFit:
     """Fitted regression and its reproducible model-matrix encoder."""
 
-    fit: OrdinalRegressionFit
+    fit: OrdinalRegressionFit | ClusteredOrdinalFit
     used_rows: NDArray[np.intp]
     omitted_rows: NDArray[np.intp]
     _design: _OrdinalDesign
+    _mixture: str | None = None
 
     @property
     def columns(self) -> tuple[str, ...]:
@@ -227,21 +250,37 @@ class OrdinalFormulaFit:
         """Transform new data using the training levels, knots and term order."""
         return self._design.encode(_Columns(data))[0]
 
-    def _predict(self, data, prediction):
-        design, offset = self._design.encode(_Columns(data))
-        keep = ~(np.isnan(design).any(axis=1) | np.isnan(offset))
-        predicted = prediction(design[keep], offset=offset[keep])
+    def _predict(self, data, prediction, latent):
+        rows = _Columns(data)
+        design, offset = self._design.encode(rows)
+        missing = np.isnan(design).any(axis=1) | np.isnan(offset)
+        extra = {}
+        if self._mixture is not None:
+            value = rows.expression(self._mixture)
+            mixture = _numeric(value.data, np.ma.getmaskarray(value), self._mixture)
+            extra["mixture"] = mixture
+            missing |= np.isnan(mixture)
+        if latent is not None:
+            if not isinstance(self.fit, ClusteredOrdinalFit):
+                raise ValueError("latent predictions require a clustered model")
+            value = np.ma.asarray(latent, dtype=float).filled(np.nan)
+            if value.shape not in ((), (len(design),)):
+                raise ValueError("latent must be a scalar or have one value per prediction row")
+            extra["latent"] = np.broadcast_to(value, (len(design),))
+            missing |= np.isnan(value)
+        keep = ~missing
+        predicted = prediction(design[keep], offset=offset[keep], **{name: value[keep] for name, value in extra.items()})
         output = np.full((len(design), *predicted.shape[1:]), np.nan)
         output[keep] = predicted
         return output
 
-    def predict_proba(self, data) -> NDArray[np.float64]:
-        """Return one category-probability row per supplied observation."""
-        return self._predict(data, self.fit.predict_proba)
+    def predict_proba(self, data, *, latent: ArrayLike | None = None) -> NDArray[np.float64]:
+        """Predict category probabilities, marginal over random effects by default."""
+        return self._predict(data, self.fit.predict_proba, latent)
 
-    def predict_exceedance(self, data) -> NDArray[np.float64]:
+    def predict_exceedance(self, data, *, latent: ArrayLike | None = None) -> NDArray[np.float64]:
         """Return one row of exceedance probabilities per observation."""
-        return self._predict(data, self.fit.predict_exceedance)
+        return self._predict(data, self.fit.predict_exceedance, latent)
 
 
 def fit_ordinal_formula(
@@ -262,6 +301,7 @@ def fit_ordinal_formula(
     expressions, spline transformations, hierarchical interactions and offsets.
     Subsets use zero-based row indices or a Boolean mask. Ocens(lower, upper)
     supplies censored outcomes, with a fitted support grid for numeric bounds.
+    The cluster and mix_re terms select the clustered ordinal likelihood.
     """
     if na_action not in ("omit", "raise"):
         raise ValueError("na_action must be omit or raise")
@@ -281,14 +321,11 @@ def fit_ordinal_formula(
     terms, _ = _model_terms(
         rhs, lambda: (f"`{name}`" for name in rows.names if name not in excluded), interactions=True,
     )
-    offsets = tuple(_OFFSET.fullmatch(term[0])[1] for term in terms if len(term) == 1 and _OFFSET.fullmatch(term[0]))
-    groups = [term for term in terms if not any(_OFFSET.fullmatch(part) for part in term)]
+    groups, offsets, cluster, mixture = _formula_specials(terms)
     main = [term[0] for term in groups if len(term) == 1]
     index = {expression: i for i, expression in enumerate(main)}
     if any(part not in index for term in groups for part in term):
         raise ValueError("each interaction must also include its constituent main effects")
-    if any(_OFFSET.fullmatch(part) for term in terms if len(term) > 1 for part in term):
-        raise ValueError("offsets must be additive terms")
     if factor_levels is None:
         factor_levels = {}
     if not isinstance(factor_levels, Mapping):
@@ -299,6 +336,12 @@ def fit_ordinal_formula(
     missing = np.ma.getmaskarray(lower) | np.isnan(matrix).any(axis=1) | np.isnan(offset)
     if upper is not None:
         missing |= np.ma.getmaskarray(upper)
+    if cluster is not None:
+        cluster_values = rows.expression(cluster)
+        missing |= np.ma.getmaskarray(cluster_values)
+    if mixture is not None:
+        mix_values = rows.expression(mixture)
+        missing |= np.ma.getmaskarray(mix_values)
     weight = None
     if weights is not None:
         if isinstance(weights, str):
@@ -335,6 +378,10 @@ def fit_ordinal_formula(
         boundaries = np.cumsum([0, *(len(term.columns) for term in encoders)])
         fit_options["categorical_blocks"] = [range(boundaries[i], boundaries[i + 1])
                                               for i, term in enumerate(encoders) if term.kind == "factor"]
-    fit = fit_ordinal(matrix[keep], outcome, offset=offset[keep],
-                      weights=None if weight is None else weight[keep], **fit_options)
-    return OrdinalFormulaFit(fit, rows.rows[keep], rows.rows[missing], design)
+    options = dict(offset=offset[keep], weights=None if weight is None else weight[keep], **fit_options)
+    if cluster is None:
+        fit = fit_ordinal(matrix[keep], outcome, **options)
+    else:
+        mixed_values = None if mixture is None else _numeric(mix_values.data, np.ma.getmaskarray(mix_values), mixture)[keep]
+        fit = fit_clustered_ordinal(matrix[keep], outcome, cluster_values.data[keep], mixture=mixed_values, **options)
+    return OrdinalFormulaFit(fit, rows.rows[keep], rows.rows[missing], design, mixture)

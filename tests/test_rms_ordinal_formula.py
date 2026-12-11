@@ -10,8 +10,10 @@ from biomed_parity.rms_ordinal_formula import fit_ordinal_formula
 
 
 REFERENCE = Path(__file__).resolve().parents[1] / "validation" / "rms_ordinal"
+MIXED_REFERENCE = REFERENCE.with_name("rms_ordinal_mixed")
 EXPECTED = json.loads((REFERENCE / "formula-expected.json").read_text())
 CENSORED = json.loads((REFERENCE / "formula-censoring-expected.json").read_text())
+CLUSTERED = json.loads((MIXED_REFERENCE / "formula-expected.json").read_text())
 
 
 def _check(case, reference):
@@ -84,6 +86,36 @@ def test_censored_formula_matches_live_r():
     reference = json.loads(result.stdout)
     for case in reference["cases"]:
         _check_censored(case, reference)
+
+
+def _check_clustered(case):
+    result = fit_ordinal_formula(case["formula"], case["data"], quadrature_tolerance=1e-7)
+    assert result.columns == ("marker",)
+    np.testing.assert_array_equal(result.used_rows, case["used"])
+    np.testing.assert_array_equal(result.omitted_rows, np.setdiff1d(np.arange(len(case["data"]["y"])), case["used"]))
+    np.testing.assert_allclose(np.r_[result.fit.intercepts, result.fit.coefficients], case["coeff"], atol=9e-5, rtol=0)
+    scales = [result.fit.random_scale]
+    if result.fit.second_random_scale is not None:
+        scales.append(result.fit.second_random_scale)
+    np.testing.assert_allclose(scales, case["scales"], atol=9e-5, rtol=0)
+    assert result.fit.log_likelihood == pytest.approx(case["log_likelihood"], abs=3e-6)
+    np.testing.assert_allclose(result.predict_proba(case["new_data"]), np.asarray(case["marginal"], dtype=float),
+                               atol=4e-5, rtol=0)
+    np.testing.assert_allclose(result.predict_proba(case["new_data"], latent=case["latent"]),
+                               np.asarray(case["conditional"], dtype=float), atol=4e-5, rtol=0)
+
+
+@pytest.mark.parametrize("case", CLUSTERED["cases"], ids=lambda case: case["id"])
+def test_clustered_ordinal_formula_matches_saved_r(case):
+    _check_clustered(case)
+
+
+@pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="live R parity is opt-in")
+def test_clustered_ordinal_formula_matches_live_r():
+    result = subprocess.run(["Rscript", "--vanilla", str(MIXED_REFERENCE / "formula.R")], check=True, text=True,
+                            capture_output=True, timeout=120)
+    for case in json.loads(result.stdout)["cases"]:
+        _check_clustered(case)
 
 
 def test_formula_keeps_thresholds_with_no_slopes():
