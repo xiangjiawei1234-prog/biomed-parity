@@ -10,12 +10,14 @@ from typing import Literal
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
-from ._survival_formula_expression import _COLUMN_TERM, _compile_expression, _evaluate_expression, _referenced_columns
+from ._survival_formula_expression import (
+    _COLUMN_TERM, _compile_expression, _evaluate_expression, _missing, _referenced_columns,
+)
 from .ordinal_censoring import encode_censored_ordinal
 from .rms_ordinal import OrdinalRegressionFit, fit_ordinal
 from .rms_ordinal_mixed import ClusteredOrdinalFit, fit_clustered_ordinal
 from .splines import RestrictedCubicSpline, fit_restricted_cubic_spline
-from .survival_formula import _label, _missing, _model_terms, _numeric, _row_indices, _split
+from .survival_formula import _label, _model_terms, _numeric, _row_indices, _split
 
 
 _TRANSFORM = re.compile(r"(asis|catg|factor|scored|pol|lsp|rcs)\s*\((.*)\)", re.DOTALL)

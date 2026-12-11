@@ -1,6 +1,7 @@
 """Data-frame and formula adaptation for the right-censored G-rho tests."""
 
-from collections.abc import Mapping, Sequence
+from collections import Counter
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import combinations, product
 from numbers import Real
@@ -11,7 +12,7 @@ from numpy.typing import ArrayLike, NDArray
 
 from ._survival_formula_expression import (
     _COLUMN_TERM, _CONSTANTS, _categorical_expression, _column_name, _compile_expression, _evaluate_expression,
-    _referenced_columns,
+    _missing, _referenced_columns,
 )
 from .survival import SurvDiffOneSampleResult, SurvDiffResult, survdiff, survdiff_one_sample
 
@@ -27,6 +28,7 @@ class SurvDiffFormulaResult:
     result: SurvDiffResult | SurvDiffOneSampleResult
     used_rows: NDArray[np.intp]
     omitted_rows: NDArray[np.intp]
+    strata_table: dict[str, int] | None = None
 
 
 @dataclass(frozen=True)
@@ -211,15 +213,6 @@ def _parse(formula, data):
     return named["time"], named.get("event"), groups, strata, offsets, group_columns
 
 
-def _missing(value):
-    if value is None or np.ma.is_masked(value):
-        return True
-    try:
-        return not bool(value == value)
-    except TypeError:
-        return True
-
-
 def _numeric(column, missing, name):
     values = np.full(len(column), np.nan)
     if any(not isinstance(value, Real) and not isinstance(value, np.bool_) for value in column[~missing]):
@@ -289,6 +282,27 @@ def _combination(names, factors, shortlabel):
     return np.asarray(group_names)[inverse], tuple(dict.fromkeys(group_names))
 
 
+def _stratum_factor(part, columns, absent, declared, rows):
+    short = part.shortlabel
+    if short is None:
+        short = all(name in declared or (columns[name].dtype.kind in "OU" and
+                    all(isinstance(value, str) for value in columns[name][~absent[name]])) for name in part.names)
+    # R creates the strata factor before applying subset and na.action.
+    candidates = np.arange(len(columns[part.names[0]])) if part.na_group else np.flatnonzero(
+        ~np.logical_or.reduce([absent[name] for name in part.names]))
+    factors = []
+    for name in part.names:
+        order = declared.get(name)
+        if order is None:
+            try:
+                order = sorted(set(columns[name][~absent[name]]))
+            except TypeError as error:
+                raise ValueError("a group or stratum column must have comparable levels") from error
+        factors.append(_factor(columns[name][candidates], absent[name][candidates], order, part.na_group))
+    values, levels = _combination(part.names, factors, short)
+    return values[np.searchsorted(candidates, rows)], levels
+
+
 def survdiff_formula(
     formula: str,
     data,
@@ -298,6 +312,7 @@ def survdiff_formula(
     levels: Mapping[str, Sequence] | None = None,
     rho: float = 0,
     timefix: bool = True,
+    functions: Mapping[str, Callable] | None = None,
 ) -> SurvDiffFormulaResult:
     """Apply the G-rho test to named columns and return row inclusion metadata.
 
@@ -306,12 +321,17 @@ def survdiff_formula(
     of ordinary group terms. Terms can be named columns or vector expressions.
     ``subset`` is a Boolean expression, row mask, or zero-based indices. ``levels`` overrides
     category order; pandas categorical columns also supply their own order.
+    ``functions`` registers vector transformations that receive NumPy masked arrays.
     """
     time, event, groups, strata, offsets, group_columns = _parse(formula, data)
     if missing not in ("omit", "raise"):
         raise ValueError("missing must be 'omit' or 'raise'")
     if not isinstance(timefix, (bool, np.bool_)):
         raise ValueError("timefix must be a boolean")
+    if functions is not None and (not isinstance(functions, Mapping)
+                                  or not all(isinstance(name, str) and name and callable(function)
+                                             for name, function in functions.items())):
+        raise ValueError("functions must map names to callables")
     levels = {} if levels is None else levels
     expressions = [time, *groups, *group_columns, *offsets, *(name for s in strata for name in s.names)]
     if event is not None:
@@ -377,10 +397,10 @@ def survdiff_formula(
             return read_column(name)
         tree, variables = compiled[expression]
         try:
-            categorical = (_categorical_expression(tree, variables, expression_column, source_order, _label)
+            categorical = (_categorical_expression(tree, variables, expression_column, source_order, _label, functions)
                            if name in factor_names else None)
             if categorical is None:
-                values = _evaluate_expression(tree, variables, expression_column)
+                values = _evaluate_expression(tree, variables, expression_column, functions)
             else:
                 values, labels = categorical
                 declared.setdefault(name, labels)
@@ -408,7 +428,7 @@ def survdiff_formula(
         unusable |= absent[name]
     if isinstance(subset, str):
         tree, variables, _ = _compile_expression(subset)
-        mask = _evaluate_expression(tree, variables, expression_column)
+        mask = _evaluate_expression(tree, variables, expression_column, functions)
         if mask.dtype.kind != "b" or mask.shape != (size,):
             raise ValueError("a subset expression must produce one logical value per data row")
         subset = mask.filled(False)
@@ -420,6 +440,7 @@ def survdiff_formula(
     if not np.isfinite(time_values[rows]).all():
         raise ValueError("time must be finite")
 
+    strata_table = None
     if offsets:
         name = offsets[0]
         probabilities = _numeric(columns[name][rows], absent[name][rows], name)
@@ -429,13 +450,7 @@ def survdiff_formula(
             return _factor(columns[name][rows], absent[name][rows], declared.get(name), allow_na)
 
         group, group_order = _combination(groups, [factor(name) for name in groups], False)
-        parts = []
-        for part in strata:
-            short = part.shortlabel
-            if short is None:
-                short = all(name in declared or (columns[name].dtype.kind in "OU" and
-                            all(isinstance(x, str) for x in columns[name][~absent[name]])) for name in part.names)
-            parts.append(_combination(part.names, [factor(name, part.na_group) for name in part.names], short))
+        parts = [_stratum_factor(part, columns, absent, declared, rows) for part in strata]
         if len(parts) > 1:
             strata_labels, strata_order = _combination(
                 [""] * len(parts),
@@ -445,6 +460,10 @@ def survdiff_formula(
             strata_labels, strata_order = parts[0]
         else:
             strata_labels = strata_order = None
+        if strata_order is not None:
+            counts = Counter(strata_labels)
+            strata_table = {stratum: counts[stratum] for stratum in strata_order}
+            strata_order = tuple(stratum for stratum in strata_order if counts[stratum])
         result = survdiff(time_values[rows], event_values[rows], group, strata=strata_labels,
                           rho=rho, timefix=timefix, group_order=group_order, strata_order=strata_order)
-    return SurvDiffFormulaResult(result, rows, omitted)
+    return SurvDiffFormulaResult(result, rows, omitted, strata_table)

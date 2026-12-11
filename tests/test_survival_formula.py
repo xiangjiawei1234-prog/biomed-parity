@@ -13,6 +13,14 @@ from biomed_parity.survival_formula import survdiff_formula
 REFERENCE = Path(__file__).resolve().parents[1] / "validation" / "survival_formula"
 CASES = json.loads((REFERENCE / "cases.json").read_text())
 EXPECTED = json.loads((REFERENCE / "expected.json").read_text())
+FUNCTIONS = {
+    "retime": lambda x, amount: np.log1p(x + amount),
+    "event_code": lambda status, observed: status == observed,
+    "block_group": lambda x, limit: np.ma.where(x >= limit, "High", "Low"),
+    "keep_row": lambda eligible, block: eligible & (block.filled(np.inf) >= 5),
+    "site_group": lambda x: np.where(np.ma.getmaskarray(x), "Unknown", x.data),
+    "reference curve": lambda x, rate: np.ma.exp(-x * rate),
+}
 
 
 def _verify(case, reference):
@@ -21,7 +29,8 @@ def _verify(case, reference):
     subset = case.get("subset_expression", data["eligible"] if case.get("subset") else None)
     use_arm_levels = "arm" in case["formula"] or case.get("ordered_arm")
     fit = survdiff_formula(case["formula"], data, levels=reference["levels"] if use_arm_levels else None,
-                          subset=subset, rho=case.get("rho", 0))
+                          subset=subset, rho=case.get("rho", 0),
+                          functions=FUNCTIONS if case["id"].startswith("custom_") else None)
     np.testing.assert_array_equal(fit.used_rows, expected["used_rows"])
     np.testing.assert_array_equal(fit.omitted_rows, expected["omitted_rows"])
     result = fit.result
@@ -29,10 +38,12 @@ def _verify(case, reference):
         assert result.n == expected["n"]
     else:
         assert result.groups == tuple(expected["groups"])
-        assert result.strata == (tuple(expected["strata"]) if "strata" in expected else None)
+        strata = dict(zip(expected["strata"], expected["strata_counts"], strict=True)) if "strata" in expected else None
+        assert fit.strata_table == strata
+        assert result.strata == (tuple(name for name, count in strata.items() if count) if strata is not None else None)
         np.testing.assert_array_equal(result.counts, expected["n"])
         if result.strata is not None:
-            np.testing.assert_array_equal(result.strata_counts, expected["strata_counts"])
+            np.testing.assert_array_equal(result.strata_counts, [count for count in strata.values() if count])
         expected_events = np.sum(np.atleast_2d(result.expected), axis=1) if result.expected.ndim == 2 else result.expected
         assert result.df == np.sum(expected_events > 0) - 1
     for field in ("observed", "expected", "variance", "statistic", "pvalue"):
@@ -92,3 +103,14 @@ def test_unresolved_formula_interactions_require_a_group_column():
         survdiff_formula("Surv(t, e) ~ arm * site", data)
     with pytest.raises(ValueError, match="removing all strata"):
         survdiff_formula("Surv(t, e) ~ arm + strata(site) - strata(site)", data)
+
+
+def test_formula_function_shape_and_missing_object_values():
+    data = {"t": [1, 2, 3, 4], "e": [1, 0, 1, 1], "arm": ["A", "B", None, "B"]}
+    formula = "Surv(t, e) ~ separate(arm)"
+    fit = survdiff_formula(formula, data, functions={"separate": lambda x: np.where(np.ma.getmaskarray(x), None, x.data)})
+    np.testing.assert_array_equal(fit.omitted_rows, [2])
+    with pytest.raises(ValueError, match="one value per data row"):
+        survdiff_formula(formula, data, functions={"separate": lambda x: x[1:]})
+    with pytest.raises(ValueError, match="names to callables"):
+        survdiff_formula(formula, data, functions={"separate": 1})

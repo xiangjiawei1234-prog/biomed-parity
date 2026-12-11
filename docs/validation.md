@@ -72,7 +72,7 @@ Cox 快照 `da604d6` 完成 2,831 项实时对照，跳过 24 项绘图测试。
 | 统计入口 | R 参考 | 覆盖 |
 | --- | --- | --- |
 | [生存曲线比较](methods/survdiff.md) | survival 3.8-6 | 17 份固定输入及 100 组有种子的随机输入。含分层、近并列事件和单样本参照 |
-| [生存曲线比较公式](methods/survdiff-formula.md) | survival 3.8-6 | 27 组公开公式调用，核对命名响应、转换、行筛选、因子重编码、项展开、组和层、偏移及统计结果 |
+| [生存曲线比较公式](methods/survdiff-formula.md) | survival 3.8-6 | 30 组公开公式调用，含 3 组用户函数，核对命名参数、筛选后的零计数层、因子重编码、偏移及统计结果。两套环境各通过 100 项生存、有序公式与目录检查 |
 | [生存曲线比较报告](methods/survdiff-reporting.md) | survival 3.8-6 | 10 组原生输出，含单样本、分层、无事件及缺失行 |
 | [ROC DeLong](methods/roc-delong.md) | pROC 1.19.1 | 28 个 AUC、区间、配对及不配对场景 |
 | [部分 AUC 与 Bootstrap](methods/roc-bootstrap.md) | pROC 1.19.1 | 41 个完整/部分面积场景，61 次指定分层重抽样，含配对 Bootstrap 检验 |

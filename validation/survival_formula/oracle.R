@@ -22,6 +22,13 @@ d$probability[7L] <- NA_real_
 d[["time + weeks"]] <- d$t
 d[["hospital region"]] <- d$hospital
 
+retime <- function(x, amount) log1p(x + amount)
+event_code <- function(status, observed) status == observed
+block_group <- function(x, limit) ifelse(x >= limit, "High", "Low")
+keep_row <- function(eligible, block) eligible & (is.na(block) | block >= 5)
+site_group <- function(x) ifelse(is.na(x), "Unknown", x)
+`reference curve` <- function(x, rate) exp(-x * rate)
+
 compare <- function(case) {
     rows <- if (!is.null(case$subset_expression)) {
         which(eval(parse(text = case$subset_expression), envir = d))

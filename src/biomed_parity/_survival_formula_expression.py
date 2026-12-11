@@ -87,10 +87,23 @@ def _referenced_columns(text):
             and node not in functions and names[node.id] not in _CONSTANTS}
 
 
+def _missing(value):
+    if value is None or np.ma.is_masked(value):
+        return True
+    try:
+        return not bool(value == value)
+    except TypeError:
+        return True
+
+
 def _masked_result(value, mask=False):
-    data = np.asarray(value)
+    data = np.ma.getdata(value)
+    mask = mask | np.ma.getmaskarray(value)
     if data.dtype.kind in "f":
         mask = mask | np.isnan(data)
+    elif data.dtype.kind == "O":
+        missing = np.fromiter((_missing(item) for item in data.flat), dtype=bool, count=data.size)
+        mask = mask | missing.reshape(data.shape)
     return np.ma.array(data, mask=np.broadcast_to(mask, data.shape))
 
 
@@ -107,9 +120,9 @@ def _logical_expression(values, either):
     return _masked_result(decisive == either, missing & ~decisive)
 
 
-def _evaluate_expression(node, names, read):
+def _evaluate_expression(node, names, read, functions=None):
     def evaluate(child):
-        return _evaluate_expression(child, names, read)
+        return _evaluate_expression(child, names, read, functions)
 
     if isinstance(node, ast.Name):
         name = names[node.id]
@@ -128,6 +141,15 @@ def _evaluate_expression(node, names, read):
         return _logical_expression([evaluate(value) for value in node.values], isinstance(node.op, ast.Or))
     if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
         name = names[node.func.id]
+        if functions and (function := functions.get(_column_name(name))) is not None:
+            values = [evaluate(value) for value in node.args]
+            keywords = {}
+            for argument in node.keywords:
+                parameter = names.get(argument.arg)
+                if parameter is None or _column_name(parameter) in keywords:
+                    raise ValueError("invalid or duplicate named argument in formula function")
+                keywords[_column_name(parameter)] = evaluate(argument.value)
+            return _masked_result(function(*values, **keywords))
         values = node.args
         if node.keywords:
             optional = {"log": "base", "round": "digits"}.get(name)
@@ -152,24 +174,26 @@ def _evaluate_expression(node, names, read):
     raise ValueError("formula expression must use column names or supported formula transformations")
 
 
-def _factor_values(node, names, read):
+def _factor_values(node, names, read, functions):
     if isinstance(node, ast.Name) and names[node.id] == "NULL":
         return []
     if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and names[node.func.id] == "c" and not node.keywords:
-        return [value for argument in node.args for value in _factor_values(argument, names, read)]
-    values = np.atleast_1d(_evaluate_expression(node, names, read))
+        return [value for argument in node.args for value in _factor_values(argument, names, read, functions)]
+    values = np.atleast_1d(_evaluate_expression(node, names, read, functions))
     if values.ndim != 1:
         raise ValueError("factor options must be vectors")
     return values.tolist()
 
 
-def _categorical_expression(node, names, read, source_order, label):
+def _categorical_expression(node, names, read, source_order, label, functions=None):
     """Return a masked vector and ordered labels for a factor term, or None."""
     if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name):
         return None
     function = names[node.func.id]
+    if functions and _column_name(function) in functions:
+        return None
     if function == "I" and len(node.args) == 1 and not node.keywords:
-        return _categorical_expression(node.args[0], names, read, source_order, label)
+        return _categorical_expression(node.args[0], names, read, source_order, label, functions)
     if function not in ("factor", "as.factor", "ordered", "as.ordered"):
         return None
     parameters = ("x",) if function.startswith("as.") else ("x", "levels", "labels", "exclude", "ordered")
@@ -186,10 +210,10 @@ def _categorical_expression(node, names, read, source_order, label):
     if "x" not in parsed:
         raise ValueError("factor requires a vector")
     source = parsed.pop("x")
-    values = _evaluate_expression(source, names, read)
+    values = _evaluate_expression(source, names, read, functions)
     if values.ndim != 1:
         raise ValueError("factor requires a vector")
-    options = {name: _factor_values(argument, names, read) for name, argument in parsed.items()}
+    options = {name: _factor_values(argument, names, read, functions) for name, argument in parsed.items()}
     if "ordered" in options and (len(options["ordered"]) != 1 or not isinstance(options["ordered"][0], bool)):
         raise ValueError("ordered must be a logical flag")
 

@@ -25,5 +25,8 @@
   {"id":"powered_terms", "formula":"Surv(t, event) ~ (arm + block)^2 - arm:block + strata(hospital)"},
   {"id":"subtracted_term_order", "formula":"Surv(t, event) ~ (arm + block - arm + arm) - 1", "subset":true},
   {"id":"offset_no_intercept", "formula":"Surv(t, event) ~ 0 + offset(exp(-t / 10))", "subset":true},
-  {"id":"subtracted_stratum", "formula":"Surv(t, event) ~ arm + strata(block) + strata(hospital) - strata(block)"}
+  {"id":"subtracted_stratum", "formula":"Surv(t, event) ~ arm + strata(block) + strata(hospital) - strata(block)"},
+  {"id":"custom_response_subset", "formula":"Surv(retime(t, amount=.5), event_code(status12, observed=2)) ~ arm + strata(site_group(hospital))", "subset_expression":"keep_row(eligible, block)", "rho":0.7},
+  {"id":"custom_factor_group", "formula":"Surv(t, event) ~ factor(block_group(block, limit=5), levels=c('High','Low')) + strata(site_group(hospital))"},
+  {"id":"custom_probability_offset", "formula":"Surv(retime(t, amount=.2), event) ~ offset(`reference curve`(t, rate=.27))", "subset":true, "rho":0.4}
 ]
