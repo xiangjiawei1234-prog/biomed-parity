@@ -2,10 +2,12 @@
 
 import ast
 from functools import reduce
+from io import StringIO
 import json
 from numbers import Real
 import operator
 import re
+import tokenize
 
 import numpy as np
 
@@ -15,17 +17,19 @@ _COLUMN_TERM = re.compile(_COLUMN)
 _EXPRESSION_TOKEN = re.compile(
     rf'''(?P<string>"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')'''
     rf"|(?P<number>\d+(?:\.\d*)?(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?)"
-    rf"|(?P<name>{_COLUMN})|(?P<operator>%ia%|!=|[|&!^])"
+    rf"|(?P<name>{_COLUMN})|(?P<operator>%in%|%ia%|!=|[|&!^%])"
 )
 _PRINTED_TOKEN = re.compile(
     r'''(?P<string>"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|variable_\d+|\b(?:and|or|not)\b|'''
-    r"(?P<compact> (?:\*\*|/|@) )|(?P<keyword>(?<![!=<>])=(?!=))"
+    r"(?P<compact> (?:\*\*|/|@|%) )|(?P<keyword>(?<![!=<>])=(?!=))"
 )
 _CONSTANTS = {
-    "TRUE": True, "FALSE": False, "Inf": np.inf, "NaN": np.nan, "NA": np.nan,
-    "NA_integer_": np.nan, "NA_real_": np.nan, "NA_character_": np.nan,
+    "TRUE": True, "FALSE": False, "Inf": np.inf, "NaN": np.nan,
+    "NA": np.ma.array(False, mask=True), "NA_integer_": np.ma.array(0, mask=True),
+    "NA_real_": np.nan, "NA_character_": np.ma.array("", mask=True),
+    "NULL": np.empty(0, dtype=bool),
 }
-_OPERATORS = {"&": " and ", "|": " or ", "!": " not ", "^": "**", "%ia%": " @ "}
+_OPERATORS = {"&": " and ", "|": " or ", "!": " not ", "^": "**", "%ia%": " @ ", "%in%": " % "}
 _ARITHMETIC = {
     ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
     ast.Div: operator.truediv, ast.Pow: operator.pow,
@@ -47,23 +51,68 @@ def _column_name(term):
     return term.strip("`")
 
 
+def _membership_precedence(text):
+    # Python's % shares precedence with multiplication. Group the original
+    # special-operator terms before Python parses the translated expression.
+    weak = {"*", "/", "<", ">", "<=", ">=", "==", "!=", "not", "and", "or", ",", "="}
+    tokens = (token.string for token in tokenize.generate_tokens(StringIO(text).readline)
+              if token.string.strip() and token.type != tokenize.COMMENT)
+
+    def group():
+        output, term = [], []
+        operand = False
+
+        def finish_term():
+            if term:
+                expression = " ".join(term)
+                output.append(f"({expression})" if "%" in term else expression)
+                term.clear()
+
+        for token in tokens:
+            if token == ")":
+                break
+            if token == "(":
+                term.append(f"({group()})")
+                operand = True
+            elif token in weak or (token in ("+", "-") and operand):
+                finish_term()
+                output.append(token)
+                operand = False
+            else:
+                term.append(token)
+                operand = token not in ("+", "-", "**", "%", "@")
+        finish_term()
+        return " ".join(output)
+
+    return group()
+
+
 def _compile_expression(text):
     names = {}
+    membership = False
 
     def translate(token):
+        nonlocal membership
         original = token[0]
         if token.lastgroup == "name":
             alias = f"variable_{len(names)}"
             names[alias] = original
             return alias
-        return _OPERATORS.get(original, original) if token.lastgroup == "operator" else original
+        if token.lastgroup == "operator":
+            if original == "%":
+                raise ValueError("unsupported special operator in formula expression")
+            membership |= original == "%in%"
+            return _OPERATORS.get(original, original)
+        return original
 
     translated = _EXPRESSION_TOKEN.sub(translate, text).strip()
     try:
+        if membership:
+            translated = _membership_precedence(translated)
         tree = ast.parse(translated, mode="eval").body
-    except (SyntaxError, ValueError) as error:
+    except (SyntaxError, ValueError, tokenize.TokenError) as error:
         raise ValueError(f"invalid expression {text!r}; use column names or supported formula transformations") from error
-    operators = {"and": "&", "or": "|", "not": "!", " ** ": "^", " / ": "/", " @ ": " %ia% "}
+    operators = {"and": "&", "or": "|", "not": "!", " ** ": "^", " / ": "/", " @ ": " %ia% ", " % ": " %in% "}
 
     def display(token):
         if token.lastgroup == "string":
@@ -130,6 +179,20 @@ def _logical_expression(values, either):
     return _masked_result(decisive == either, missing & ~decisive)
 
 
+def _common_match_type(values):
+    if not any(value.dtype.kind in "US" or (value.dtype.kind == "O"
+               and any(isinstance(item, str) for item in value.compressed())) for value in values):
+        return values
+    return [np.ma.array([_label(item) for item in value.data.flat], mask=np.ma.getmaskarray(value).ravel())
+            .reshape(value.shape) for value in values]
+
+
+def _membership(left, right):
+    left, right = _common_match_type([left, right])
+    matched = np.isin(left.data, right.compressed())
+    return _masked_result(np.where(np.ma.getmaskarray(left), np.ma.getmaskarray(right).any(), matched))
+
+
 def _evaluate_expression(node, names, read, functions=None):
     def evaluate(child):
         return _evaluate_expression(child, names, read, functions)
@@ -142,6 +205,8 @@ def _evaluate_expression(node, names, read, functions=None):
     if isinstance(node, ast.BinOp) and type(node.op) in _ARITHMETIC:
         return _apply_expression(_ARITHMETIC[type(node.op)],
                                  evaluate(node.left).astype(float), evaluate(node.right).astype(float))
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod):
+        return _membership(evaluate(node.left), evaluate(node.right))
     if isinstance(node, ast.Compare) and len(node.ops) == 1 and type(node.ops[0]) in _COMPARISONS:
         return _apply_expression(_COMPARISONS[type(node.ops[0])], evaluate(node.left), evaluate(node.comparators[0]))
     if isinstance(node, ast.UnaryOp) and type(node.op) in (ast.Not, ast.UAdd, ast.USub):
@@ -162,6 +227,10 @@ def _evaluate_expression(node, names, read, functions=None):
             return _masked_result(function(*values, **keywords))
         if name == "cut":
             return _cut(node, names, read, functions)[0]
+        if name == "c" and not node.keywords:
+            vectors = [np.atleast_1d(evaluate(value)) for value in node.args]
+            vectors = [value for value in vectors if value.size]
+            return np.ma.concatenate(_common_match_type(vectors)) if vectors else _masked_result([])
         values = node.args
         if node.keywords:
             optional = {"log": "base", "round": "digits"}.get(name)

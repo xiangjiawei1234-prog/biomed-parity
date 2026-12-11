@@ -32,5 +32,9 @@
   {"id":"numeric_group_intervals", "formula":"Surv(t, event) ~ cut(block, breaks=c(20,2,10), labels=c('First','Second'), right=FALSE, include.lowest=TRUE) + strata(hospital)", "rho":0.3},
   {"id":"equal_width_intervals", "formula":"Surv(t, event) ~ factor(cut(t, breaks=4, dig.lab=4)) + strata(hospital)", "subset_expression":"cut(t, 4, labels=FALSE) <= 3"},
   {"id":"infinite_interval_strata", "formula":"Surv(t, event) ~ arm + strata(cut(block, breaks=c(-Inf,5,Inf), right=FALSE, include.lowest=TRUE, ordered_result=TRUE))", "subset":true},
-  {"id":"interval_excluded_boundaries", "formula":"Surv(t, event) ~ arm + strata(cut(t, breaks=c(.25, 3, 5, 7), labels=c('Early','Late','Late'))) "}
+  {"id":"interval_excluded_boundaries", "formula":"Surv(t, event) ~ arm + strata(cut(t, breaks=c(.25, 3, 5, 7), labels=c('Early','Late','Late')))"},
+  {"id":"membership_group_missing", "formula":"Surv(t, event) ~ I(block %in% c(2, NA)) + strata(hospital)", "rho":0.5},
+  {"id":"membership_character_subset", "formula":"Surv(t, event) ~ arm", "subset_expression":"eligible & block %in% c('2', NA_character_)"},
+  {"id":"membership_precedence_subset", "formula":"Surv(t, event) ~ arm", "subset_expression":"!hospital %in% c('South') & 2 * block %in% c(2) == 2"},
+  {"id":"membership_nested_logical_subset", "formula":"Surv(t, event) ~ arm + strata(hospital)", "subset_expression":"ifelse(eligible, (block %in% NULL) | block %in% c(10, NA), !event %in% 1)"}
 ]
