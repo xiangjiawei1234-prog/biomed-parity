@@ -1,0 +1,75 @@
+args <- commandArgs(trailingOnly = TRUE)
+if (length(args) != 1L) stop("usage: Rscript futility.R validation_directory")
+source(file.path(args[1L], "..", "group_sequential_weighted_logrank", "oracle.R"))
+source(file.path(args[1L], "oracle.R"))
+
+evaluate <- function(id, hypothesis, binding, enabled, fixed) {
+    settings <- list(control_hazards = c(.07, .09), hazard_durations = 4, accrual_rates = 15,
+                     accrual_durations = 12, control_dropout = c(0, 0), allocation_ratio = 1,
+                     weights = list(c(0, 0), c(0, 1)), active = list(c(TRUE, FALSE), c(TRUE, TRUE)),
+                     analysis_times = c(12, 26), hazard_ratios = c(.95, .62), binding = binding)
+    projection <- project_combination(settings)
+    null_fraction <- min(projection$null_information[1, ] / projection$null_information[2, ])
+    alpha <- diff(c(0, gsDesign::sfHSD(.025, c(null_fraction, 1), -4)$spend))
+    beta <- numeric(2)
+    beta[enabled] <- diff(c(0, gsDesign::sfHSD(.16, c(.4, 1)[enabled], -1)$spend))
+    settings$upper <- if (fixed) c(3.1, 2.3) else rep(Inf, 2)
+    settings$lower <- rep(-Inf, 2)
+    for (look in seq_len(2)) {
+        if (!fixed) {
+            efficacy_error <- function(z) {
+                active <- settings
+                active$upper[look] <- z
+                if (!binding) active$lower[] <- -Inf
+                independent_crossings(active, projection)$null$upper[look] - alpha[look]
+            }
+            settings$upper[look] <- uniroot(efficacy_error, c(-8, 8), tol = 1e-10)$root
+        }
+        if (beta[look] > 0) {
+            futility_error <- function(z) {
+                active <- settings
+                active$lower[look] <- z
+                independent_crossings(active, projection)[[hypothesis]]$lower[look] - beta[look]
+            }
+            settings$lower[look] <- min(settings$upper[look], uniroot(futility_error, c(-8, 8), tol = 1e-10)$root)
+        }
+    }
+    result <- list(id = id, hypothesis = hypothesis, binding = binding, enabled = enabled, fixed = fixed,
+                   operating = independent_crossings(settings, projection), lower_spend = beta)
+    if (hypothesis == "null") {
+        power <- function(multiplier) {
+            scaled <- projection
+            for (column in setdiff(names(scaled), "time")) scaled[[column]] <- scaled[[column]] * multiplier
+            sum(independent_crossings(settings, scaled)$alternative$upper)
+        }
+        factor <- uniroot(function(multiplier) power(multiplier) - .7, c(.01, 8), tol = 1e-10)$root
+        base_n <- as.numeric(tail(projection$n, 1))
+        enrollment <- 10 * ceiling(factor * base_n / 10)
+        result$sizing <- list(multiplier = factor, enrollment = enrollment, power = power(enrollment / base_n))
+    }
+    result
+}
+
+cases <- list(
+    evaluate("alternative_nonbinding", "alternative", FALSE, c(TRUE, TRUE), FALSE),
+    evaluate("null_binding", "null", TRUE, c(TRUE, TRUE), FALSE),
+    evaluate("disabled_first_look", "alternative", FALSE, c(FALSE, TRUE), TRUE)
+)
+
+tests <- data.frame(rho = 0, gamma = c(0, 0, 1), tau = -1, test = c(1, 1, 2),
+                    analysis = c(1, 2, 2), analysis_time = c(12, 26, 26))
+inputs <- list(enroll_rate = define_enroll_rate(duration = 12, rate = 15),
+               fail_rate = define_fail_rate(duration = c(4, 100), fail_rate = c(.07, .09),
+                                            hr = c(.95, .62), dropout_rate = 0),
+               fh_test = tests, algorithm = mvtnorm::Miwa(steps = 256))
+info <- do.call(gsDesign2:::gs_utility_combo, inputs)$info_all
+by_test <- tapply(info$info0, info$test, function(x) x / max(x))
+clock <- apply(do.call(rbind, by_test), 2, min)
+package <- do.call(gs_power_combo, c(inputs, list(
+    upper = gs_b, upar = c(3.1, 2.3), lower = gs_spending_combo,
+    lpar = list(sf = gsDesign::sfHSD, total_spend = .16, param = -1, timing = c(.4, 1))
+)))
+
+cat(jsonlite::toJSON(list(cases = cases, package = list(clock = clock, bounds = package$bound)),
+                     auto_unbox = TRUE, digits = 17, na = "string", pretty = TRUE),
+    "\n", sep = "")

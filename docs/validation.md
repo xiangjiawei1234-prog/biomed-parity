@@ -55,6 +55,8 @@ Cox 快照 `da604d6` 完成 2,831 项实时对照，跳过 24 项绘图测试。
 
 含 Efron 并列插补、Brewer 多阶段 PPS 与列线图绘图的快照 `f415f42` 完成 2,908 项实时对照，跳过 26 项可选绘图测试。主要与最低依赖环境各通过 2,695 项默认测试，跳过 239 项。14 项回归和构建任务全部退出为 0，wheel 和源码包均已构建。
 
+含四种精确二项停止排序置信集合的快照 `3b282db` 完成 2,939 项实时对照，跳过 27 项测试。两套依赖环境各通过 2,724 项默认测试，跳过 242 项。14 项回归与构建任务全部通过。含新版 gsDesign 反演和中位数集合的快照 `e4c0995` 已构建 wheel 与源码包，wheel 在仓库外按最低依赖独立安装，通过 67 项精确二项检查，含实时 R。
+
 含两相抽样和精确 PPS 方差的快照 `71e988f` 完成 2,888 项实时对照，跳过 24 项绘图测试。主要和最低依赖环境各通过 2,679 项默认测试，跳过 233 项。wheel 和源码包均已构建。
 
 将 CRAN 的 metafor 5.2-1 安装在独立 R 库后，八个 Meta 分析实时测试全部通过，涵盖抽样协方差、影响诊断、多层和多结局回归、预测、随机斜率、空间距离和区间。仓库内的原始参考快照保留记录的 metafor 5.0-1 版本。 [CRAN 版本](https://cran.r-project.org/web/packages/metafor/index.html)
@@ -97,6 +99,7 @@ Cox 快照 `da604d6` 完成 2,831 项实时对照，跳过 24 项绘图测试。
 | [正态序贯伤害界](methods/group-sequential-harm.md) | gsDesign2 1.2.0、mvtnorm | 4 组固定及花费型伤害界，含单独监测和主试验分项概率 |
 | [MaxCombo 越界与样本量](methods/group-sequential-maxcombo.md) 与 [固定日历反算](methods/group-sequential-maxcombo-design.md) | gsDesign2 1.2.0、独立 R 计算 | 5 个协方差和越界案例及 4 个固定日历反算案例，均含公开入口对照 |
 | [混合符号漂移的 MaxCombo 反算](methods/group-sequential-maxcombo-design.md) | 独立 R 风险集及多元正态积分 | 3 个场景，覆盖不同期次启用不同权重、每期监测两个组件、同一期权重漂移符号相反、连续首个根与整数最小可行入组量。两套环境各通过 81 项相关检查 |
+| [MaxCombo 自动无效花费](methods/group-sequential-maxcombo.md#效能与停止规则) | gsDesign2 1.2.0 与独立 R 风险集及联合正态积分 | 三组停止方案以及公开接口的实际信息时钟对照。零假设花费案例核对连续倍数与 250 人整数计划。两套环境各通过 64 项 MaxCombo 检查及 1 项目录检查 |
 | [观察数据的 MaxCombo](methods/maxcombo-test.md) 与 [序贯检验](methods/maxcombo-sequential.md) | maxcombo 1.0、simtrial 1.1.0、独立 R | 6 组单期与 5 组序贯案例，含协方差、条件花费及界值 |
 | [组序贯重复推断](methods/group-sequential-inference.md) | gsDesign 3.11.0 | 10 组重复及序贯 p 值与正态重复区间 |
 | [组序贯预测把握度](methods/group-sequential-predictive.md) | gsDesign 3.11.0、独立 R | 6 组期中更新后的逐期概率，含极端 Z 值对数计算 |

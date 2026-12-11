@@ -173,6 +173,7 @@
         "加权 log-rank 与 MaxCombo 在漂移变号时按固定边界搜索最小连续及整数入组规模",
         "非比例风险加权 log-rank 与固定日历 MaxCombo 的整数倍数入组和越界概率",
         "MaxCombo 零假设及备择协方差、任意期次活跃权重、越界概率和固定日历样本量反算",
+        "MaxCombo 在零假设或备择下自动校准无效花费，以及零假设无效花费的连续和整数入组反算",
         "观察数据的单期及嵌套多期 MaxCombo，含风险集并列处理、联合协方差与条件/累计花费",
         "gsPP 的期中效应后验加权及逐期预测疗效、下界越界与继续观察概率"
       ],
@@ -199,12 +200,13 @@
         "validation/group_sequential_weighted_logrank_design/mixed-drift-expected.json",
         "validation/group_sequential_maxcombo_design/integer-expected.json",
         "validation/group_sequential_maxcombo_design/mixed-drift-expected.json",
+        "validation/group_sequential_maxcombo/futility-expected.json",
         "docs/methods/maxcombo-test.md",
         "docs/methods/maxcombo-sequential.md",
         "docs/methods/group-sequential-predictive.md"
       ],
       "remaining": [
-        "漂移变号时加权 log-rank 按备择假设重校准无效花费、MaxCombo 的自动无效花费，以及依据期中数据重估事件目标和分析时点"
+        "加权 log-rank 漂移变号及 MaxCombo 反算规模时按备择假设重校准无效花费，以及依据期中数据重估事件目标和分析时点"
       ]
     },
     "coxme-lmekin": {

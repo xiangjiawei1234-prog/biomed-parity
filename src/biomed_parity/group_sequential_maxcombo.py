@@ -14,6 +14,7 @@ from scipy.special import ndtr
 from scipy.stats import multivariate_normal
 
 from .group_sequential import CrossingProbabilities, _bound_vector, _design_spending, _information_vector
+from .group_sequential_spending import FutilitySpending, _spending_increments, _testing_mask
 from .group_sequential_survival import SurvivalTrial, SurvivalTrialCounts, _expected_counts, _rate_matrix
 from .group_sequential_weighted_logrank import (
     FlemingHarringtonWeight, _accrual_curve, _calendar, _hazard_curves, _risk_shares, _weight_at,
@@ -228,25 +229,39 @@ def _maximum_crossings(distribution, fractions, lower, upper):
     return CrossingProbabilities(fractions, efficacy, futility, continuing)
 
 
+def _efficacy_bound(distribution, previous_lower, previous_upper, lower, target):
+    past = distribution.continuing_below(previous_lower, previous_upper, np.inf)
+    minimum = max(lower, -12.)
+    maximum = max(12., minimum + 1.)
+
+    def remaining(value):
+        return distribution.continuing_below(previous_lower, previous_upper, value) - past + target
+
+    if not np.isfinite(minimum) or remaining(minimum) > 0:
+        raise ValueError("binding lower boundaries leave insufficient probability for efficacy spending")
+    if remaining(maximum) < 0:
+        raise ArithmeticError("the requested efficacy spending exceeds numerical tail precision")
+    return brentq(remaining, minimum, maximum, xtol=1e-8)
+
+
 def _efficacy_boundaries(distribution, lower, cumulative):
     upper = np.full_like(cumulative, np.inf)
     increments = np.diff(cumulative, prepend=0)
-    for look, target in enumerate(increments):
-        if target == 0:
-            continue
-        past = distribution.continuing_below(lower[:look], upper[:look], np.inf)
-        minimum = max(lower[look], -12.)
-        maximum = max(12., minimum + 1.)
-
-        def remaining(value):
-            return distribution.continuing_below(lower[:look], upper[:look], value) - past + target
-
-        if not np.isfinite(minimum) or remaining(minimum) > 0:
-            raise ValueError("binding lower boundaries leave insufficient probability for efficacy spending")
-        if remaining(maximum) < 0:
-            raise ArithmeticError("the requested efficacy spending exceeds numerical tail precision")
-        upper[look] = brentq(remaining, minimum, maximum, xtol=1e-8)
+    for look in np.flatnonzero(increments > 0):
+        upper[look] = _efficacy_bound(distribution, lower[:look], upper[:look], lower[look], increments[look])
     return upper
+
+
+def _futility_bound(distribution, lower, upper, look, target):
+    def remaining(value):
+        return distribution.continuing_below(lower[:look], upper[:look], value) - target
+
+    if remaining(upper[look]) <= 0:
+        return upper[look]
+    center = np.max(distribution.means[distribution.looks == look])
+    left = min(center - 12., upper[look] - 1.)
+    right = min(center + 12., upper[look])
+    return brentq(remaining, left, right, xtol=1e-8)
 
 
 def maxcombo_power(
@@ -254,6 +269,8 @@ def maxcombo_power(
     *,
     upper_boundaries: ArrayLike | None = None,
     lower_boundaries: ArrayLike | None = None,
+    futility_spending: FutilitySpending | None = None,
+    test_futility: bool | ArrayLike = True,
     spending_fractions: ArrayLike | None = None,
     alpha: float = 0.025,
     spending: str = "hsd",
@@ -269,6 +286,9 @@ def maxcombo_power(
     hypothesis. The gsdesign2 convention shares alternative correlations
     under both hypotheses and additionally rescales alternative drift by
     the enrollment fractions used by gsDesign2 1.2.0.
+
+    Futility spending calibrates the first lower crossings under the selected
+    hypothesis. Disabled looks carry their spending to the next enabled look.
     """
     if not isinstance(information, MaxComboInformation):
         raise ValueError("information must be a MaxComboInformation")
@@ -287,8 +307,15 @@ def maxcombo_power(
         fractions = _information_vector(spending_fractions)
         if len(fractions) != n_looks:
             raise ValueError("spending_fractions must have one value per analysis")
+    futility_mask = _testing_mask(test_futility, n_looks, "test_futility")
+    if futility_spending is not None:
+        if not isinstance(futility_spending, FutilitySpending) or futility_spending.hypothesis not in ("null", "alternative"):
+            raise ValueError("futility_spending must specify a valid FutilitySpending hypothesis")
+        if lower_boundaries is not None:
+            raise ValueError("futility_spending and lower_boundaries are mutually exclusive")
     no_futility = np.full(n_looks, -np.inf)
-    lower = no_futility if lower_boundaries is None else _bound_vector(lower_boundaries, n_looks, "lower_boundaries")
+    fixed_lower = no_futility if lower_boundaries is None else _bound_vector(lower_boundaries, n_looks, "lower_boundaries")
+    lower = np.where(futility_mask, fixed_lower, -np.inf)
     calibration_lower = lower if binding else no_futility
     drift = information.drift
     if convention == "separate":
@@ -310,11 +337,32 @@ def maxcombo_power(
         null if not np.any(drift) and np.allclose(null_covariance, information.covariance, rtol=1e-13, atol=0)
         else _MaximumDistribution(information.active, drift, information.covariance, max_points, integration_tolerance)
     )
+    alpha_step = beta_step = np.zeros(n_looks)
     if upper_boundaries is None:
         cumulative = _design_spending(_information_vector(fractions), alpha, "alpha", spending, parameter)
-        upper = _efficacy_boundaries(null, calibration_lower, cumulative)
+        alpha_step = np.diff(cumulative, prepend=0)
+        upper = np.full(n_looks, np.inf)
     else:
         upper = _bound_vector(upper_boundaries, n_looks, "upper_boundaries")
+    if futility_spending is not None:
+        against_alternative = futility_spending.hypothesis == "alternative"
+        futility_distribution = alternative if against_alternative else null
+        futility_time = fractions
+        if against_alternative and spending_fractions is None and convention == "separate":
+            included = information.active.any(axis=0)
+            projected = information.information[:, included]
+            futility_time = (projected / projected[-1]).min(axis=1)
+        beta_step = _spending_increments(
+            futility_time, futility_spending.timing, futility_mask, futility_spending.total, "futility total",
+            futility_spending.spending, futility_spending.parameter,
+        )
+    for look in np.flatnonzero((alpha_step > 0) | (beta_step > 0)):
+        if alpha_step[look] > 0:
+            upper[look] = _efficacy_bound(
+                null, calibration_lower[:look], upper[:look], calibration_lower[look], alpha_step[look],
+            )
+        if beta_step[look] > 0:
+            lower[look] = _futility_bound(futility_distribution, lower, upper, look, beta_step[look])
     if np.any(lower > upper):
         raise ValueError("lower boundaries must not exceed upper boundaries")
     actual_null = _maximum_crossings(null, fractions, lower, upper)

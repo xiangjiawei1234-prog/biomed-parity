@@ -7,6 +7,8 @@ import numpy as np
 import pytest
 
 from biomed_parity.group_sequential_maxcombo import maxcombo_information, maxcombo_power
+from biomed_parity.group_sequential_maxcombo_design import maxcombo_design
+from biomed_parity.group_sequential_spending import FutilitySpending
 from biomed_parity.group_sequential_survival import SurvivalTrial
 from biomed_parity.group_sequential_weighted_logrank import (
     FlemingHarringtonWeight,
@@ -24,10 +26,10 @@ TRIAL_FIELDS = (
 )
 
 
-def _check_operating_characteristics(result, expected, crossing_atol=3e-5):
+def _check_operating_characteristics(result, expected, crossing_atol=3e-5, lower_atol=0):
     np.testing.assert_allclose(result.upper_boundaries, expected["upper_boundaries"], rtol=0, atol=3e-4)
     np.testing.assert_allclose(
-        result.lower_boundaries, np.asarray(expected["lower_boundaries"], dtype=float), rtol=0, atol=0,
+        result.lower_boundaries, np.asarray(expected["lower_boundaries"], dtype=float), rtol=0, atol=lower_atol,
     )
     for scenario in ("null", "alternative", "calibration_null"):
         crossings = getattr(result, scenario)
@@ -125,6 +127,59 @@ def test_maxcombo_against_live_r():
     expected = {row["id"]: row for row in json.loads(result.stdout)["cases"]}
     for case in CASES:
         _check_case(case, expected[case["id"]])
+    result = subprocess.run(
+        ["Rscript", "--vanilla", str(REFERENCE / "futility.R"), str(REFERENCE)],
+        env=env, capture_output=True, check=True, text=True, timeout=120,
+    )
+    expected = json.loads(result.stdout)
+    for case in expected["cases"]:
+        _check_futility_case(case)
+    _check_package_futility(expected["package"])
+
+
+def _futility_projection():
+    trial = SurvivalTrial(
+        control_hazards=[.07, .09], hazard_durations=[4], accrual_rates=[15], accrual_durations=[12],
+    )
+    weights = [FlemingHarringtonWeight(), FlemingHarringtonWeight(0, 1)]
+    calendar = dict(analysis_times=[12, 26], hazard_ratios=[.95, .62], active=[[True, False], [True, True]])
+    return trial, weights, calendar, maxcombo_information(trial, weights, **calendar)
+
+
+def _check_package_futility(package):
+    _, _, _, projection = _futility_projection()
+    plan = FutilitySpending(.16, parameter=-1, timing=package["clock"])
+    power = maxcombo_power(projection, upper_boundaries=[3.1, 2.3], futility_spending=plan, convention="gsdesign2")
+    for side in ("upper", "lower"):
+        rows = [row for row in package["bounds"] if row["bound"] == side]
+        np.testing.assert_allclose(getattr(power, f"{side}_boundaries"), [row["z"] for row in rows], atol=5e-4, rtol=0)
+        np.testing.assert_allclose(getattr(power.alternative, side).cumsum(), [row["probability"] for row in rows],
+                                   atol=5e-4, rtol=0)
+
+
+def _check_futility_case(case):
+    trial, weights, calendar, projection = _futility_projection()
+    plan = FutilitySpending(.16, parameter=-1, hypothesis=case["hypothesis"], timing=[.4, 1])
+    power = maxcombo_power(
+        projection, upper_boundaries=[3.1, 2.3] if case["fixed"] else None,
+        futility_spending=plan, binding=case["binding"], test_futility=case["enabled"],
+    )
+    _check_operating_characteristics(power, case["operating"], crossing_atol=3e-5, lower_atol=4e-5)
+    np.testing.assert_allclose(getattr(power, case["hypothesis"]).lower, case["lower_spend"], atol=1e-5, rtol=0)
+    if "sizing" in case:
+        options = dict(beta=.30, futility_spending=plan, binding=case["binding"], **calendar)
+        sized = maxcombo_design(trial, weights, **options)
+        assert sized.accrual_multiplier == pytest.approx(case["sizing"]["multiplier"], abs=8e-5)
+        assert sized.power == pytest.approx(.7, abs=3e-5)
+        integer = maxcombo_design(trial, weights, enrollment_multiple=10, **options)
+        assert integer.planned_enrollment == case["sizing"]["enrollment"]
+        assert integer.power == pytest.approx(case["sizing"]["power"], abs=3e-5)
+
+
+@pytest.mark.parametrize("case", json.loads((REFERENCE / "futility-expected.json").read_text())["cases"],
+                         ids=lambda case: case["id"])
+def test_maxcombo_futility_spending_matches_saved_r(case):
+    _check_futility_case(case)
 
 
 def test_one_component_gives_the_canonical_weighted_logrank_design():

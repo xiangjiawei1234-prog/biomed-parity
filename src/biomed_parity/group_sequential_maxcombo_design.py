@@ -13,6 +13,7 @@ from .group_sequential_maxcombo import (
     MaxComboInformation, MaxComboPower, _MaximumDistribution, _maximum_crossings,
     maxcombo_information, maxcombo_power,
 )
+from .group_sequential_spending import FutilitySpending
 from .group_sequential_survival import (
     SurvivalTrial, _integer_accrual_multiplier, _scalar, _validate_enrollment_multiple, _with_accrual_scale,
 )
@@ -117,6 +118,8 @@ def maxcombo_design(
     active: ArrayLike | None = None,
     upper_boundaries: ArrayLike | None = None,
     lower_boundaries: ArrayLike | None = None,
+    futility_spending: FutilitySpending | None = None,
+    test_futility: bool | ArrayLike = True,
     spending_fractions: ArrayLike | None = None,
     alpha: float = 0.025,
     beta: float = 0.20,
@@ -135,17 +138,24 @@ def maxcombo_design(
     scale with its square root. Mixed-sign drift is searched with fixed
     boundaries for the first feasible enrollment. With an enrollment_multiple,
     select the first feasible whole multiple and recompute the projections.
+    Null futility spending has enrollment-independent boundaries and can be
+    calibrated before the search.
     """
     _validate_enrollment_multiple(enrollment_multiple)
     beta = _scalar(beta, "beta", positive=True)
     target = 1 - beta
     if not 0 < target < 1:
         raise ValueError("beta must be in (0, 1) and yield a representable target power")
+    if futility_spending is not None and (
+        not isinstance(futility_spending, FutilitySpending) or futility_spending.hypothesis != "null"
+    ):
+        raise ValueError("sample-size search requires null futility spending for enrollment-independent boundaries")
     baseline = maxcombo_information(
         trial, weights, analysis_times=analysis_times, hazard_ratios=hazard_ratios, active=active,
     )
     power_options = dict(
         lower_boundaries=lower_boundaries, spending_fractions=spending_fractions,
+        futility_spending=futility_spending, test_futility=test_futility,
         binding=binding, convention=convention, max_points=max_points, integration_tolerance=integration_tolerance,
     )
     operating = maxcombo_power(
