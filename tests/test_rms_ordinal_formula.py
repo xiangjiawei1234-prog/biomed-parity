@@ -11,6 +11,7 @@ from biomed_parity.rms_ordinal_formula import fit_ordinal_formula
 
 REFERENCE = Path(__file__).resolve().parents[1] / "validation" / "rms_ordinal"
 EXPECTED = json.loads((REFERENCE / "formula-expected.json").read_text())
+CENSORED = json.loads((REFERENCE / "formula-censoring-expected.json").read_text())
 
 
 def _check(case, reference):
@@ -50,6 +51,39 @@ def test_ordinal_formula_matches_live_r():
     reference = json.loads(result.stdout)
     for case in reference["cases"]:
         _check(case, reference)
+
+
+def _numbers(values):
+    return np.array([np.nan if value == "NA" else float(value) for value in values])
+
+
+def _check_censored(case, reference):
+    data = dict(case["data"])
+    for name in ("lo", "hi", "x"):
+        data[name] = _numbers(data[name])
+    fit = fit_ordinal_formula("rms::Ocens(lo, hi) ~ x + group", data,
+                              factor_levels={"group": ["control", "active"]}, censoring_convention="rms_8.2-1")
+    np.testing.assert_array_equal(fit.used_rows, case["used"])
+    np.testing.assert_array_equal(fit.fit.levels, case["levels"])
+    np.testing.assert_allclose(np.r_[fit.fit.intercepts, fit.fit.coefficients], case["coefficients"], atol=2e-8, rtol=0)
+    np.testing.assert_allclose(fit.fit.covariance, case["covariance"], atol=2e-8, rtol=0)
+    new = {**reference["new_data"], "x": _numbers(reference["new_data"]["x"])}
+    expected = np.vstack([_numbers(row) for row in case["probabilities"]])
+    np.testing.assert_allclose(fit.predict_proba(new), expected, atol=2e-8, rtol=0)
+
+
+@pytest.mark.parametrize("case", CENSORED["cases"], ids=lambda case: case["id"])
+def test_censored_formula_matches_saved_r(case):
+    _check_censored(case, CENSORED)
+
+
+@pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="live R parity is opt-in")
+def test_censored_formula_matches_live_r():
+    result = subprocess.run(["Rscript", "--vanilla", str(REFERENCE / "formula-censoring.R")], check=True, text=True,
+                            capture_output=True, timeout=60)
+    reference = json.loads(result.stdout)
+    for case in reference["cases"]:
+        _check_censored(case, reference)
 
 
 def test_formula_keeps_thresholds_with_no_slopes():

@@ -36,11 +36,13 @@ print(fit.predict_proba(new_observations))
 
 `fit_ordinal_formula` 接收命名列数据，支持处理编码、数字有序因子的 `scored` 编码、算术表达式、`pol`、`lsp`、`rcs`、带主效应的交互及加性偏移。自动样条结点在取训练子集后估计，计算结点时只考虑该变量缺失。预测复用训练的结点和编码顺序。`subset` 接受零基行号或布尔掩码，`used_rows` 和 `omitted_rows` 对应原数据。`na_action="raise"` 可以拒绝有缺失的训练行。预测以原有顺序返回，输入缺失的行用 `NaN` 占位。
 
-rms 8.2-1 的 `orm` 拟合使用公式偏移。在本地对照中，`predict.orm` 新数据概率与省略新行偏移的手算一致。Python 在预测时应用新行偏移，按 R 拟合系数和链接函数直接核对。公式中的 `Ocens()`、`%ia%` 和自定义 R 变换待对照。 [rms 变换手册](https://search.r-project.org/CRAN/refmans/rms/help/rcs.html) · [R 公式对照](../../validation/rms_ordinal/formula.R)
+rms 8.2-1 的 `orm` 拟合使用公式偏移。在本地对照中，`predict.orm` 新数据概率与省略新行偏移的手算一致。Python 在预测时应用新行偏移，按 R 拟合系数和链接函数直接核对。`%ia%` 和自定义 R 变换待对照。 [rms 变换手册](https://search.r-project.org/CRAN/refmans/rms/help/rcs.html) · [R 公式对照](../../validation/rms_ordinal/formula.R)
 
 ## 删失或只观察到区间的结局
 
 如果结局的支持区间尚未确定，可先用 [自动支持编码](ordinal-censoring.md) 估计并合并区间，再把编码传给 `fit_ordinal`。
+
+公式 `Ocens(lower, upper) ~ age + treatment` 会在删除缺失行后建立支持区间。用 `y_precision` 设置用于数值区间编码的舍入位数，也可以用 `levels` 指定支持集。以 `censoring_convention="rms_8.2-1"` 复现该包的公式结果时，只有精确与右删失观测的资料沿用 Kaplan–Meier 快捷编码，混合删失资料复现该版本的额外阈值移动。两组 R 对照同时检查缺失行、合并尾部、区间支持、系数、协方差和新数据概率。 [R 删失公式对照](../../validation/rms_ordinal/formula-censoring.R)
 
 组内相关或重复测量的结局可使用 [簇随机效应模型](rms-ordinal-mixed.md)。
 

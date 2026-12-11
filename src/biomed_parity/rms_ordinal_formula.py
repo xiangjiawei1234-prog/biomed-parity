@@ -10,6 +10,7 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from ._survival_formula_expression import _COLUMN_TERM, _compile_expression, _evaluate_expression, _referenced_columns
+from .ordinal_censoring import encode_censored_ordinal
 from .rms_ordinal import OrdinalRegressionFit, fit_ordinal
 from .splines import RestrictedCubicSpline, fit_restricted_cubic_spline
 from .survival_formula import _label, _missing, _model_terms, _numeric, _row_indices, _split
@@ -17,6 +18,7 @@ from .survival_formula import _label, _missing, _model_terms, _numeric, _row_ind
 
 _TRANSFORM = re.compile(r"(asis|catg|factor|scored|pol|lsp|rcs)\s*\((.*)\)", re.DOTALL)
 _OFFSET = re.compile(r"offset\s*\((.*)\)", re.DOTALL)
+_CENSORED = re.compile(r"(?:rms::)?Ocens\s*\((.*)\)", re.DOTALL)
 
 
 class _Columns:
@@ -251,13 +253,15 @@ def fit_ordinal_formula(
     weights: str | ArrayLike | None = None,
     factor_levels: Mapping | None = None,
     ordered: tuple[str, ...] = (),
+    y_precision: int = 7,
     **fit_options,
 ) -> OrdinalFormulaFit:
     """Fit an ordinal response formula, preserving training design metadata.
 
     Formulas use threshold intercepts, treatment or scored factors, numeric
     expressions, spline transformations, hierarchical interactions and offsets.
-    Subsets use zero-based row indices or a Boolean mask.
+    Subsets use zero-based row indices or a Boolean mask. Ocens(lower, upper)
+    supplies censored outcomes, with a fitted support grid for numeric bounds.
     """
     if na_action not in ("omit", "raise"):
         raise ValueError("na_action must be omit or raise")
@@ -266,8 +270,13 @@ def fit_ordinal_formula(
         raise ValueError("formula must contain an outcome and predictors separated by ~")
     response, rhs = pieces
     rows = _Columns(data, subset)
-    outcome = rows.expression(response)
-    response_columns = _referenced_columns(response)
+    censored = _CENSORED.fullmatch(response)
+    endpoints = _split(censored[1], ",") if censored else [response]
+    if not 1 <= len(endpoints) <= 2 or not all(endpoints):
+        raise ValueError("Ocens requires a lower outcome bound and an optional upper bound")
+    lower = rows.expression(endpoints[0])
+    upper = rows.expression(endpoints[-1]) if censored else None
+    response_columns = set().union(*(_referenced_columns(endpoint) for endpoint in endpoints))
     excluded = response_columns | ({weights} if isinstance(weights, str) else set())
     terms, _ = _model_terms(
         rhs, lambda: (f"`{name}`" for name in rows.names if name not in excluded), interactions=True,
@@ -287,7 +296,9 @@ def fit_ordinal_formula(
     encoders = tuple(_fit_term(part, rows, factor_levels, ordered) for part in main)
     design = _OrdinalDesign(encoders, tuple(tuple(sorted(index[part] for part in term)) for term in groups), offsets)
     matrix, offset = design.encode(rows)
-    missing = np.ma.getmaskarray(outcome) | np.isnan(matrix).any(axis=1) | np.isnan(offset)
+    missing = np.ma.getmaskarray(lower) | np.isnan(matrix).any(axis=1) | np.isnan(offset)
+    if upper is not None:
+        missing |= np.ma.getmaskarray(upper)
     weight = None
     if weights is not None:
         if isinstance(weights, str):
@@ -302,15 +313,28 @@ def fit_ordinal_formula(
     if na_action == "raise" and missing.any():
         raise ValueError("formula data contains missing values")
     keep = ~missing
-    if "levels" not in fit_options and len(response_columns) == 1:
+    outcome = lower.data[keep]
+    if upper is not None:
+        high = upper.data[keep]
+        if fit_options.get("levels") is None and outcome.dtype.kind in "biuf" and high.dtype.kind in "biuf":
+            exact = outcome == high
+            right_only = exact.any() and np.all(exact | np.isposinf(high))
+            if right_only and fit_options.get("censoring_convention") == "rms_8.2-1":
+                # The formula interface already accounts for the open endpoint
+                # when it takes the exact-plus-right-censored KM shortcut.
+                fit_options["censoring_convention"] = "open"
+            outcome = encode_censored_ordinal(outcome, high, precision=y_precision)
+        else:
+            fit_options["upper"] = high
+    elif "levels" not in fit_options and len(response_columns) == 1:
         categories, _ = rows.categories[next(iter(response_columns))]
         if categories is not None:
-            observed = set(outcome.data[keep].tolist())
+            observed = set(outcome.tolist())
             fit_options["levels"] = [label for label in categories if label in observed]
     if fit_options.get("penalty_matrix") is None and "categorical_blocks" not in fit_options:
         boundaries = np.cumsum([0, *(len(term.columns) for term in encoders)])
         fit_options["categorical_blocks"] = [range(boundaries[i], boundaries[i + 1])
                                               for i, term in enumerate(encoders) if term.kind == "factor"]
-    fit = fit_ordinal(matrix[keep], outcome.data[keep], offset=offset[keep],
+    fit = fit_ordinal(matrix[keep], outcome, offset=offset[keep],
                       weights=None if weight is None else weight[keep], **fit_options)
     return OrdinalFormulaFit(fit, rows.rows[keep], rows.rows[missing], design)
