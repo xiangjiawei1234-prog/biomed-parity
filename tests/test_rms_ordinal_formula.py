@@ -140,3 +140,9 @@ def test_formula_rejects_missing_training_rows_or_unknown_new_levels():
     with pytest.raises(ValueError, match="unseen levels"):
         fit.predict_proba({"arm": ["a", "unseen"]})
     np.testing.assert_allclose(fit.predict_proba({"arm": [None]}), [[np.nan, np.nan, np.nan]], equal_nan=True)
+
+
+def test_restricted_interactions_require_their_predictors_in_the_main_effects():
+    data = {"y": [0, 1, 1, 2, 0, 2, 1, 2], "a": range(8), "b": [0, 2, 1, 4, 2, 1, 4, 3]}
+    with pytest.raises(ValueError, match="each %ia% predictor"):
+        fit_ordinal_formula("y ~ a + a %ia% b", data)

@@ -26,7 +26,14 @@ cases <- list(
          size = 200L, family = "logistic"),
     list(id = "escaped_column", formula = "y ~ 0 + log(`serum level`) + age + marker + marker:age",
          size = 213L, family = "logistic"),
-    list(id = "offset_weights", formula = "y ~ arm + marker + offset(exposure)", size = 221L, family = "probit")
+    list(id = "offset_weights", formula = "y ~ arm + marker + offset(exposure)", size = 221L, family = "probit"),
+    list(id = "restricted_reverse",
+         formula = "y ~ rcs(age,4) + rcs(marker,4) + rcs(marker,4) %ia% rcs(age,4) + arm",
+         size = 211L, family = "logistic"),
+    list(id = "restricted_treatment", formula = "y ~ rcs(age,4) + arm + rcs(age,4) %ia% arm",
+         size = 214L, family = "logistic"),
+    list(id = "restricted_linear", formula = "y ~ rcs(age,4) + rcs(marker,4) + age %ia% marker",
+         size = 208L, family = "logistic")
 )
 # Give the escaped numeric expression a distinct signal from marker.
 d[["serum level"]] <- d[["serum level"]] * exp(rnorm(n, sd = .16))

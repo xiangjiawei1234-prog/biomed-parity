@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from itertools import product
 from numbers import Real
 import re
 from typing import Literal
@@ -97,6 +98,13 @@ class _Term:
     knots: tuple[float, ...] = ()
     spline: RestrictedCubicSpline | None = None
 
+    @property
+    def nonlinear(self):
+        if self.spline is not None:
+            return self.spline.nonlinear_columns
+        nonlinear = self.kind in ("lsp", "pol", "scored")
+        return tuple(nonlinear and i > 0 for i in range(len(self.columns)))
+
     def matrix(self, data):
         value = data.expression(self.expression)
         if self.kind in ("factor", "scored"):
@@ -181,34 +189,67 @@ def _fit_term(expression, data, factor_levels, ordered):
 @dataclass(frozen=True)
 class _OrdinalDesign:
     terms: tuple[_Term, ...]
-    groups: tuple[tuple[int, ...], ...]
+    products: tuple[tuple[tuple[int, int], ...], ...]
     offsets: tuple[str, ...]
 
     @property
     def columns(self):
-        labels = []
-        for group in self.groups:
-            names = self.terms[group[0]].columns
-            for index in group[1:]:
-                names = tuple(f"{first} * {second}" for second in self.terms[index].columns for first in names)
-            labels.extend(names)
-        return tuple(labels)
+        return tuple(" * ".join(self.terms[index].columns[column] for index, column in terms) for terms in self.products)
 
     def encode(self, rows):
-        expanded, blocks = [term.matrix(rows) for term in self.terms], []
-        for group in self.groups:
-            matrix = expanded[group[0]]
-            for index in group[1:]:
-                other = expanded[index]
-                with np.errstate(over="ignore", invalid="ignore"):
-                    matrix = (matrix[:, None, :] * other[:, :, None]).reshape(len(rows.rows), matrix.shape[1] * other.shape[1])
-            blocks.append(matrix)
-        design = np.column_stack(blocks) if blocks else np.empty((len(rows.rows), 0))
+        expanded = [term.matrix(rows) for term in self.terms]
+        with np.errstate(over="ignore", invalid="ignore"):
+            columns = [np.prod([expanded[index][:, column] for index, column in terms], axis=0)
+                       for terms in self.products]
+        design = np.column_stack(columns) if columns else np.empty((len(rows.rows), 0))
         offset = np.zeros(len(rows.rows))
         for expression in self.offsets:
             value = rows.expression(expression)
             offset += _numeric(value.data, np.ma.getmaskarray(value), expression)
         return design, offset
+
+
+def _restricted_operands(term):
+    parts = _split(term, "%")
+    if len(parts) == 1:
+        return None
+    if len(parts) != 3 or parts[1] != "ia" or not (parts[0] and parts[2]):
+        raise ValueError("%ia% needs two predictor terms")
+    return parts[0], parts[2]
+
+
+def _compile_design(groups, offsets, rows, factor_levels, ordered):
+    main = [term[0] for term in groups if len(term) == 1 and _restricted_operands(term[0]) is None]
+    index = {term: i for i, term in enumerate(main)}
+    main_terms = set(main)
+    encoders = [_fit_term(part, rows, factor_levels, ordered) for part in main]
+    sources = {_source_name(term.expression) for term in encoders}
+    blocks, categorical = [], []
+    for group in groups:
+        restricted = _restricted_operands(group[0]) if len(group) == 1 else None
+        if restricted is None:
+            if any(part not in main_terms for part in group):
+                raise ValueError("each interaction must also include its constituent main effects")
+            indices = tuple(sorted(index[part] for part in group))
+        else:
+            for operand in restricted:
+                if operand not in index:
+                    term = _fit_term(operand, rows, factor_levels, ordered)
+                    if _source_name(term.expression) not in sources:
+                        raise ValueError("each %ia% predictor must also occur as a main effect")
+                    index[operand] = len(encoders)
+                    encoders.append(term)
+            indices = tuple(index[operand] for operand in restricted)
+        widths = [range(len(encoders[i].columns)) for i in indices]
+        if len(indices) == 1 and encoders[indices[0]].kind == "factor":
+            categorical.append(range(len(blocks), len(blocks) + len(widths[0])))
+        if restricted is None:
+            columns = (tuple(reversed(order)) for order in product(*reversed(widths)))
+        else:
+            left, right = (encoders[i].nonlinear for i in indices)
+            columns = ((i, j) for i, j in product(*widths) if not (left[i] and right[j]))
+        blocks.extend(tuple(zip(indices, order, strict=True)) for order in columns)
+    return _OrdinalDesign(tuple(encoders), tuple(blocks), offsets), categorical
 
 
 def _formula_specials(terms):
@@ -298,7 +339,8 @@ def fit_ordinal_formula(
     """Fit an ordinal response formula, preserving training design metadata.
 
     Formulas use threshold intercepts, treatment or scored factors, numeric
-    expressions, spline transformations, hierarchical interactions and offsets.
+    expressions, spline transformations, hierarchical and %ia% interactions,
+    and offsets.
     Subsets use zero-based row indices or a Boolean mask. Ocens(lower, upper)
     supplies censored outcomes, with a fitted support grid for numeric bounds.
     The cluster and mix_re terms select the clustered ordinal likelihood.
@@ -322,16 +364,11 @@ def fit_ordinal_formula(
         rhs, lambda: (f"`{name}`" for name in rows.names if name not in excluded), interactions=True,
     )
     groups, offsets, cluster, mixture = _formula_specials(terms)
-    main = [term[0] for term in groups if len(term) == 1]
-    index = {expression: i for i, expression in enumerate(main)}
-    if any(part not in index for term in groups for part in term):
-        raise ValueError("each interaction must also include its constituent main effects")
     if factor_levels is None:
         factor_levels = {}
     if not isinstance(factor_levels, Mapping):
         raise ValueError("factor_levels must map columns to their level orders")
-    encoders = tuple(_fit_term(part, rows, factor_levels, ordered) for part in main)
-    design = _OrdinalDesign(encoders, tuple(tuple(sorted(index[part] for part in term)) for term in groups), offsets)
+    design, categorical = _compile_design(groups, offsets, rows, factor_levels, ordered)
     matrix, offset = design.encode(rows)
     missing = np.ma.getmaskarray(lower) | np.isnan(matrix).any(axis=1) | np.isnan(offset)
     if upper is not None:
@@ -375,9 +412,7 @@ def fit_ordinal_formula(
             observed = set(outcome.tolist())
             fit_options["levels"] = [label for label in categories if label in observed]
     if fit_options.get("penalty_matrix") is None and "categorical_blocks" not in fit_options:
-        boundaries = np.cumsum([0, *(len(term.columns) for term in encoders)])
-        fit_options["categorical_blocks"] = [range(boundaries[i], boundaries[i + 1])
-                                              for i, term in enumerate(encoders) if term.kind == "factor"]
+        fit_options["categorical_blocks"] = categorical
     options = dict(offset=offset[keep], weights=None if weight is None else weight[keep], **fit_options)
     if cluster is None:
         fit = fit_ordinal(matrix[keep], outcome, **options)

@@ -15,17 +15,17 @@ _COLUMN_TERM = re.compile(_COLUMN)
 _EXPRESSION_TOKEN = re.compile(
     rf'''(?P<string>"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')'''
     rf"|(?P<number>\d+(?:\.\d*)?(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?)"
-    rf"|(?P<name>{_COLUMN})|(?P<operator>!=|[|&!^])"
+    rf"|(?P<name>{_COLUMN})|(?P<operator>%ia%|!=|[|&!^])"
 )
 _PRINTED_TOKEN = re.compile(
     r'''(?P<string>"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|variable_\d+|\b(?:and|or|not)\b|'''
-    r"(?P<compact> (?:\*\*|/) )|(?P<keyword>(?<![!=<>])=(?!=))"
+    r"(?P<compact> (?:\*\*|/|@) )|(?P<keyword>(?<![!=<>])=(?!=))"
 )
 _CONSTANTS = {
     "TRUE": True, "FALSE": False, "Inf": np.inf, "NaN": np.nan, "NA": np.nan,
     "NA_integer_": np.nan, "NA_real_": np.nan, "NA_character_": np.nan,
 }
-_OPERATORS = {"&": " and ", "|": " or ", "!": " not ", "^": "**"}
+_OPERATORS = {"&": " and ", "|": " or ", "!": " not ", "^": "**", "%ia%": " @ "}
 _ARITHMETIC = {
     ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
     ast.Div: operator.truediv, ast.Pow: operator.pow,
@@ -63,7 +63,7 @@ def _compile_expression(text):
         tree = ast.parse(translated, mode="eval").body
     except (SyntaxError, ValueError) as error:
         raise ValueError(f"invalid expression {text!r}; use column names or supported formula transformations") from error
-    operators = {"and": "&", "or": "|", "not": "!", " ** ": "^", " / ": "/"}
+    operators = {"and": "&", "or": "|", "not": "!", " ** ": "^", " / ": "/", " @ ": " %ia% "}
 
     def display(token):
         if token.lastgroup == "string":
