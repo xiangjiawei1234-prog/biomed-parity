@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "as_of": "2026-12-09",
+  "as_of": "2026-12-11",
   "methods": {
     "survival-survdiff": {
       "status": "native_validated",
@@ -229,6 +229,7 @@
         "已有拟合模型的列线图分值、样条、分类交互和结局轴，含自动刻度、逆插值、模型区间和可选 Matplotlib 绘制",
         "lrm 二元惩罚似然、连续与分类默认惩罚、自定义半正定矩阵及有效自由度",
         "orm 五种链接的固定效应有序回归、权重、偏移量、斜率惩罚、类别预测及给定网格的删失似然",
+        "orm 固定效应公式、样条和有序因子、带主效应的交互、缺失行与新数据编码",
         "Ocens2ord 的自动支持区间、Turnbull 质量、零质量合并、KM 尾部类别及与有序拟合的集成",
         "orm 的簇随机截距及带符号的混合尺度，含自适应 Gauss–Hermite 积分、五种链接、删失和边际预测",
         "二元 lrm 病例权重、归一化权重、logit 偏移量及仅截距拟合",
@@ -245,6 +246,7 @@
         "docs/methods/nomogram.md",
         "docs/methods/rms-logistic.md",
         "docs/methods/rms-ordinal.md",
+        "validation/rms_ordinal/formula-expected.json",
         "docs/methods/ordinal-censoring.md",
         "docs/methods/rms-ordinal-mixed.md",
         "docs/methods/rms-penalty.md",
@@ -253,7 +255,7 @@
         "docs/methods/rms-backward-validation.md"
       ],
       "remaining": [
-        "有序回归公式、缺失行规则与簇模型的拟合优度检验，列线图分页和重采样区间",
+        "有序回归删失与簇模型公式、受限交互和簇模型拟合优度检验，列线图分页和重采样区间",
         "联合病例权重或整群抽样的变量筛选、偏移量验证、其他结局"
       ]
     },

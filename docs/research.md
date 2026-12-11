@@ -6,6 +6,8 @@
 
 2026-12-09 复核了 gsDesign 4.0.0 的 R-universe 源码 `7474926`。该构建新增精确二项重复与序贯中位数估计，并对可能非单调的拒绝域追踪整数界变化。仓库已用该构建核对中位数、重复 p 值和置信区间，对照包含零事件、重复评审与非单调接受区间。 [R-universe 手册](https://keaven.r-universe.dev/gsDesign/doc/manual.pdf) · [Python 入口与验证](methods/group-sequential-binomial-inference.md)
 
+2026-12-11 复核了 rms 8.2-1 的有序回归公式与新数据预测。已对照分组交互、样条、数字有序因子、权重和缺失行。新数据偏移在本地 `predict.orm` 中被省略，已用 R 系数和链接函数对照 Python 含偏移的预测。 [公式与验证](methods/rms-ordinal.md#公式缺失行与预测)
+
 ## 优先级
 
 | 优先级 | 安排依据 | 方法 |

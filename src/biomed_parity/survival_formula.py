@@ -61,7 +61,7 @@ def _split(text, separators, *, keep_operators=False):
     return [*parts, text[start:].strip()]
 
 
-def _model_terms(text, all_columns):
+def _model_terms(text, all_columns, *, interactions=False):
     identifiers, variables = {}, {}
 
     def identity(name):
@@ -128,6 +128,9 @@ def _model_terms(text, all_columns):
         return [record(expression)]
 
     result = parse(text)
+    if interactions:
+        terms = [tuple(variables[identity(part)] for part in term) for term in unique(result)]
+        return sorted(terms, key=len), list(variables.values())
     if any(len(key(term)) > 1 for term in result):
         raise ValueError("survdiff requires individual group terms; compute interaction groups in a column")
     return [term[0] for term in unique(result)], list(variables.values())

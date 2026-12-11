@@ -19,6 +19,25 @@ print(fit.predict_mean([[3], [5]], scores=[0, 1, 3]))
 
 本地 R 4.5.3、rms 8.2-1 的 7 组公开 `orm.fit` 对照覆盖五种链接、普通及归一化权重、零权重、偏移量、分类组惩罚、字符串顺序、仅阈值及二元特例。系数与协方差的最大绝对差分别为 `3.33e-9` 和 `4.56e-11`，类别概率最大绝对差为 `1.06e-9`。另核对 511 个阈值的斜率推断以及极端预测概率。最低依赖环境通过 15 项专项测试。 [R 对照脚本](../../validation/rms_ordinal/oracle.R)
 
+## 公式、缺失行与预测
+
+```python
+from biomed_parity.rms_ordinal_formula import fit_ordinal_formula
+
+fit = fit_ordinal_formula(
+    "outcome ~ rcs(age, 4) * treatment + offset(log_exposure)", observations,
+    levels=["severe", "moderate", "well"],
+    factor_levels={"treatment": ["control", "active"]},
+    weights="weight",
+)
+print(fit.columns, fit.omitted_rows)
+print(fit.predict_proba(new_observations))
+```
+
+`fit_ordinal_formula` 接收命名列数据，支持处理编码、数字有序因子的 `scored` 编码、算术表达式、`pol`、`lsp`、`rcs`、带主效应的交互及加性偏移。自动样条结点在取训练子集后估计，计算结点时只考虑该变量缺失。预测复用训练的结点和编码顺序。`subset` 接受零基行号或布尔掩码，`used_rows` 和 `omitted_rows` 对应原数据。`na_action="raise"` 可以拒绝有缺失的训练行。预测以原有顺序返回，输入缺失的行用 `NaN` 占位。
+
+rms 8.2-1 的 `orm` 拟合使用公式偏移。在本地对照中，`predict.orm` 新数据概率与省略新行偏移的手算一致。Python 在预测时应用新行偏移，按 R 拟合系数和链接函数直接核对。公式中的 `Ocens()`、`%ia%` 和自定义 R 变换待对照。 [rms 变换手册](https://search.r-project.org/CRAN/refmans/rms/help/rcs.html) · [R 公式对照](../../validation/rms_ordinal/formula.R)
+
 ## 删失或只观察到区间的结局
 
 如果结局的支持区间尚未确定，可先用 [自动支持编码](ordinal-censoring.md) 估计并合并区间，再把编码传给 `fit_ordinal`。

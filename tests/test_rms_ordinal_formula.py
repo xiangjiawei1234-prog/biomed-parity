@@ -1,0 +1,76 @@
+import json
+import os
+from pathlib import Path
+import subprocess
+
+import numpy as np
+import pytest
+
+from biomed_parity.rms_ordinal_formula import fit_ordinal_formula
+
+
+REFERENCE = Path(__file__).resolve().parents[1] / "validation" / "rms_ordinal"
+EXPECTED = json.loads((REFERENCE / "formula-expected.json").read_text())
+
+
+def _check(case, reference):
+    data = reference["data"]
+    predicted = reference["new_data"]
+    weights = {"weights": "precision", "normwt": True} if case["id"] == "offset_weights" else {}
+    result = fit_ordinal_formula(
+        case["formula"], data, subset=np.arange(case["size"]), family=case["family"],
+        levels=reference["outcome_levels"], factor_levels={"arm": reference["arm_levels"], "grade": reference["grade_levels"]},
+        **weights,
+    )
+    expected = case["result"]
+    assert result.columns == tuple(expected["columns"])
+    np.testing.assert_array_equal(result.used_rows, expected["used"])
+    np.testing.assert_array_equal(result.omitted_rows, np.setdiff1d(np.arange(case["size"]), expected["used"]))
+    np.testing.assert_allclose(result.design_matrix(data)[result.used_rows], expected["x"], atol=2e-13, rtol=0)
+    np.testing.assert_allclose(result.design_matrix(predicted), np.asarray(expected["prediction_x"], dtype=float),
+                               atol=2e-13, rtol=0)
+    coefficients = np.r_[result.fit.intercepts, result.fit.coefficients]
+    np.testing.assert_allclose(coefficients, expected["coefficients"], rtol=0, atol=3e-9)
+    np.testing.assert_allclose(result.fit.covariance, expected["covariance"], rtol=0, atol=3e-9)
+    probabilities = result.predict_proba(predicted)
+    np.testing.assert_allclose(probabilities, np.asarray(expected["probabilities"], dtype=float), rtol=0, atol=3e-9)
+    np.testing.assert_allclose(result.predict_exceedance(predicted), np.cumsum(probabilities[:, :0:-1], axis=1)[:, ::-1],
+                               rtol=0, atol=1e-14)
+
+
+@pytest.mark.parametrize("case", EXPECTED["cases"], ids=lambda case: case["id"])
+def test_ordinal_formula_matches_saved_r(case):
+    _check(case, EXPECTED)
+
+
+@pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="live R parity is opt-in")
+def test_ordinal_formula_matches_live_r():
+    result = subprocess.run(["Rscript", "--vanilla", str(REFERENCE / "formula.R")], check=True, text=True,
+                            capture_output=True, timeout=60)
+    reference = json.loads(result.stdout)
+    for case in reference["cases"]:
+        _check(case, reference)
+
+
+def test_formula_keeps_thresholds_with_no_slopes():
+    fit = fit_ordinal_formula("y ~ 0", {"y": [0, 1, None, 0, 2, 1, 2]})
+    assert fit.columns == ()
+    np.testing.assert_array_equal(fit.omitted_rows, [2])
+    np.testing.assert_allclose(fit.predict_proba({"any_column": [5, 8]}), np.full((2, 3), 1 / 3), atol=1e-14)
+
+
+def test_dot_excludes_weights_and_nontraining_rows():
+    data = {"y": [0, 1, 2, 1, 0, 2, 1, 2], "a": range(8), "w": np.ones(8)}
+    fit = fit_ordinal_formula("y ~ .", data, subset=[7, 5, 1, 0, 4, 3], weights="w")
+    assert fit.columns == ("a",)
+    np.testing.assert_array_equal(fit.used_rows, [7, 5, 1, 0, 4, 3])
+
+
+def test_formula_rejects_missing_training_rows_or_unknown_new_levels():
+    data = {"y": [0, 1, 1, 2, None, 0, 1, 2, 2], "arm": ["a", "a", "b", "a", "b", "b", "a", "b", "b"]}
+    with pytest.raises(ValueError, match="missing values"):
+        fit_ordinal_formula("y ~ arm", data, na_action="raise")
+    fit = fit_ordinal_formula("y ~ arm", data)
+    with pytest.raises(ValueError, match="unseen levels"):
+        fit.predict_proba({"arm": ["a", "unseen"]})
+    np.testing.assert_allclose(fit.predict_proba({"arm": [None]}), [[np.nan, np.nan, np.nan]], equal_nan=True)

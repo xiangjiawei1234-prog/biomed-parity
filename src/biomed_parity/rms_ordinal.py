@@ -184,7 +184,7 @@ class _OrdinalLikelihood:
         self.upper = np.minimum(upper, count - 1)
 
     def _terms(self, alpha, beta):
-        eta = self.x @ beta + self.offset
+        eta = np.einsum("ij,j->i", self.x, beta) + self.offset
         return _interval_terms(eta, alpha, self.lower, self.upper, self.has_lower, self.has_upper, self.family)
 
     def _threshold_sum(self, left, right):
@@ -200,7 +200,7 @@ class _OrdinalLikelihood:
             return np.inf, np.zeros_like(parameters)
         grad = self._threshold_sum(-self.weights * r1, -self.weights * r2)
         beta_penalty = self.penalty @ beta
-        slope = -(self.weights * (r1 + r2)) @ self.x + beta_penalty
+        slope = -np.einsum("i,ij->j", self.weights * (r1 + r2), self.x) + beta_penalty
         gradients = np.r_[grad.sum(), -gaps * np.cumsum(grad[:0:-1])[::-1], slope]
         return float(-self.weights @ log_p + .5 * beta @ beta_penalty), gradients
 
@@ -210,7 +210,7 @@ class _OrdinalLikelihood:
             alpha = parameters[0] - np.r_[0., np.cumsum(gaps)]
         return alpha, parameters[self.count:], gaps
 
-    def covariance(self, alpha, beta, full):
+    def _information(self, alpha, beta):
         log_p, r1, r2, derivative1, derivative2 = self._terms(alpha, beta)
         a = self.weights * (r1**2 - r1 * derivative1)
         b = self.weights * (r2**2 - r2 * derivative2)
@@ -235,10 +235,34 @@ class _OrdinalLikelihood:
         mixed = np.zeros((self.count, len(beta)))
         np.add.at(mixed, self.lower, (a + cross)[:, None] * self.x)
         np.add.at(mixed, self.upper, (b + cross)[:, None] * self.x)
-        slopes = (self.x.T * (a + b + 2 * cross)) @ self.x + self.penalty
+        slopes = np.einsum("ni,n,nj->ij", self.x, a + b + 2 * cross, self.x) + self.penalty
         solved = solve_thresholds(mixed) if len(beta) else mixed
-        schur = slopes - mixed.T @ solved
+        schur = slopes - np.einsum("ki,kj->ij", mixed, solved)
         slope_cov = cho_solve(cho_factor(schur), np.eye(len(beta))) if len(beta) else schur
+        return solve_thresholds, solved, slope_cov, log_p, r1, r2
+
+    def refine(self, parameters, value, gradient):
+        alpha, beta, _ = self.unpack(parameters)
+        solve_thresholds, solved, slope_cov, _, r1, r2 = self._information(alpha, beta)
+        cut_gradient = self._threshold_sum(-self.weights * r1, -self.weights * r2)
+        slope_gradient = gradient[self.count:]
+        slope_rhs = slope_gradient - np.einsum("ki,k->i", solved, cut_gradient)
+        slope_step = np.einsum("ij,j->i", slope_cov, slope_rhs)
+        cut_step = solve_thresholds(cut_gradient) - np.einsum("ki,i->k", solved, slope_step)
+        updated_cuts = alpha - cut_step
+        gaps = -np.diff(updated_cuts)
+        if not np.isfinite(updated_cuts).all() or np.any(gaps <= 0):
+            return alpha, beta, value
+        candidate = np.r_[updated_cuts[0], np.log(gaps), beta - slope_step]
+        update, updated_gradient = self.loss(candidate)
+        # Near a flat optimum the loss can round up while the score improves.
+        rounding = 8 * np.finfo(float).eps * max(1., abs(value))
+        if update <= value + rounding and np.max(np.abs(updated_gradient)) < np.max(np.abs(gradient)):
+            return updated_cuts, beta - slope_step, update
+        return alpha, beta, value
+
+    def covariance(self, alpha, beta, full):
+        solve_thresholds, solved, slope_cov, log_p, _, _ = self._information(alpha, beta)
         if not full:
             return None, slope_cov, log_p
         negative_cross = -solved @ slope_cov
@@ -341,7 +365,10 @@ def fit_ordinal(
     if not np.isfinite(fit.fun) or not np.isfinite(fit.jac).all() or np.max(np.abs(fit.jac)) > 2e-6:
         raise ValueError("ordinal likelihood optimization did not converge")
     alpha, beta, _ = loss.unpack(fit.x)
+    final_loss = fit.fun
     try:
+        if np.max(np.abs(fit.jac)) > 1e-11:
+            alpha, beta, final_loss = loss.refine(fit.x, fit.fun, fit.jac)
         covariance, slopes, log_p = loss.covariance(alpha, beta, full_covariance)
     except (np.linalg.LinAlgError, ValueError, RuntimeError) as error:
         raise ValueError("ordinal observed information is not positive definite") from error
@@ -358,4 +385,4 @@ def fit_ordinal(
         covariance /= total
         covariance[count:, count:] = slope_cov
     return OrdinalRegressionFit(labels, family, intercepts, coefficients, covariance, slope_cov, matrix,
-                                float(weight @ log_p), -float(total * fit.fun))
+                                float(weight @ log_p), -float(total * final_loss))

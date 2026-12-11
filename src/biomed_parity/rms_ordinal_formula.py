@@ -1,0 +1,316 @@
+"""Formula design and missing-row handling for rms-style ordinal regression."""
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from numbers import Real
+import re
+from typing import Literal
+
+import numpy as np
+from numpy.typing import ArrayLike, NDArray
+
+from ._survival_formula_expression import _COLUMN_TERM, _compile_expression, _evaluate_expression, _referenced_columns
+from .rms_ordinal import OrdinalRegressionFit, fit_ordinal
+from .splines import RestrictedCubicSpline, fit_restricted_cubic_spline
+from .survival_formula import _label, _missing, _model_terms, _numeric, _row_indices, _split
+
+
+_TRANSFORM = re.compile(r"(asis|catg|factor|scored|pol|lsp|rcs)\s*\((.*)\)", re.DOTALL)
+_OFFSET = re.compile(r"offset\s*\((.*)\)", re.DOTALL)
+
+
+class _Columns:
+    def __init__(self, data, subset=None):
+        self.data = data
+        names = data.keys() if isinstance(data, Mapping) else getattr(data, "columns", None)
+        if names is None:
+            names = getattr(getattr(data, "dtype", None), "names", None)
+        if names is None or not len(names):
+            raise ValueError("data must have named columns")
+        self.names = tuple(names)
+        first = np.asanyarray(data[self.names[0]])
+        if first.ndim != 1:
+            raise ValueError("formula columns must be equally sized vectors")
+        self.total = len(first)
+        self.rows = _row_indices(subset, self.total)
+        self.raw = {}
+        self.categories = {}
+
+    def read(self, name):
+        if name not in self.raw:
+            if name not in self.names:
+                raise ValueError(f"data has no column {name!r}")
+            column = self.data[name]
+            category = getattr(column, "cat", column)
+            self.categories[name] = (getattr(category, "categories", None), getattr(category, "ordered", False))
+            array = np.asanyarray(column)
+            if array.shape != (self.total,):
+                raise ValueError("formula columns must be equally sized vectors")
+            values = np.ma.getdata(array)[self.rows]
+            mask = np.ma.getmaskarray(array)[self.rows]
+            mask |= np.fromiter((_missing(value) for value in values), dtype=bool, count=len(values))
+            if values.dtype.kind == "O":
+                observed = values[~mask]
+                if observed.size and all(isinstance(value, (bool, np.bool_)) for value in observed):
+                    values = np.where(mask, False, values).astype(bool)
+                elif observed.size and all(isinstance(value, (Real, np.bool_)) for value in observed):
+                    values = _numeric(values, mask, name)
+            self.raw[name] = np.ma.array(values, mask=mask)
+        return self.raw[name]
+
+    def expression(self, expression):
+        node, names, _ = _compile_expression(expression)
+        values = _evaluate_expression(node, names, self.read)
+        if values.ndim == 0:
+            shape = self.rows.shape
+            return np.ma.array(np.broadcast_to(values.data, shape), mask=np.broadcast_to(values.mask, shape))
+        return values
+
+
+def _number_terms(text):
+    vector = re.fullmatch(r"c\s*\((.*)\)", text, re.DOTALL)
+    pieces = _split(vector[1], ",") if vector else [text]
+    try:
+        result = tuple(float(piece) for piece in pieces)
+    except ValueError as error:
+        raise ValueError("spline knots and polynomial degrees must be numeric constants") from error
+    if not np.isfinite(result).all():
+        raise ValueError("spline knots and polynomial degrees must be finite")
+    return result
+
+
+def _source_name(expression):
+    sources = _referenced_columns(expression)
+    _, names, _ = _compile_expression(expression)
+    return next((name.strip("`") for name in names.values() if name.strip("`") in sources), expression)
+
+
+@dataclass(frozen=True)
+class _Term:
+    expression: str
+    columns: tuple[str, ...]
+    kind: str = "numeric"
+    levels: tuple = ()
+    knots: tuple[float, ...] = ()
+    spline: RestrictedCubicSpline | None = None
+
+    def matrix(self, data):
+        value = data.expression(self.expression)
+        if self.kind in ("factor", "scored"):
+            missing = np.ma.getmaskarray(value)
+            observed = value.data[~missing]
+            unknown = set(observed.tolist()).difference(self.levels)
+            if unknown:
+                raise ValueError(f"{self.expression} has unseen levels {sorted(map(str, unknown))}")
+            indicators = observed[:, None] == self.levels[1:]
+            if self.kind == "scored":
+                codes = {label: float(label) for label in self.levels}
+                score = np.array([codes[item] for item in observed])
+                indicators = np.column_stack((score, indicators[:, 1:]))
+            matrix = np.full((len(value), len(self.columns)), np.nan)
+            matrix[~missing] = indicators
+            return matrix
+        number = _numeric(value.data, np.ma.getmaskarray(value), self.expression)
+        if self.kind == "pol":
+            return number[:, None] ** np.arange(1, len(self.columns) + 1)
+        if self.kind == "lsp":
+            return np.column_stack((number, np.maximum(number[:, None] - self.knots, 0.)))
+        if self.spline is not None:
+            return self.spline.transform(number)
+        return number[:, None]
+
+
+def _fit_term(expression, data, factor_levels, ordered):
+    special = _TRANSFORM.fullmatch(expression)
+    kind, arguments = (special[1], _split(special[2], ",")) if special else ("numeric", [expression])
+    if len(arguments) != 1 and (len(arguments) != 2 or kind not in ("rcs", "pol", "lsp")):
+        raise ValueError(f"invalid arguments in {expression!r}")
+    source = arguments[0]
+    name = _source_name(source)
+    values = data.expression(source)
+    direct_column = _COLUMN_TERM.fullmatch(source) is not None
+    categories, source_ordered = data.categories.get(name, (None, False)) if direct_column else (None, False)
+    declared = factor_levels.get(name, categories) if direct_column else None
+    observed = values.compressed()
+    if kind == "scored" or (kind == "numeric" and (name in ordered or source_ordered)):
+        kind = "scored"
+    if kind in ("catg", "factor", "scored") or (kind == "numeric" and (
+        declared is not None or values.dtype.kind in "bUS" or any(isinstance(item, str) for item in observed)
+    )):
+        try:
+            sort_key = float if kind == "scored" else None
+            labels = tuple(sorted(set(observed.tolist()), key=sort_key) if declared is None else declared)
+        except (TypeError, ValueError) as error:
+            raise ValueError(f"{name} levels must be comparable or declared") from error
+        if len(labels) < 2 or len(set(labels)) != len(labels):
+            raise ValueError(f"{name} needs at least two unique levels")
+        if kind == "scored":
+            try:
+                scores = np.asarray(labels, dtype=float)
+            except ValueError as error:
+                raise ValueError(f"{name} needs numeric levels for scored coding") from error
+            if not np.isfinite(scores).all() or np.any(np.diff(scores) <= 0):
+                raise ValueError(f"{name} scored levels must be numeric and increasing")
+            return _Term(source, (name, *(f"{name}={_label(label)}" for label in labels[2:])), "scored", labels)
+        return _Term(source, tuple(f"{name}={_label(label)}" for label in labels[1:]), "factor", labels)
+    if kind == "pol":
+        order, *extra = _number_terms(arguments[1]) if len(arguments) == 2 else (2.,)
+        if extra or not order.is_integer() or order < 1:
+            raise ValueError("pol requires a positive integer degree")
+        return _Term(source, (name, *(f"{name}^{n}" for n in range(2, int(order) + 1))), kind)
+    if kind == "lsp":
+        knots = _number_terms(arguments[1]) if len(arguments) == 2 else ()
+        if not knots or np.any(np.diff(knots) <= 0):
+            raise ValueError("lsp requires strictly increasing knots")
+        return _Term(source, tuple(name + "'" * i for i in range(len(knots) + 1)), kind, knots=knots)
+    if kind == "rcs":
+        settings = _number_terms(arguments[1]) if len(arguments) == 2 else (5.,)
+        if len(settings) == 1 and not settings[0].is_integer():
+            raise ValueError("rcs requires a knot count or explicit knots")
+        number = _numeric(values.data, np.ma.getmaskarray(values), source)
+        spline = fit_restricted_cubic_spline(
+            number, knots=settings if len(settings) > 1 else None, n_knots=int(settings[0]) if len(settings) == 1 else 5,
+        )
+        return _Term(source, tuple(name + "'" * i for i in range(len(spline.knots) - 1)), kind, spline=spline)
+    return _Term(source, (name,))
+
+
+@dataclass(frozen=True)
+class _OrdinalDesign:
+    terms: tuple[_Term, ...]
+    groups: tuple[tuple[int, ...], ...]
+    offsets: tuple[str, ...]
+
+    @property
+    def columns(self):
+        labels = []
+        for group in self.groups:
+            names = self.terms[group[0]].columns
+            for index in group[1:]:
+                names = tuple(f"{first} * {second}" for second in self.terms[index].columns for first in names)
+            labels.extend(names)
+        return tuple(labels)
+
+    def encode(self, rows):
+        expanded, blocks = [term.matrix(rows) for term in self.terms], []
+        for group in self.groups:
+            matrix = expanded[group[0]]
+            for index in group[1:]:
+                other = expanded[index]
+                with np.errstate(over="ignore", invalid="ignore"):
+                    matrix = (matrix[:, None, :] * other[:, :, None]).reshape(len(rows.rows), matrix.shape[1] * other.shape[1])
+            blocks.append(matrix)
+        design = np.column_stack(blocks) if blocks else np.empty((len(rows.rows), 0))
+        offset = np.zeros(len(rows.rows))
+        for expression in self.offsets:
+            value = rows.expression(expression)
+            offset += _numeric(value.data, np.ma.getmaskarray(value), expression)
+        return design, offset
+
+
+@dataclass(frozen=True)
+class OrdinalFormulaFit:
+    """Fitted regression and its reproducible model-matrix encoder."""
+
+    fit: OrdinalRegressionFit
+    used_rows: NDArray[np.intp]
+    omitted_rows: NDArray[np.intp]
+    _design: _OrdinalDesign
+
+    @property
+    def columns(self) -> tuple[str, ...]:
+        return self._design.columns
+
+    def design_matrix(self, data) -> NDArray[np.float64]:
+        """Transform new data using the training levels, knots and term order."""
+        return self._design.encode(_Columns(data))[0]
+
+    def _predict(self, data, prediction):
+        design, offset = self._design.encode(_Columns(data))
+        keep = ~(np.isnan(design).any(axis=1) | np.isnan(offset))
+        predicted = prediction(design[keep], offset=offset[keep])
+        output = np.full((len(design), *predicted.shape[1:]), np.nan)
+        output[keep] = predicted
+        return output
+
+    def predict_proba(self, data) -> NDArray[np.float64]:
+        """Return one category-probability row per supplied observation."""
+        return self._predict(data, self.fit.predict_proba)
+
+    def predict_exceedance(self, data) -> NDArray[np.float64]:
+        """Return one row of exceedance probabilities per observation."""
+        return self._predict(data, self.fit.predict_exceedance)
+
+
+def fit_ordinal_formula(
+    formula: str,
+    data,
+    *,
+    subset: ArrayLike | None = None,
+    na_action: Literal["omit", "raise"] = "omit",
+    weights: str | ArrayLike | None = None,
+    factor_levels: Mapping | None = None,
+    ordered: tuple[str, ...] = (),
+    **fit_options,
+) -> OrdinalFormulaFit:
+    """Fit an ordinal response formula, preserving training design metadata.
+
+    Formulas use threshold intercepts, treatment or scored factors, numeric
+    expressions, spline transformations, hierarchical interactions and offsets.
+    Subsets use zero-based row indices or a Boolean mask.
+    """
+    if na_action not in ("omit", "raise"):
+        raise ValueError("na_action must be omit or raise")
+    pieces = _split(formula, "~") if isinstance(formula, str) else []
+    if len(pieces) != 2 or not all(pieces):
+        raise ValueError("formula must contain an outcome and predictors separated by ~")
+    response, rhs = pieces
+    rows = _Columns(data, subset)
+    outcome = rows.expression(response)
+    response_columns = _referenced_columns(response)
+    excluded = response_columns | ({weights} if isinstance(weights, str) else set())
+    terms, _ = _model_terms(
+        rhs, lambda: (f"`{name}`" for name in rows.names if name not in excluded), interactions=True,
+    )
+    offsets = tuple(_OFFSET.fullmatch(term[0])[1] for term in terms if len(term) == 1 and _OFFSET.fullmatch(term[0]))
+    groups = [term for term in terms if not any(_OFFSET.fullmatch(part) for part in term)]
+    main = [term[0] for term in groups if len(term) == 1]
+    index = {expression: i for i, expression in enumerate(main)}
+    if any(part not in index for term in groups for part in term):
+        raise ValueError("each interaction must also include its constituent main effects")
+    if any(_OFFSET.fullmatch(part) for term in terms if len(term) > 1 for part in term):
+        raise ValueError("offsets must be additive terms")
+    if factor_levels is None:
+        factor_levels = {}
+    if not isinstance(factor_levels, Mapping):
+        raise ValueError("factor_levels must map columns to their level orders")
+    encoders = tuple(_fit_term(part, rows, factor_levels, ordered) for part in main)
+    design = _OrdinalDesign(encoders, tuple(tuple(sorted(index[part] for part in term)) for term in groups), offsets)
+    matrix, offset = design.encode(rows)
+    missing = np.ma.getmaskarray(outcome) | np.isnan(matrix).any(axis=1) | np.isnan(offset)
+    weight = None
+    if weights is not None:
+        if isinstance(weights, str):
+            column = rows.read(weights)
+            weight = _numeric(column.data, np.ma.getmaskarray(column), weights)
+        else:
+            weight = np.ma.asarray(weights, dtype=float).filled(np.nan)
+            if weight.shape != (rows.total,):
+                raise ValueError("weights must have one value per original row")
+            weight = weight[rows.rows]
+        missing |= np.isnan(weight)
+    if na_action == "raise" and missing.any():
+        raise ValueError("formula data contains missing values")
+    keep = ~missing
+    if "levels" not in fit_options and len(response_columns) == 1:
+        categories, _ = rows.categories[next(iter(response_columns))]
+        if categories is not None:
+            observed = set(outcome.data[keep].tolist())
+            fit_options["levels"] = [label for label in categories if label in observed]
+    if fit_options.get("penalty_matrix") is None and "categorical_blocks" not in fit_options:
+        boundaries = np.cumsum([0, *(len(term.columns) for term in encoders)])
+        fit_options["categorical_blocks"] = [range(boundaries[i], boundaries[i + 1])
+                                              for i, term in enumerate(encoders) if term.kind == "factor"]
+    fit = fit_ordinal(matrix[keep], outcome.data[keep], offset=offset[keep],
+                      weights=None if weight is None else weight[keep], **fit_options)
+    return OrdinalFormulaFit(fit, rows.rows[keep], rows.rows[missing], design)
