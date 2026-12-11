@@ -96,6 +96,16 @@ def _missing(value):
         return True
 
 
+def _label(value):
+    if isinstance(value, (bool, np.bool_)):
+        return "TRUE" if value else "FALSE"
+    if isinstance(value, (float, np.floating)):
+        if np.isinf(value):
+            return "-Inf" if value < 0 else "Inf"
+        return "0" if value == 0 else format(value, ".15g")
+    return str(value)
+
+
 def _masked_result(value, mask=False):
     data = np.ma.getdata(value)
     mask = mask | np.ma.getmaskarray(value)
@@ -150,6 +160,8 @@ def _evaluate_expression(node, names, read, functions=None):
                     raise ValueError("invalid or duplicate named argument in formula function")
                 keywords[_column_name(parameter)] = evaluate(argument.value)
             return _masked_result(function(*values, **keywords))
+        if name == "cut":
+            return _cut(node, names, read, functions)[0]
         values = node.args
         if node.keywords:
             optional = {"log": "base", "round": "digits"}.get(name)
@@ -185,7 +197,21 @@ def _factor_values(node, names, read, functions):
     return values.tolist()
 
 
-def _categorical_expression(node, names, read, source_order, label, functions=None):
+def _named_arguments(node, names, parameters, function):
+    parsed = {}
+    for argument in node.keywords:
+        name = names.get(argument.arg)
+        if name not in parameters or name in parsed:
+            raise ValueError(f"unsupported or duplicate {function} argument")
+        parsed[name] = argument.value
+    remaining = [name for name in parameters if name not in parsed]
+    if len(node.args) > len(remaining):
+        raise ValueError(f"too many {function} arguments")
+    parsed.update(zip(remaining, node.args))
+    return parsed
+
+
+def _categorical_expression(node, names, read, source_order, functions=None):
     """Return a masked vector and ordered labels for a factor term, or None."""
     if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name):
         return None
@@ -193,24 +219,18 @@ def _categorical_expression(node, names, read, source_order, label, functions=No
     if functions and _column_name(function) in functions:
         return None
     if function == "I" and len(node.args) == 1 and not node.keywords:
-        return _categorical_expression(node.args[0], names, read, source_order, label, functions)
+        return _categorical_expression(node.args[0], names, read, source_order, functions)
+    if function == "cut":
+        return _cut(node, names, read, functions)
     if function not in ("factor", "as.factor", "ordered", "as.ordered"):
         return None
     parameters = ("x",) if function.startswith("as.") else ("x", "levels", "labels", "exclude", "ordered")
-    parsed = {}
-    for argument in node.keywords:
-        name = names.get(argument.arg)
-        if name not in parameters or name in parsed:
-            raise ValueError("unsupported or duplicate factor argument")
-        parsed[name] = argument.value
-    remaining = [name for name in parameters if name not in parsed]
-    if len(node.args) > len(remaining):
-        raise ValueError("too many factor arguments")
-    parsed.update(zip(remaining, node.args))
+    parsed = _named_arguments(node, names, parameters, "factor")
     if "x" not in parsed:
         raise ValueError("factor requires a vector")
     source = parsed.pop("x")
-    values = _evaluate_expression(source, names, read, functions)
+    categorical = _categorical_expression(source, names, read, source_order, functions)
+    values, source_levels = (_evaluate_expression(source, names, read, functions), None) if categorical is None else categorical
     if values.ndim != 1:
         raise ValueError("factor requires a vector")
     options = {name: _factor_values(argument, names, read, functions) for name, argument in parsed.items()}
@@ -218,14 +238,14 @@ def _categorical_expression(node, names, read, source_order, label, functions=No
         raise ValueError("ordered must be a logical flag")
 
     def key(value):
-        return None if value is None else label(value)
+        return None if value is None else _label(value)
 
     observed = values.tolist()
     excluded = {key(value) for value in options.get("exclude", [None])}
     if "levels" in options:
         candidates = options["levels"]
     else:
-        declared = source_order(_column_name(names[source.id])) if isinstance(source, ast.Name) else None
+        declared = source_order(_column_name(names[source.id])) if isinstance(source, ast.Name) else source_levels
         present = set(observed)
         try:
             if declared is not None:
@@ -243,11 +263,90 @@ def _categorical_expression(node, names, read, source_order, label, functions=No
     if labels is None:
         labels = ["NA" if level is None else level for level in levels]
     elif len(labels) == 1 and len(levels) > 1 and labels[0] is not None:
-        labels = [f"{label(labels[0])}{i}" for i in range(1, len(levels) + 1)]
+        labels = [f"{_label(labels[0])}{i}" for i in range(1, len(levels) + 1)]
     if len(labels) != len(levels):
         raise ValueError("factor labels must match the number of levels or supply a single prefix")
-    labels = ["NA" if value is None else label(value) for value in labels]
+    labels = ["NA" if value is None else _label(value) for value in labels]
     lookup = dict(zip(levels, labels, strict=True))
     result = [lookup.get(key(value)) for value in observed]
     missing = [value is None for value in result]
     return np.ma.array(result, mask=missing), tuple(dict.fromkeys(labels))
+
+
+def _cut_points(breaks, values):
+    points = np.asarray(breaks, dtype=float)
+    if len(points) == 1:
+        count = points[0]
+        if not np.isfinite(count) or count < 2:
+            raise ValueError("cut requires at least two intervals")
+        observed = values.compressed()
+        if not len(observed) or not np.isfinite(observed).all():
+            raise ValueError("automatic cut intervals require a finite data range")
+        lower, upper = float(observed.min()), float(observed.max())
+        if lower == upper:
+            padding = abs(lower or 1.) * .001
+            points = np.linspace(lower - padding, upper + padding, int(count) + 1)
+        else:
+            points = np.linspace(lower, upper, int(count) + 1)
+            padding = .001 * (upper - lower)
+            points[0], points[-1] = lower - padding, upper + padding
+    else:
+        points = np.sort(points[~np.isnan(points)])
+    if len(points) < 2 or np.any(points[:-1] == points[1:]):
+        raise ValueError("cut requires at least two distinct breakpoints")
+    return points
+
+
+def _cut_interval_names(points, right, include, digits):
+    signed = np.isneginf(points).any()
+    for precision in range(digits, max(digits, 12) + 1):
+        formatted = [
+            (" Inf" if signed and value > 0 else _label(value)) if np.isinf(value)
+            else format(value + 0., f".{precision}g")
+            for value in points
+        ]
+        if all(lower != upper for lower, upper in zip(formatted, formatted[1:])):
+            return [
+                ("[" if not right or (include and i == 0) else "(")
+                + f"{lower},{upper}" + ("]" if right or (include and i == len(points) - 2) else ")")
+                for i, (lower, upper) in enumerate(zip(formatted, formatted[1:]))
+            ]
+    return [f"Range_{i}" for i in range(1, len(points))]
+
+
+def _cut(node, names, read, functions):
+    parameters = ("x", "breaks", "labels", "include.lowest", "right", "dig.lab", "ordered_result")
+    parsed = _named_arguments(node, names, parameters, "cut")
+    if not {"x", "breaks"} <= parsed.keys():
+        raise ValueError("cut requires a numeric vector and breakpoints")
+    values = _evaluate_expression(parsed.pop("x"), names, read, functions)
+    if values.ndim != 1 or values.dtype.kind not in "iuf":
+        raise ValueError("cut requires a numeric vector")
+    options = {name: _factor_values(argument, names, read, functions) for name, argument in parsed.items()}
+    points = _cut_points(options["breaks"], values)
+    flags = {"include.lowest": False, "right": True, "ordered_result": False}
+    for name in flags.keys() & options.keys():
+        option = options[name]
+        if len(option) != 1 or not isinstance(option[0], bool):
+            raise ValueError(f"cut {name} must be a logical flag")
+        flags[name] = option[0]
+    include, right = flags["include.lowest"], flags["right"]
+    codes = np.searchsorted(points, values.data, side="left" if right else "right") - 1
+    if include:
+        codes[values.data == points[0 if right else -1]] = 0 if right else len(points) - 2
+    mask = np.ma.getmaskarray(values) | (codes < 0) | (codes >= len(points) - 1)
+    labels = options.get("labels")
+    if labels and len(labels) == 1 and labels[0] is False:
+        return np.ma.array(codes + 1, mask=mask), None
+    if labels:
+        if len(labels) != len(points) - 1:
+            raise ValueError("cut labels must match the number of intervals")
+        labels = [_label(value) if value is not None else "NA" for value in labels]
+    else:
+        digits = options.get("dig.lab", [3])
+        if (len(digits) != 1 or not isinstance(digits[0], Real) or not np.isfinite(digits[0])
+                or digits[0] < 1 or not float(digits[0]).is_integer()):
+            raise ValueError("cut dig.lab must be a positive integer")
+        labels = _cut_interval_names(points, right, include, int(digits[0]))
+    assigned = np.asarray(labels)[np.clip(codes, 0, len(labels) - 1)]
+    return np.ma.array(assigned, mask=mask), tuple(dict.fromkeys(labels))

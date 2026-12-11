@@ -12,7 +12,7 @@ from numpy.typing import ArrayLike, NDArray
 
 from ._survival_formula_expression import (
     _COLUMN_TERM, _CONSTANTS, _categorical_expression, _column_name, _compile_expression, _evaluate_expression,
-    _missing, _referenced_columns,
+    _label, _missing, _referenced_columns,
 )
 from .survival import SurvDiffOneSampleResult, SurvDiffResult, survdiff, survdiff_one_sample
 
@@ -234,18 +234,6 @@ def _row_indices(subset, size):
     return values.astype(np.intp)
 
 
-def _label(value):
-    if isinstance(value, (bool, np.bool_)):
-        return "TRUE" if value else "FALSE"
-    if isinstance(value, (float, np.floating)):
-        if np.isinf(value):
-            return "-Inf" if value < 0 else "Inf"
-        if value == 0:
-            return "0"
-        return format(value, ".15g")
-    return str(value)
-
-
 def _factor(values, missing, declared, na_group):
     observed = values[~missing].tolist()
     if any(not isinstance(value, (str, Real, np.bool_)) or (not isinstance(value, str) and not np.isfinite(value))
@@ -397,13 +385,14 @@ def survdiff_formula(
             return read_column(name)
         tree, variables = compiled[expression]
         try:
-            categorical = (_categorical_expression(tree, variables, expression_column, source_order, _label, functions)
+            categorical = (_categorical_expression(tree, variables, expression_column, source_order, functions)
                            if name in factor_names else None)
             if categorical is None:
                 values = _evaluate_expression(tree, variables, expression_column, functions)
             else:
                 values, labels = categorical
-                declared.setdefault(name, labels)
+                if labels is not None:
+                    declared.setdefault(name, labels)
         except (TypeError, OverflowError) as error:
             raise ValueError(f"incompatible values in formula expression {expression!r}") from error
         return np.atleast_1d(np.ma.getdata(values)), np.atleast_1d(np.ma.getmaskarray(values))

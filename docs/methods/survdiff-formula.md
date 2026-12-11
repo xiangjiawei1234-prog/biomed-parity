@@ -22,6 +22,7 @@ print(fit.result.statistic, fit.result.pvalue)
 - `offset(probability)` 单独使用，检验给定各对象随访时点的预期生存概率。`subset` 接受布尔掩码、零基整数行号和逻辑表达式。逻辑表达式筛选结果为真值的行。`missing="raise"` 可要求所有入选行有效。
 - 时间、事件、普通组、`strata` 和 `offset` 均可使用逐行表达式。支持算术、比较、逻辑 `&`、`|`、`!`，及 `I`、`log`、`log1p`、`exp`、`sqrt`、`round`、`is.na`、`ifelse` 等函数。`I(...)` 内按算术处理符号。 [R 模型公式](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/formula.html)
 - 分组和分层支持 `factor`、`as.factor`、`ordered` 和 `as.ordered`。`levels=c(...)` 定义分组顺序，`labels=c(...)` 可重命名或合并组。`exclude=NULL` 可将缺失值作为一个水平保留。 [R 因子参数](https://stat.ethz.ch/R-manual/R-devel/library/base/html/factor.html)
+- `cut` 可按临床阈值或指定的等宽区间数对数值分组。`right` 决定区间闭合方向，`include.lowest` 可纳入另一侧边界。`labels` 可命名或合并区间，`labels=FALSE` 可在子集表达式中使用从 1 起算的分段编号。区间之外和输入缺失的值按缺失处理。 [R 数值分段](https://stat.ethz.ch/R-manual/R-devel/library/base/html/cut.html)
 
 ```python
 fit = survdiff_formula(
@@ -47,4 +48,4 @@ fit = survdiff_formula(
 
 分层摘要 `fit.strata_table` 保留单个 `strata(...)` 在筛选前已定义且筛选后计数为零的层。`fit.result.strata` 与检验矩阵的列对齐，列出实际参与计算的层。 [R 参考实现](https://github.com/therneau/survival/blob/master/R/survdiff.R)
 
-R 4.5.3、survival 3.8-6 的公开函数验证了 30 组公式，涵盖命名和转换后的响应、逻辑子集、组合分组、因子重编码、公式项展开与删除、多列分层、反引号、`1/2` 状态编码和单样本概率偏移。用户函数对照核对了命名参数、嵌套因子、零计数层和概率偏移。两套 Python 环境各通过 100 项生存、有序公式与目录检查。 [R 对照脚本](../../validation/survival_formula/oracle.R)
+R 4.5.3、survival 3.8-6 的公开函数验证了 34 组公式，涵盖命名和转换后的响应、逻辑子集、组合分组、因子重编码、公式项展开与删除、多列分层、反引号、`1/2` 状态编码和单样本概率偏移。用户函数对照核对了命名参数、嵌套因子、零计数层和概率偏移。数值分段对照核对了未排序与无穷断点、边界、合并标签、等宽区间及按编号筛选。两套 Python 环境各通过 104 项生存、有序公式与目录检查。 [R 对照脚本](../../validation/survival_formula/oracle.R)
