@@ -53,9 +53,25 @@ prediction = fit.predict_survival(
 print(prediction.survival)
 ```
 
-拟合结果的 `baseline` 记录每个分层的事件时刻及累计基线风险。可提供已拟合的簇标签，或用 `random_design` 组合任意已拟合随机效应。省略两者时，预测采用随机效应为零的参考个体。给定 `entry` 时，输出条件于该时刻存活，相应累计风险从入组时重置为零。结果按个体与时刻排列，另返回累计风险和对数风险。预测区间及对随机效应积分的边际曲线仍待验证。
+拟合结果的 `baseline` 记录每个分层的事件时刻及累计基线风险。可提供已拟合的簇标签，或用 `random_design` 组合任意已拟合随机效应。省略两者时，预测采用随机效应为零的参考个体。给定 `entry` 时，输出条件于该时刻存活，相应累计风险从入组时重置为零。结果按个体与时刻排列，另返回累计风险和对数风险。
 
 本机 coxme 2.2-22 的 `predict.coxme` 在传入 `newdata` 时返回错误。R 对照将拟合所得对数风险传入 `survival::coxph` 的固定偏移，在各层通过 `survfit` 核对累计基线风险和新数据条件生存。两组案例覆盖 Breslow、加权 Efron、开放左进入、分层与新行偏移。 [R 生存预测手册](https://cran.r-project.org/web/packages/survival/refman/survival.html) · [本地参考](../../validation/coxme_covariance/laplace-expected.json)
+
+## 边际生存
+
+`fit.predict_marginal_survival` 按拟合的高斯随机效应分布积分，返回个体协变量和分层给定时的人群生存。必须提供一种随机效应方差来源。`cluster` 选取已拟合簇的方差，`random_design` 按拟合协方差计算该行随机效应组合的方差，`random_variance` 可直接指定方差或逐行给定方差。方差为零时使用固定效应曲线。
+
+```python
+prediction = fit.predict_marginal_survival(
+    [1, 2, 5], new_covariates,
+    random_variance=new_site_variance, strata=new_cohorts,
+    offset=new_log_risk, entry=new_entry,
+)
+```
+
+给定入组时间 \(L\) 时，对人群生存计算 \(S(t)/S(L)\)。该比值反映了存活到入组时随机风险的分布变化。结果的 `cumulative_hazard` 为生存曲线的负对数，`linear_predictor` 为积分前的固定效应与偏移。结果以拟合参数和基线为给定值，区间估计仍待验证。
+
+积分在对数尺度定位众数，平缓部分使用 Gauss–Hermite 求积，高方差导致生存项陡降时使用分段自适应积分。两组 R 对照同时核对了条件于入组的曲线，以及从簇、显式随机设计和直接方差得到的预测。另有十个独立 R 数值积分，涵盖普通概率、极端风险和很高的随机效应方差。 [对数正态积分的众数变换](https://math.au.dk/en/forskning/publikationer/instituttets-serier/arkiv/thiele/publication/publication/994) · [R 参考脚本](../../validation/coxme_covariance/laplace-refinement.R)
 
 ## 独立分组随机效应
 

@@ -12,7 +12,9 @@ from scipy.optimize import minimize, minimize_scalar
 from ._covariance_kernels import _kernel_components
 from ._cox import _RiskSets
 from ._coxme_laplace import CoxLaplaceRefinement, _check_refinement, _refine_laplace
-from ._coxme_survival import CoxCovarianceBaseline, CoxCovariancePrediction, _fit_baseline, _predict_survival
+from ._coxme_survival import (
+    CoxCovarianceBaseline, CoxCovariancePrediction, _fit_baseline, _predict_marginal_survival, _predict_survival,
+)
 from ._survival_inputs import _encode_labels, _event_vector, _numeric_vector
 
 
@@ -63,6 +65,30 @@ class CoxCovarianceFit:
         supplied follow-up time. Outputs have profiles on rows and times on columns.
         """
         return _predict_survival(self, times, covariates, cluster, random_design, strata, offset, entry)
+
+    def predict_marginal_survival(
+        self,
+        times: ArrayLike,
+        covariates: ArrayLike,
+        *,
+        random_variance: ArrayLike | None = None,
+        cluster: ArrayLike | None = None,
+        random_design: ArrayLike | None = None,
+        strata: ArrayLike | None = None,
+        offset: ArrayLike = 0.,
+        entry: ArrayLike | None = None,
+        quadrature_order: int = 192,
+    ) -> CoxCovariancePrediction:
+        """Integrate the prior Gaussian random contribution for each profile.
+
+        A cluster label or random design row determines a marginal variance
+        from the fitted covariance; a new random contribution can instead
+        specify its variance directly. Entry uses the ratio of marginal
+        survival at each time to marginal survival at entry.
+        """
+        return _predict_marginal_survival(
+            self, times, covariates, random_variance, cluster, random_design, strata, offset, entry, quadrature_order,
+        )
 
 
 def _mode(risk_sets, prior, start, dimension, ties):

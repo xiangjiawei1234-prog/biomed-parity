@@ -157,6 +157,7 @@ Cox 快照 `da604d6` 完成 2,831 项实时对照，跳过 24 项绘图测试。
 | [混合 Cox 的显式随机设计](methods/coxme-covariance.md#相关斜率与交叉效应) | coxme 2.2-22 `coxmeMlist` | 相关中心随机截距及斜率、交叉实验室效应和核重排。两套环境各通过 22 项常规与复杂抽样混合 Cox 检查，含实时 R |
 | [混合 Cox 的拉普拉斯积分误差](methods/coxme-covariance.md#拉普拉斯积分误差) | coxme 2.2-22 `refine.n` 与独立 R 一维积分 | 两种采样及标准误，覆盖 Breslow、加权 Efron、左进入、分层和偏移。两套环境各通过 94 项 Cox 与目录检查，含实时 R |
 | [混合 Cox 的新数据条件生存](methods/coxme-covariance.md#新数据的条件生存) | survival 3.8-6 `coxph`、`survfit` | 两组，包括估计的分层基线、相关随机效应、偏移和给定入组后的条件曲线，另核对无事件层和极端风险分母。两套环境各通过 98 项 Cox 与目录检查 |
+| [混合 Cox 的边际生存](methods/coxme-covariance.md#边际生存) | R `integrate`、survival 3.8-6 基线 | 两组包括延迟入组与零方差，另以十组独立积分核对对数生存，含低至约 `-4859` 的对数概率与最高 `1e5` 的随机效应方差。两套环境各通过 101 项 Cox 与目录检查 |
 | [高斯混合模型的已知协方差核](methods/lmekin.md) | coxme 2.2-22 `lmekin`，含隔离空矩阵构建 | 两套环境各通过 9 项检查，覆盖 ML、REML、固定相对尺度、权重、偏移、零方差和不可辨识分量。另实测两个 Python 候选 |
 | [显式随机设计的复杂抽样混合 Cox](methods/survey-mixed-cox.md) | coxme 2.2-22、svycoxme 1.0.0、survey 4.5 | 含相关中心随机斜率及交叉实验室效应的 Taylor 亚总体与整簇复制。两套环境各通过 25 项混合 Cox 检查，含实时 R |
 | [两相抽样混合 Cox](methods/survey-mixed-cox.md#两相抽样) | coxme 2.2-22、survival 3.8-6、survey 4.5 | 两相方差分量与重复记录影响量，覆盖分层单位和整簇抽样。两套环境各通过 28 项混合 Cox 和普通两相 Cox 检查，含实时 R |

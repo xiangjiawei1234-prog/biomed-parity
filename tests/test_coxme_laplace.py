@@ -7,11 +7,13 @@ import numpy as np
 import pytest
 
 from biomed_parity._cox import _RiskSets
+from biomed_parity._coxme_survival import _marginal_log_survival
 from biomed_parity.coxme_covariance import coxme_covariance, coxme_covariance_design
 
 
 REFERENCE = Path(__file__).resolve().parents[1] / "validation" / "coxme_covariance"
-CASES = json.loads((REFERENCE / "laplace-expected.json").read_text())["cases"]
+EXPECTED = json.loads((REFERENCE / "laplace-expected.json").read_text())
+CASES = EXPECTED["cases"]
 
 
 def _fit(case, **kwargs):
@@ -79,6 +81,40 @@ def _check_survival(case):
         np.testing.assert_array_equal(explicit.survival, predicted.survival)
 
 
+def _check_marginal(case):
+    fit = _fit(case)
+    reference = case["prediction"]
+    profile = reference["profiles"]
+    x = np.asarray(profile["x"])[:, None]
+    times = reference["times"]
+    options = dict(offset=profile["offset"])
+    if case["id"] == "entry_weighted_efron":
+        options["strata"] = profile["stratum"]
+        random = {"random_design": reference["z"]}
+    else:
+        random = {"cluster": profile["group"]}
+    predicted = fit.predict_marginal_survival(times, x, entry=profile["entry"], **options, **random)
+    np.testing.assert_allclose(predicted.survival, reference["marginal"], atol=5e-8, rtol=0)
+    np.testing.assert_allclose(predicted.cumulative_hazard, -np.log(reference["marginal"]), atol=2e-7, rtol=0)
+    np.testing.assert_allclose(predicted.survival, fit.predict_marginal_survival(
+        times, x, entry=profile["entry"], random_variance=reference["variance"], **options).survival,
+        atol=2e-15, rtol=0)
+    absolute = fit.predict_marginal_survival(times, x, **options, **random).survival
+    at_entry = fit.predict_marginal_survival(profile["entry"], x, **options, **random).survival.diagonal()
+    np.testing.assert_allclose(predicted.survival, np.minimum(1, absolute / at_entry[:, None]),
+                               atol=2e-15, rtol=0)
+    no_random = fit.predict_marginal_survival(times, x, random_variance=0, entry=profile["entry"], **options)
+    fixed = fit.predict_survival(times, x, entry=profile["entry"], **options)
+    np.testing.assert_array_equal(no_random.survival, fixed.survival)
+
+
+def _check_marginal_probes(probes):
+    log_risk = np.asarray(probes["log_risk"])[:, None]
+    variance = np.asarray(probes["variance"])
+    np.testing.assert_allclose(_marginal_log_survival(log_risk, variance, 192)[:, 0],
+                               probes["log_survival"], atol=2e-10, rtol=0)
+
+
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case["id"])
 def test_laplace_refinement_matches_r_quadrature(case):
     _check(case)
@@ -87,6 +123,15 @@ def test_laplace_refinement_matches_r_quadrature(case):
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case["id"])
 def test_external_mixed_cox_survival_matches_r_survfit(case):
     _check_survival(case)
+
+
+@pytest.mark.parametrize("case", CASES, ids=lambda case: case["id"])
+def test_marginal_mixed_cox_survival_matches_r_normal_integral(case):
+    _check_marginal(case)
+
+
+def test_log_survival_stays_finite_when_probability_underflows():
+    _check_marginal_probes(EXPECTED["marginal_probes"])
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case["id"])
@@ -111,9 +156,12 @@ def test_laplace_refinement_matches_live_r():
         env["R_LIBS_USER"] = os.pathsep.join(filter(None, (library, env.get("R_LIBS_USER"))))
     run = subprocess.run(["Rscript", "--vanilla", str(REFERENCE / "laplace-refinement.R")],
                          capture_output=True, text=True, check=True, env=env, timeout=120)
-    for case in json.loads(run.stdout)["cases"]:
+    expected = json.loads(run.stdout)
+    for case in expected["cases"]:
         _check(case)
         _check_survival(case)
+        _check_marginal(case)
+    _check_marginal_probes(expected["marginal_probes"])
 
 
 def test_laplace_refinement_requires_a_variance_estimable_number_of_draws():

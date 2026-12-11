@@ -71,12 +71,26 @@ evaluate <- function(entry_model) {
         curve <- curves[[as.character(profile$stratum[i])]]
         pmax(0, hazard_at(curve, times) - hazard_at(curve, profile$entry[i])) * exp(profile_eta[i])
     }, numeric(length(times))))
+    v <- rowSums((profile_z %*% covariance) * profile_z)
+    marginal_eta <- profile$x * fit$par[1] + profile$offset
+    marginal <- t(vapply(seq_len(nrow(profile)), function(i) {
+        curve <- curves[[as.character(profile$stratum[i])]]
+        probability <- function(hazard) {
+            if (hazard == 0) return(1)
+            integrate(function(z) dnorm(z) * exp(-hazard * exp(marginal_eta[i] + sqrt(v[i]) * z)),
+                      -13, 13, rel.tol = 1e-11)$value
+        }
+        relative <- pmin(1, vapply(hazard_at(curve, times), probability, 1.) /
+                            probability(hazard_at(curve, profile$entry[i])))
+        relative
+    }, numeric(length(times))))
     baseline <- unname(lapply(curves, function(curve) {
         event_rows <- curve$n.event > 0
         list(times = I(curve$time[event_rows]), hazard = I(curve$cumhaz[event_rows]))
     }))
     prediction <- list(times = times, profiles = as.list(profile), z = unname(profile_z), eta = profile_eta,
-                       cumulative = unname(cumulative), survival = unname(exp(-cumulative)), baseline = baseline)
+                       cumulative = unname(cumulative), survival = unname(exp(-cumulative)), baseline = baseline,
+                       marginal = unname(marginal), variance = v)
     package <- NULL
     if (!entry_model && requireNamespace("coxme", quietly = TRUE)) {
         input <- data.frame(time = stop, event = event, x = x, site = factor(group))
@@ -98,5 +112,28 @@ evaluate <- function(entry_model) {
          probes = unname(probes), probe_loglik = probe_loglik, package = package, prediction = prediction)
 }
 
-cat(jsonlite::toJSON(list(cases = list(evaluate(FALSE), evaluate(TRUE))), digits = 16, auto_unbox = TRUE,
+log_marginal <- function(log_risk, variance) {
+    sigma <- sqrt(variance)
+    log_density <- function(z) dnorm(z, log = TRUE) - exp(log_risk + sigma * z)
+    derivative <- function(log_hazard) log_hazard - log_risk + variance * exp(log_hazard)
+    log_peak_hazard <- uniroot(derivative, c(min(log_risk, 0) - 30, max(log_risk, 0)), tol = 1e-13)$root
+    center <- -sigma * exp(log_peak_hazard)
+    height <- log_density(center)
+    # Scale each segment by the peak log density so tiny absolute probabilities
+    # can be compared on the log scale. Segment boundaries resolve steep hazards.
+    spread <- 1 / sqrt(1 - center * sigma)
+    cuts <- sort(unique(c(center - 14, center - 4 * spread, center, center + 4 * spread, center + 14,
+                          (c(-16, -4, 1, 6) - log_risk) / sigma)))
+    cuts <- cuts[cuts >= center - 14 & cuts <= center + 14]
+    integral <- sum(vapply(seq_len(length(cuts) - 1L), function(i) {
+        integrate(function(z) exp(log_density(z) - height), cuts[i], cuts[i + 1L],
+                  abs.tol = 1e-14, rel.tol = 1e-12)$value
+    }, 1.))
+    log(integral) + height
+}
+probes <- list(log_risk = c(-20, -2, 1, 20, 200, 500, -1000, 0, 20, -2),
+               variance = c(1.4, 12, 3, 2, 4, 85, 1e5, 85, 1000, 1e5))
+probes$log_survival <- mapply(log_marginal, probes$log_risk, probes$variance)
+cat(jsonlite::toJSON(list(cases = list(evaluate(FALSE), evaluate(TRUE)), marginal_probes = probes),
+                     digits = 16, auto_unbox = TRUE,
                      pretty = TRUE), "\n", sep = "")
