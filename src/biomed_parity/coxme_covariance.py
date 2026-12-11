@@ -12,6 +12,7 @@ from scipy.optimize import minimize, minimize_scalar
 from ._covariance_kernels import _kernel_components
 from ._cox import _RiskSets
 from ._coxme_laplace import CoxLaplaceRefinement, _check_refinement, _refine_laplace
+from ._coxme_survival import CoxCovarianceBaseline, CoxCovariancePrediction, _fit_baseline, _predict_survival
 from ._survival_inputs import _encode_labels, _event_vector, _numeric_vector
 
 
@@ -32,6 +33,7 @@ class CoxCovarianceFit:
     null_log_likelihood: float
     offset: NDArray[np.float64] | None = None
     refinement: CoxLaplaceRefinement | None = None
+    baseline: tuple[CoxCovarianceBaseline, ...] = ()
 
     @property
     def risk_linear_predictor(self) -> NDArray[np.float64]:
@@ -42,6 +44,25 @@ class CoxCovarianceFit:
     def random_effect_ids(self) -> tuple:
         """Labels in the random design and kernel order."""
         return self.cluster_ids
+
+    def predict_survival(
+        self,
+        times: ArrayLike,
+        covariates: ArrayLike,
+        *,
+        cluster: ArrayLike | None = None,
+        random_design: ArrayLike | None = None,
+        strata: ArrayLike | None = None,
+        offset: ArrayLike = 0.,
+        entry: ArrayLike | None = None,
+    ) -> CoxCovariancePrediction:
+        """Predict conditional on the requested fitted random effects.
+
+        Specify one cluster label or random design row per profile. The default
+        random contribution is zero. Entry conditions survival on reaching the
+        supplied follow-up time. Outputs have profiles on rows and times on columns.
+        """
+        return _predict_survival(self, times, covariates, cluster, random_design, strata, offset, entry)
 
 
 def _mode(risk_sets, prior, start, dimension, ties):
@@ -188,7 +209,7 @@ def _fit_covariance_design(time, event, covariates, random_design, labels, covar
     except np.linalg.LinAlgError as error:
         raise ValueError("the combined covariance of the active kernels must be positive definite") from error
     design = np.column_stack((x, random_design))
-    codes = np.zeros(n, dtype=int) if strata is None else _encode_labels(strata, None, n, "strata")[1]
+    strata_labels, codes = ((None,), np.zeros(n, dtype=int)) if strata is None else _encode_labels(strata, None, n, "strata")
     weights = np.ones(n) if weights is None else _numeric_vector(weights, "weights")
     if weights.shape != time.shape or np.any(weights <= 0):
         raise ValueError("weights must supply one positive case weight per time")
@@ -217,6 +238,7 @@ def _fit_covariance_design(time, event, covariates, random_design, labels, covar
         if return_fit:
             joint_inverse = cho_solve(cho_factor(information, lower=True), np.eye(len(beta)))
             linear = np.einsum("ni,i->n", design, beta)
+            baseline = _fit_baseline(time, linear if offset is None else linear + offset, sets, strata_labels, ties)
             refinement = None
             if refine_samples:
                 refinement = _refine_laplace(
@@ -225,7 +247,7 @@ def _fit_covariance_design(time, event, covariates, random_design, labels, covar
                 )
             return CoxCovarianceFit(beta[:dimension], joint_inverse[:dimension, :dimension], labels, beta[dimension:],
                                     current_scales, covariance, linear, integrated, partial, penalized, null, offset,
-                                    refinement)
+                                    refinement, baseline)
         return -integrated
 
     parameters = np.zeros(estimate.sum())

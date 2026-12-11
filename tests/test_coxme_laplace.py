@@ -52,9 +52,41 @@ def _check(case):
     assert reproducible.refinement == estimates["control"]
 
 
+def _check_survival(case):
+    fit = _fit(case)
+    reference = case["prediction"]
+    profile = reference["profiles"]
+    x = np.asarray(profile["x"])[:, None]
+    options = dict(offset=profile["offset"], entry=profile["entry"])
+    if case["id"] == "entry_weighted_efron":
+        options.update(strata=profile["stratum"], random_design=reference["z"])
+    else:
+        options["cluster"] = profile["group"]
+    predicted = fit.predict_survival(reference["times"], x, **options)
+    for baseline, expected in zip(fit.baseline, reference["baseline"], strict=True):
+        np.testing.assert_array_equal(baseline.times, expected["times"])
+        np.testing.assert_allclose(baseline.cumulative_hazard, expected["hazard"], atol=2e-7, rtol=0)
+    np.testing.assert_allclose(predicted.linear_predictor, reference["eta"], atol=4e-8, rtol=0)
+    np.testing.assert_allclose(predicted.cumulative_hazard, reference["cumulative"], atol=2e-7, rtol=0)
+    np.testing.assert_allclose(predicted.survival, reference["survival"], atol=5e-8, rtol=0)
+    before_entry = predicted.times[None, :] <= np.asarray(profile["entry"])[:, None]
+    np.testing.assert_array_equal(predicted.survival[before_entry], 1)
+    reordered = fit.predict_survival(predicted.times[::-1], x, **options)
+    np.testing.assert_array_equal(reordered.survival, predicted.survival[:, ::-1])
+    if "cluster" in options:
+        explicit = fit.predict_survival(predicted.times, x, random_design=reference["z"],
+                                        offset=profile["offset"], entry=profile["entry"])
+        np.testing.assert_array_equal(explicit.survival, predicted.survival)
+
+
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case["id"])
 def test_laplace_refinement_matches_r_quadrature(case):
     _check(case)
+
+
+@pytest.mark.parametrize("case", CASES, ids=lambda case: case["id"])
+def test_external_mixed_cox_survival_matches_r_survfit(case):
+    _check_survival(case)
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case["id"])
@@ -81,8 +113,26 @@ def test_laplace_refinement_matches_live_r():
                          capture_output=True, text=True, check=True, env=env, timeout=120)
     for case in json.loads(run.stdout)["cases"]:
         _check(case)
+        _check_survival(case)
 
 
 def test_laplace_refinement_requires_a_variance_estimable_number_of_draws():
     with pytest.raises(ValueError, match="at least two"):
         _fit(CASES[0], refine_samples=1)
+
+
+def test_dominant_risk_is_excluded_until_its_open_entry():
+    risks = _RiskSets.build(np.array([1., 2., 3.]), np.array([True, False, False]),
+                            np.array([[0.], [0.], [1.]]), np.ones(3), np.arange(3), entry=np.array([0., 0., 1.]))
+    np.testing.assert_allclose(risks.log_likelihood_many(np.array([[0.], [10000.]]), "efron"), -np.log(2))
+
+
+def test_censor_only_stratum_predicts_survival_one():
+    case = CASES[1]
+    groups = np.asarray(case["stratum"])
+    fit = _fit({**case, "event": np.asarray(case["event"]) & (groups == 1)})
+    assert not len(fit.baseline[1].times)
+    with pytest.raises(ValueError, match="strata are required"):
+        fit.predict_survival([0, 1, 4], [[.3]])
+    result = fit.predict_survival([0, 1, 4], [[.3]], strata=2, offset=80)
+    np.testing.assert_array_equal(result.survival, np.ones((1, 3)))

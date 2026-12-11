@@ -43,6 +43,20 @@ fit = coxme_covariance_design(
 
 独立 R 一维积分核对相关截距的组间差和显式随机斜率两个案例，后者包含延迟入组、分层、病例权重、偏移及 Efron 并列。相关截距例的积分对数修正约为 0.00442，显式斜率例约为 0.00263。两种 Python 估计均落在对应蒙特卡洛误差内，固定种子可复算。相关截距例另核对了 `coxme` 的两种修正输出。 [R 积分与采样](../../validation/coxme_covariance/laplace-refinement.R) · [参考值](../../validation/coxme_covariance/laplace-expected.json)
 
+## 新数据的条件生存
+
+```python
+prediction = fit.predict_survival(
+    [1, 2, 5], new_covariates,
+    cluster=new_sites, strata=new_cohorts, offset=new_log_risk, entry=new_entry,
+)
+print(prediction.survival)
+```
+
+拟合结果的 `baseline` 记录每个分层的事件时刻及累计基线风险。可提供已拟合的簇标签，或用 `random_design` 组合任意已拟合随机效应。省略两者时，预测采用随机效应为零的参考个体。给定 `entry` 时，输出条件于该时刻存活，相应累计风险从入组时重置为零。结果按个体与时刻排列，另返回累计风险和对数风险。预测区间及对随机效应积分的边际曲线仍待验证。
+
+本机 coxme 2.2-22 的 `predict.coxme` 在传入 `newdata` 时返回错误。R 对照将拟合所得对数风险传入 `survival::coxph` 的固定偏移，在各层通过 `survfit` 核对累计基线风险和新数据条件生存。两组案例覆盖 Breslow、加权 Efron、开放左进入、分层与新行偏移。 [R 生存预测手册](https://cran.r-project.org/web/packages/survival/refman/survival.html) · [本地参考](../../validation/coxme_covariance/laplace-expected.json)
+
 ## 独立分组随机效应
 
 SurPyval 0.31 的 `CoxMixedEffects` 可用于普通分组随机截距、相关随机斜率、嵌套随机效应，以及使用 Efron 并列规则的延迟入组。四个本地 R 对照的固定系数最大绝对差为 `2.1e-6`，并核对了固定协方差、随机效应协方差和随机效应众数。SurPyval 的 `log_likelihood_fitted` 对应 R 的 `logLik(type="penalized")`。R 的相关随机斜率摘要在对角线报告方差，在非对角线报告相关系数，比较前先转换成协方差。 [SurPyval 变更记录](https://surpyval.readthedocs.io/en/latest/changelog.html) · [候选对照](../../validation/coxme_covariance/candidate-results.json)

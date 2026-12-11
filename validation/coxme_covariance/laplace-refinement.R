@@ -52,6 +52,31 @@ evaluate <- function(entry_model) {
     }), -12 * sd, 12 * sd, rel.tol = 1e-11)
     probes <- matrix(seq(-4, 4, length.out = 5 * q), nrow = 5)
     probe_loglik <- apply(probes, 1, function(value) partial(fit$par[1], value))
+    reference <- data.frame(start, stop, event, weight, stratum,
+                            eta = x * fit$par[1] + drop(z %*% fit$par[-1]) + offset)
+    curves <- lapply(split(reference, reference$stratum), function(rows) {
+        model <- survival::coxph(survival::Surv(start, stop, event) ~ offset(eta),
+                                data = rows, weights = weight, ties = ties)
+        survival::survfit(model, newdata = data.frame(eta = 0), se.fit = FALSE)
+    })
+    times <- c(0, .5, 1.25, 2.5, 4, 7.5)
+    profile <- data.frame(x = c(-.2, .2, 1, -1), entry = c(0, 1, 2.25, .75), offset = c(.1, .3, 0, -.24),
+                          stratum = if (entry_model) c(1, 2, 2, 1) else rep(1, 4), group = c(1, 2, 1, 2))
+    profile_z <- if (entry_model) matrix(c(-.6, 0, .55, 1), ncol = 1) else model.matrix(~ 0 + factor(profile$group))
+    profile_eta <- profile$x * fit$par[1] + drop(profile_z %*% fit$par[-1]) + profile$offset
+    hazard_at <- function(curve, query) {
+        c(0, curve$cumhaz)[1 + findInterval(query, curve$time)]
+    }
+    cumulative <- t(vapply(seq_len(nrow(profile)), function(i) {
+        curve <- curves[[as.character(profile$stratum[i])]]
+        pmax(0, hazard_at(curve, times) - hazard_at(curve, profile$entry[i])) * exp(profile_eta[i])
+    }, numeric(length(times))))
+    baseline <- unname(lapply(curves, function(curve) {
+        event_rows <- curve$n.event > 0
+        list(times = I(curve$time[event_rows]), hazard = I(curve$cumhaz[event_rows]))
+    }))
+    prediction <- list(times = times, profiles = as.list(profile), z = unname(profile_z), eta = profile_eta,
+                       cumulative = unname(cumulative), survival = unname(exp(-cumulative)), baseline = baseline)
     package <- NULL
     if (!entry_model && requireNamespace("coxme", quietly = TRUE)) {
         input <- data.frame(time = stop, event = event, x = x, site = factor(group))
@@ -70,7 +95,7 @@ evaluate <- function(entry_model) {
          start = start, stratum = stratum, weight = weight, offset = offset, x = unname(matrix(x, ncol = 1)),
          z = unname(z), group = group, covariance_kernel = unname(kernel), scale = multiplier, ties = ties,
          parameters = fit$par, laplace = approximate, correction = log(integrated$value),
-         probes = unname(probes), probe_loglik = probe_loglik, package = package)
+         probes = unname(probes), probe_loglik = probe_loglik, package = package, prediction = prediction)
 }
 
 cat(jsonlite::toJSON(list(cases = list(evaluate(FALSE), evaluate(TRUE))), digits = 16, auto_unbox = TRUE,

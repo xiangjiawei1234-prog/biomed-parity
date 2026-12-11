@@ -139,25 +139,38 @@ class _RiskSets:
         if self.offset is not None:
             eta += self.offset[:, None]
         log_risk = eta + np.log(self.weights[:, None])
-        cumulative = np.logaddexp.accumulate(log_risk, axis=0) if self.entry is None else None
         result = np.zeros(len(parameters))
+        for _, deaths, denominators in self.event_log_denominators(log_risk, ties):
+            total = self.weights[deaths].sum()
+            result += np.einsum("i,is->s", self.weights[deaths], eta[deaths]) - total * denominators.mean(axis=0)
+        return result
+
+    def event_log_denominators(self, log_risk, ties):
+        """Yield the weighted risk denominators for each event time."""
+        cumulative = np.logaddexp.accumulate(log_risk, axis=0)
+        if self.entry is not None:
+            leaving = np.logaddexp.accumulate(log_risk[self.entry.descending_rows], axis=0)
         for index, (left, right) in enumerate(zip(self.starts[:-1], self.starts[1:])):
             deaths = np.flatnonzero(self.status[left:right]) + left
             count = len(deaths)
             if not count:
                 continue
-            if cumulative is not None:
-                denominator = cumulative[right - 1]
-            else:
-                active = self.entry.first_excluded_group[:right] > index
-                denominator = logsumexp(log_risk[:right][active], axis=0)
+            denominator = cumulative[right - 1].copy()
+            if self.entry is not None and (removed := self.entry.removed_offsets[index + 1]):
+                gap = denominator - leaving[removed - 1]
+                stable = gap > 1e-3
+                denominator[stable] += np.log(-np.expm1(-gap[stable]))
+                if not np.all(stable):
+                    # A removed row may dominate the full risk total. Evaluate
+                    # the active rows directly when subtraction loses precision.
+                    active = self.entry.first_excluded_group[:right] > index
+                    denominator[~stable] = logsumexp(log_risk[:right][np.ix_(active, ~stable)], axis=0)
+            denominators = denominator[None, :]
             if ties == "efron" and count > 1:
                 relative = np.exp(np.minimum(logsumexp(log_risk[deaths], axis=0) - denominator, 0.))
                 fractions = np.arange(count) / count
-                denominator = denominator + np.log1p(-fractions[:, None] * relative).mean(axis=0)
-            total = self.weights[deaths].sum()
-            result += np.einsum("i,is->s", self.weights[deaths], eta[deaths]) - total * denominator
-        return result
+                denominators = denominators + np.log1p(-fractions[:, None] * relative)
+            yield index, deaths, denominators
 
 
 def _fit_likelihood(sets, dimension, ties):
