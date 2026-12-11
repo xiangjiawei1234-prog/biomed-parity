@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 
 import numpy as np
+from scipy.special import logsumexp
 
 
 @dataclass(frozen=True)
@@ -131,6 +132,32 @@ class _RiskSets:
             row_mean -= np.vstack((group_mean, np.zeros(dimension)))[excluded]
         score_rows -= risk[:, None] * (self.design * row_hazard[:, None] - row_mean)
         return score_rows
+
+    def log_likelihood_many(self, parameters, ties):
+        """Evaluate partial likelihoods without scores or curvature."""
+        eta = np.einsum("ni,si->ns", self.design, parameters)
+        if self.offset is not None:
+            eta += self.offset[:, None]
+        log_risk = eta + np.log(self.weights[:, None])
+        cumulative = np.logaddexp.accumulate(log_risk, axis=0) if self.entry is None else None
+        result = np.zeros(len(parameters))
+        for index, (left, right) in enumerate(zip(self.starts[:-1], self.starts[1:])):
+            deaths = np.flatnonzero(self.status[left:right]) + left
+            count = len(deaths)
+            if not count:
+                continue
+            if cumulative is not None:
+                denominator = cumulative[right - 1]
+            else:
+                active = self.entry.first_excluded_group[:right] > index
+                denominator = logsumexp(log_risk[:right][active], axis=0)
+            if ties == "efron" and count > 1:
+                relative = np.exp(np.minimum(logsumexp(log_risk[deaths], axis=0) - denominator, 0.))
+                fractions = np.arange(count) / count
+                denominator = denominator + np.log1p(-fractions[:, None] * relative).mean(axis=0)
+            total = self.weights[deaths].sum()
+            result += np.einsum("i,is->s", self.weights[deaths], eta[deaths]) - total * denominator
+        return result
 
 
 def _fit_likelihood(sets, dimension, ties):

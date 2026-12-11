@@ -35,6 +35,14 @@ fit = coxme_covariance_design(
 )
 ```
 
+## 拉普拉斯积分误差
+
+两个入口都可设置 `refine_samples=8192, random_state=24`，在拟合所得固定系数和核尺度处估计积分部分似然的拉普拉斯误差。`fit.refinement` 给出对数修正、蒙特卡洛标准误、修正后的积分对数似然和重要性权重有效样本数。
+
+默认 `refine_method="control"`，使用以后验众数为中心的多元 t 提议分布，并以拉普拉斯高斯近似作控制变量。`refine_df` 默认为 4。 `refine_method="direct"` 直接从拟合的高斯随机效应分布采样。 [coxme 的 refine.n 文档](https://cran.r-project.org/web/packages/coxme/refman/coxme.html#coxme)
+
+独立 R 一维积分核对相关截距的组间差和显式随机斜率两个案例，后者包含延迟入组、分层、病例权重、偏移及 Efron 并列。相关截距例的积分对数修正约为 0.00442，显式斜率例约为 0.00263。两种 Python 估计均落在对应蒙特卡洛误差内，固定种子可复算。相关截距例另核对了 `coxme` 的两种修正输出。 [R 积分与采样](../../validation/coxme_covariance/laplace-refinement.R) · [参考值](../../validation/coxme_covariance/laplace-expected.json)
+
 ## 独立分组随机效应
 
 SurPyval 0.31 的 `CoxMixedEffects` 可用于普通分组随机截距、相关随机斜率、嵌套随机效应，以及使用 Efron 并列规则的延迟入组。四个本地 R 对照的固定系数最大绝对差为 `2.1e-6`，并核对了固定协方差、随机效应协方差和随机效应众数。SurPyval 的 `log_likelihood_fitted` 对应 R 的 `logLik(type="penalized")`。R 的相关随机斜率摘要在对角线报告方差，在非对角线报告相关系数，比较前先转换成协方差。 [SurPyval 变更记录](https://surpyval.readthedocs.io/en/latest/changelog.html) · [候选对照](../../validation/coxme_covariance/candidate-results.json)

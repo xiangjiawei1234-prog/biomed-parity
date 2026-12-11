@@ -153,6 +153,7 @@ Cox 快照 `da604d6` 完成 2,831 项实时对照，跳过 24 项绘图测试。
 | [复杂抽样混合 Cox](methods/survey-mixed-cox.md) | svycoxme 1.0.0、coxme 2.2-22、survey 4.5 | 两阶段 Taylor、亚总体、附加病例权重、两类重复权重、分层模型影响量和相关随机截距。主要和最低依赖环境各通过 7 项检查，含实时 R |
 | [混合 Cox 的已知偏移](methods/coxme-covariance.md) | coxme 2.2-22、survival 3.8-6、svycoxme 1.0.0、survey 4.5 | 两套环境各通过 19 项常规与复杂抽样混合 Cox 检查，含偏移的零模型、Taylor 与重复权重。共享风险集另通过 129 项 Cox 和多状态回归 |
 | [混合 Cox 的显式随机设计](methods/coxme-covariance.md#相关斜率与交叉效应) | coxme 2.2-22 `coxmeMlist` | 相关中心随机截距及斜率、交叉实验室效应和核重排。两套环境各通过 22 项常规与复杂抽样混合 Cox 检查，含实时 R |
+| [混合 Cox 的拉普拉斯积分误差](methods/coxme-covariance.md#拉普拉斯积分误差) | coxme 2.2-22 `refine.n` 与独立 R 一维积分 | 两种采样及标准误，覆盖 Breslow、加权 Efron、左进入、分层和偏移。两套环境各通过 94 项 Cox 与目录检查，含实时 R |
 | [高斯混合模型的已知协方差核](methods/lmekin.md) | coxme 2.2-22 `lmekin`，含隔离空矩阵构建 | 两套环境各通过 9 项检查，覆盖 ML、REML、固定相对尺度、权重、偏移、零方差和不可辨识分量。另实测两个 Python 候选 |
 | [显式随机设计的复杂抽样混合 Cox](methods/survey-mixed-cox.md) | coxme 2.2-22、svycoxme 1.0.0、survey 4.5 | 含相关中心随机斜率及交叉实验室效应的 Taylor 亚总体与整簇复制。两套环境各通过 25 项混合 Cox 检查，含实时 R |
 | [两相抽样混合 Cox](methods/survey-mixed-cox.md#两相抽样) | coxme 2.2-22、survival 3.8-6、survey 4.5 | 两相方差分量与重复记录影响量，覆盖分层单位和整簇抽样。两套环境各通过 28 项混合 Cox 和普通两相 Cox 检查，含实时 R |

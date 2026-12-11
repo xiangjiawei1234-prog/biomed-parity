@@ -1,0 +1,77 @@
+evaluate <- function(entry_model) {
+    set.seed(if (entry_model) 6143 else 5821)
+    n <- 56L
+    x <- rnorm(n)
+    group <- rep(1:2, each = n / 2)
+    start <- if (entry_model) floor(4 * runif(n, 0, 1.2)) / 4 else rep(0, n)
+    stratum <- if (entry_model) rep(1:2, length.out = n) else rep(1L, n)
+    weight <- if (entry_model) rep(c(.75, 1.25, 1.5, 1), length.out = n) else rep(1, n)
+    offset <- if (entry_model) .27 * cos(seq_len(n) / 4) else rep(0, n)
+    slope <- .32 + .65 * sin(seq_len(n) / 8)
+    z <- if (entry_model) matrix(slope, ncol = 1L) else model.matrix(~ 0 + factor(group))
+    kernel <- if (entry_model) matrix(1, 1, 1) else matrix(c(1, .34, .34, 1), 2, 2)
+    multiplier <- if (entry_model) .73 else 1.08
+    covariance <- multiplier * kernel
+    precision <- solve(covariance)
+    q <- ncol(z)
+    frailty <- if (entry_model) .85 else c(.46, -.37)
+    event_time <- rexp(n, rate = .45 * exp(.32 * x + offset + drop(z %*% frailty)))
+    censor <- rexp(n, rate = .16)
+    stop <- ceiling(4 * (start + pmin(event_time, censor))) / 4
+    event <- event_time <= censor
+    ties <- if (entry_model) "efron" else "breslow"
+    sets <- lapply(unique(stratum), function(group) {
+        times <- sort(unique(stop[event & stratum == group]))
+        lapply(times, function(time) list(
+            risk = which(start < time & stop >= time & stratum == group),
+            deaths = which(event & stop == time & stratum == group)))
+    })
+    partial <- function(beta, random) {
+        eta <- x * beta + drop(z %*% random) + offset
+        sum(vapply(unlist(sets, recursive = FALSE), function(set) {
+            log_risk <- log(weight[set$risk]) + eta[set$risk]
+            maximum <- max(log_risk)
+            risk <- sum(exp(log_risk - maximum))
+            d <- set$deaths
+            fraction <- if (ties == "efron") seq(0, length(d) - 1L) / length(d) else 0
+            removed <- sum(exp(log(weight[d]) + eta[d] - maximum))
+            sum(weight[d] * eta[d]) - sum(weight[d]) * mean(log(risk - fraction * removed) + maximum)
+        }, numeric(1)))
+    }
+    loss <- function(par) -partial(par[1], par[-1]) + drop(crossprod(par[-1], precision %*% par[-1])) / 2
+    fit <- optim(rep(0, q + 1), loss, method = "BFGS", control = list(reltol = 1e-14))
+    stopifnot(fit$convergence == 0L)
+    random_information <- optimHess(fit$par, loss, control = list(ndeps = rep(1e-4, q + 1)))[-1, -1, drop = FALSE]
+    approximate <- -fit$value - sum(log(diag(chol(covariance)))) - sum(log(diag(chol(random_information))))
+    # For two random intercepts the common shift cancels, leaving a scalar
+    # normal integral in the contrast. The explicit slope is scalar already.
+    sd <- sqrt(if (entry_model) covariance[1, 1] else drop(c(1, -1) %*% covariance %*% c(1, -1)))
+    integrated <- integrate(Vectorize(function(u) {
+        effects <- if (entry_model) u else c(u, 0)
+        exp(partial(fit$par[1], effects) - approximate) * dnorm(u, sd = sd)
+    }), -12 * sd, 12 * sd, rel.tol = 1e-11)
+    probes <- matrix(seq(-4, 4, length.out = 5 * q), nrow = 5)
+    probe_loglik <- apply(probes, 1, function(value) partial(fit$par[1], value))
+    package <- NULL
+    if (!entry_model && requireNamespace("coxme", quietly = TRUE)) {
+        input <- data.frame(time = stop, event = event, x = x, site = factor(group))
+        methods <- c("control", "direct")
+        package <- setNames(lapply(methods, function(method) {
+            set.seed(6073)
+            ref <- coxme::coxme(
+                survival::Surv(time, event) ~ x + (1 | site), input, ties = "breslow",
+                varlist = coxme::coxmeMlist(list(kernel)), vfixed = multiplier, refine.n = 16000L,
+                control = coxme::coxme.control(refine.method = method, eps = 1e-10),
+            )
+            unname(ref$refine)
+        }), methods)
+    }
+    list(id = if (entry_model) "entry_weighted_efron" else "cluster_breslow", time = stop, event = event,
+         start = start, stratum = stratum, weight = weight, offset = offset, x = unname(matrix(x, ncol = 1)),
+         z = unname(z), group = group, covariance_kernel = unname(kernel), scale = multiplier, ties = ties,
+         parameters = fit$par, laplace = approximate, correction = log(integrated$value),
+         probes = unname(probes), probe_loglik = probe_loglik, package = package)
+}
+
+cat(jsonlite::toJSON(list(cases = list(evaluate(FALSE), evaluate(TRUE))), digits = 16, auto_unbox = TRUE,
+                     pretty = TRUE), "\n", sep = "")

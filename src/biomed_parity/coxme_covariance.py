@@ -11,6 +11,7 @@ from scipy.optimize import minimize, minimize_scalar
 
 from ._covariance_kernels import _kernel_components
 from ._cox import _RiskSets
+from ._coxme_laplace import CoxLaplaceRefinement, _check_refinement, _refine_laplace
 from ._survival_inputs import _encode_labels, _event_vector, _numeric_vector
 
 
@@ -30,6 +31,7 @@ class CoxCovarianceFit:
     penalized_log_likelihood: float
     null_log_likelihood: float
     offset: NDArray[np.float64] | None = None
+    refinement: CoxLaplaceRefinement | None = None
 
     @property
     def risk_linear_predictor(self) -> NDArray[np.float64]:
@@ -94,6 +96,10 @@ def coxme_covariance(
     weights: ArrayLike | None = None,
     offset: ArrayLike | None = None,
     ties: Literal["breslow", "efron"] = "efron",
+    refine_samples: int = 0,
+    refine_method: Literal["direct", "control"] = "control",
+    refine_df: float = 4.,
+    random_state: int | np.random.Generator | None = None,
 ) -> CoxCovarianceFit:
     """Fit a Cox model with correlated Gaussian cluster intercepts.
 
@@ -103,6 +109,7 @@ def coxme_covariance(
     ``start`` supplies the open entry times of counting-process records.
     Fixed covariates exclude the intercept. Case weights must be positive.
     ``offset`` contains fixed contributions to the log risks.
+    ``refine_samples`` optionally estimates Laplace error after fitting.
     """
     time = _numeric_vector(time, "time")
     labels, group = _encode_labels(cluster, cluster_order, len(time), "cluster")
@@ -110,7 +117,8 @@ def coxme_covariance(
     if count < 2:
         raise ValueError("a covariance-kernel Cox model needs at least two observed clusters")
     return _fit_covariance_design(time, event, covariates, np.eye(count)[group], labels, covariance_kernels,
-                                  kernel_scales, start, strata, weights, offset, ties)
+                                  kernel_scales, start, strata, weights, offset, ties,
+                                  refine_samples, refine_method, refine_df, random_state)
 
 
 def coxme_covariance_design(
@@ -127,6 +135,10 @@ def coxme_covariance_design(
     weights: ArrayLike | None = None,
     offset: ArrayLike | None = None,
     ties: Literal["breslow", "efron"] = "efron",
+    refine_samples: int = 0,
+    refine_method: Literal["direct", "control"] = "control",
+    refine_df: float = 4.,
+    random_state: int | np.random.Generator | None = None,
 ) -> CoxCovarianceFit:
     """Fit a Cox model with an explicit design for correlated Gaussian effects.
 
@@ -144,11 +156,14 @@ def coxme_covariance_design(
     labels = tuple(range(count)) if random_effect_ids is None else tuple(random_effect_ids)
     labels, _ = _encode_labels(labels, labels, count, "random_effect_ids")
     return _fit_covariance_design(time, event, covariates, random_design, labels, covariance_kernels,
-                                  kernel_scales, start, strata, weights, offset, ties)
+                                  kernel_scales, start, strata, weights, offset, ties,
+                                  refine_samples, refine_method, refine_df, random_state)
 
 
 def _fit_covariance_design(time, event, covariates, random_design, labels, covariance_kernels,
-                           kernel_scales, start, strata, weights, offset, ties):
+                           kernel_scales, start, strata, weights, offset, ties,
+                           refine_samples, refine_method, refine_df, random_state):
+    _check_refinement(refine_samples, refine_method, refine_df)
     if ties not in ("breslow", "efron"):
         raise ValueError("ties must be breslow or efron")
     event = _event_vector(event)
@@ -202,8 +217,15 @@ def _fit_covariance_design(time, event, covariates, random_design, labels, covar
         if return_fit:
             joint_inverse = cho_solve(cho_factor(information, lower=True), np.eye(len(beta)))
             linear = np.einsum("ni,i->n", design, beta)
+            refinement = None
+            if refine_samples:
+                refinement = _refine_laplace(
+                    sets, beta, dimension, root, random_root, integrated, ties,
+                    refine_samples, refine_method, refine_df, random_state,
+                )
             return CoxCovarianceFit(beta[:dimension], joint_inverse[:dimension, :dimension], labels, beta[dimension:],
-                                    current_scales, covariance, linear, integrated, partial, penalized, null, offset)
+                                    current_scales, covariance, linear, integrated, partial, penalized, null, offset,
+                                    refinement)
         return -integrated
 
     parameters = np.zeros(estimate.sum())
