@@ -44,7 +44,7 @@ def _fit(reference, case, *, hold_scale=False):
                          combined_weights=combined, mse=combined)
     return svycoxme_replicates(data["time"], data["event"], x, data["site"], design, offset=offset,
                                 kernel_scales=[reference["cases"][case]["variance"]] if case == "offset_replicates" else None,
-                                rescale=None if combined else True, ties="breslow")
+                                rescale=None if combined else True, keep_fits=case == "offset_replicates", ties="breslow")
 
 
 @pytest.fixture(scope="module")
@@ -127,7 +127,7 @@ def crossed_survey_fits():
     repweights = np.asarray(CROSSED["factors"]) * weight[:, None]
     design = svrepdesign(repweights, weight, type="other", combined_weights=True, mse=True,
                          scale=CROSSED["scale"], rscales=CROSSED["rscales"])
-    replicate = svycoxme_replicates(*args, design, rescale=None, **options)
+    replicate = svycoxme_replicates(*args, design, rescale=None, keep_fits=True, **options)
     return {"taylor": taylor, "replicate": replicate}
 
 
@@ -145,6 +145,41 @@ def _check_crossed(fit, reference, method):
     else:
         assert fit.residual_df == expected["residual_df"]
         np.testing.assert_allclose(fit.replicate_estimates, expected["estimates"], atol=1e-8, rtol=0)
+        _check_curves(fit, expected["prediction"])
+
+
+def _check_curves(fit, reference, mean_centered=False):
+    data = RANDOM_DESIGN["data"]
+    x, _, z = _crossed_random_design(data)
+    rows = np.asarray(reference["rows"]) - 1
+    options = dict(random_design=z[rows], offset=np.asarray(data["known_offset"])[rows],
+                   entry=reference["entry"], confidence_level=.90)
+    for name in (("mean_centered",) if mean_centered else ("conditional", "marginal")):
+        method = fit.predict_marginal_survival if name == "marginal" else fit.predict_survival
+        result = method(reference["times"], x[rows], **options)
+        for key, expected in reference[name].items():
+            np.testing.assert_allclose(getattr(result, key), expected, atol=1e-8, rtol=0, err_msg=name + key)
+
+
+def test_replicate_curve_mean_centering():
+    data = RANDOM_DESIGN["data"]
+    x, _, z = _crossed_random_design(data)
+    weight = np.asarray(CROSSED["design"]["sample_weight"])
+    design = svrepdesign(np.asarray(CROSSED["factors"]) * weight[:, None], weight, type="other",
+                         combined_weights=True, mse=False, scale=CROSSED["scale"], rscales=CROSSED["rscales"])
+    fit = svycoxme_replicates(data["time"], data["event"], x, None, design, rescale=None, keep_fits=True,
+                               random_design=z, random_effect_ids=RANDOM_DESIGN["labels"], start=data["entry"],
+                               covariance_kernels=RANDOM_DESIGN["kernels"], kernel_scales=CROSSED["kernel_scales"],
+                               offset=data["known_offset"], ties="breslow")
+    _check_curves(fit, CROSSED["replicate"]["prediction"], mean_centered=True)
+
+
+def test_replicate_curve_requires_retained_models(fits):
+    fit = fits["combined"]
+    with pytest.raises(ValueError, match="keep_fits"):
+        fit.predict_survival([0, 1], [[.1, .3]])
+    point = fit.predict_survival([0, 1], [[.1, .3]], confidence_level=None)
+    assert point.survival_se is None
 
 
 @pytest.mark.parametrize("method", ["taylor", "replicate"])
@@ -281,3 +316,14 @@ def test_pps_survey_mixed_cox_matches_live_r(pps_fits, brewer_fits):
         _check_pps(fit, reference, estimator)
     for level, fit in brewer_fits.items():
         _check_brewer(fit, reference, level)
+
+
+def test_replicate_curve_omitted_cluster(fits):
+    fit = fits["offset_replicates"]
+    with pytest.raises(ValueError, match="cluster"):
+        fit.predict_survival([0, 2], [[.2, .4]], cluster=fit.fit.cluster_ids[0])
+    with pytest.raises(ValueError, match="identical"):
+        fit.predict_survival([0, 2], [[.2, .4]], random_design=np.ones((1, len(fit.fit.cluster_ids))))
+    marginal = fit.predict_marginal_survival([0, 2], [[.2, .4]], random_variance=.65)
+    assert marginal.survival_se[0, 0] == 0 < marginal.survival_se[0, 1]
+    assert marginal.lower[0, 1] < marginal.survival[0, 1] < marginal.upper[0, 1]

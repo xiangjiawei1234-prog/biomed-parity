@@ -173,6 +173,7 @@ Cox 快照 `da604d6` 完成 2,831 项实时对照，跳过 24 项绘图测试。
 | [高斯混合模型公式](methods/lmekin.md#公式与分组预测) | coxme 2.2-22 及显式设计隔离构建 | 五组在相同核尺度下核对固定系数与随机效应，另检查去截距、因子交互、缺失筛选和新组。两套环境各通过 90 项相关与目录检查 |
 | [高斯嵌套截距公式](methods/lmekin.md#公式与分组预测) | coxme 2.2-22 `lmekin` | 13 个中心各含 7 个实验室，核对标签、104 个随机效应、固定系数和 REML 似然。两套环境各通过 25 项模型与目录检查 |
 | [高斯混合模型小样本推断](methods/lmekin.md#固定效应的小样本推断) | lmerTest 3.2-1 的 `contest1D` 和 `contestMD` | 三组不平衡 ML、REML，15 个单项检验和 9 个联合检验，包括非零假设和秩亏对比。稀疏及稠密实现均核对，两套环境各通过 27 项模型与目录检查 |
+| [混合 Cox 重复权重生存区间](methods/survey-mixed-cox.md#重复权重生存区间) | coxme 2.2-22、survey 4.5 `svrVar`、R 正态积分 | 七次整簇剔除，核对条件与边际生存、两种方差中心、累计风险和生存标准误及 90% 区间。两套环境各通过 477 项抽样及目录检查，含实时 R |
 | [显式随机设计的复杂抽样混合 Cox](methods/survey-mixed-cox.md) | coxme 2.2-22、svycoxme 1.0.0、survey 4.5 | 含相关中心随机斜率及交叉实验室效应的 Taylor 亚总体与整簇复制。两套环境各通过 25 项混合 Cox 检查，含实时 R |
 | [两相抽样混合 Cox](methods/survey-mixed-cox.md#两相抽样) | coxme 2.2-22、survival 3.8-6、survey 4.5 | 两相方差分量与重复记录影响量，覆盖分层单位和整簇抽样。两套环境各通过 28 项混合 Cox 和普通两相 Cox 检查，含实时 R |
 | [PPS 混合 Cox](methods/survey-mixed-cox.md#无放回-pps) | coxme 2.2-22、survival 3.8-6、survey 4.5 | 精确联合纳入概率、聚合单位影响量、两种方差和 PSU 顺序。两套环境各通过 31 项混合 Cox 检查，含实时 R |

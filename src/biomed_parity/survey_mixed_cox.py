@@ -1,12 +1,13 @@
 """Mixed-effects Cox regression with Taylor and replicate survey covariance."""
 
 from collections.abc import Hashable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 import warnings
 from typing import Literal
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
+from scipy.special import ndtri
 
 from ._cox import _RiskSets
 from ._survey_taylor import _design_codes, _design_df, _recursive_variance
@@ -14,7 +15,7 @@ from ._survival_inputs import _encode_labels, _event_vector, _numeric_vector
 from .coxme_covariance import CoxCovarianceFit, coxme_covariance, coxme_covariance_design
 from .survey_cox import _domain
 from .survey_cox_twophase import _phase2_cox_rows
-from .survey_replicates import SurveyReplicateDesign, _replicate_covariance
+from .survey_replicates import SurveyReplicateDesign, _replicate_covariance, _replicate_deviations
 from .survey_twophase import _two_phase_mask, _two_phase_sample
 
 
@@ -31,9 +32,55 @@ class SurveyMixedCoxFit:
     replicate_estimates: NDArray[np.float64] | None = None
     variance_center: NDArray[np.float64] | None = None
 
+    _prediction_replicates: tuple[tuple[CoxCovarianceFit, ...], float, NDArray[np.float64], bool] | None = field(
+        default=None, repr=False, kw_only=True,
+    )
+
     @property
     def coefficients(self):
         return self.fit.coefficients
+
+    def predict_survival(self, times, covariates, *, confidence_level=.95, **profiles):
+        """Conditional survival with pointwise replicate-weight uncertainty."""
+        return self._predict("predict_survival", times, covariates, confidence_level, profiles)
+
+    def predict_marginal_survival(self, times, covariates, *, confidence_level=.95, **profiles):
+        """Population survival with pointwise replicate-weight uncertainty."""
+        return self._predict("predict_marginal_survival", times, covariates, confidence_level, profiles)
+
+    def _predict(self, method, times, covariates, level, profiles):
+        full = getattr(self.fit, method)(times, covariates, **profiles)
+        if level is None:
+            return full
+        if not 0 < level < 1:
+            raise ValueError("confidence_level must be between zero and one")
+        if self._prediction_replicates is None:
+            raise ValueError("design intervals require svycoxme_replicates with keep_fits=True")
+        fits, scale, rscales, mse = self._prediction_replicates
+        predictions = []
+        for fit in fits:
+            if profiles.get("random_design") is not None and fit.cluster_ids != self.fit.cluster_ids:
+                raise ValueError("random_design requires identical random-effect columns in every replicate")
+            predictions.append(getattr(fit, method)(times, covariates, **profiles))
+
+        def standard_error(name):
+            estimates = np.stack([getattr(p, name).ravel() for p in predictions])
+            point = getattr(full, name)
+            if not np.isfinite(estimates).all() or not np.isfinite(point).all():
+                raise ArithmeticError("survey survival estimates must be finite for replicate intervals")
+            deviations, _ = _replicate_deviations(estimates, point.ravel(), rscales, mse)
+            return np.sqrt(scale * np.einsum("ij,ij->j", deviations, deviations)).reshape(point.shape)
+
+        se = standard_error("cumulative_hazard")
+        hazard = full.cumulative_hazard
+        if np.any((hazard == 0) & (se > 0)):
+            raise ArithmeticError("zero cumulative hazard with nonzero replicate uncertainty")
+        with np.errstate(divide="ignore", over="ignore"):
+            radius = -ndtri((1 - level) / 2) * np.divide(se, hazard, out=np.zeros_like(se), where=hazard > 0)
+            lower = np.exp(-np.exp(np.log(hazard) + radius))
+            upper = np.exp(-np.exp(np.log(hazard) - radius))
+        return replace(full, cumulative_hazard_se=se, survival_se=standard_error("survival"),
+                       lower=lower, upper=upper)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -209,6 +256,7 @@ def svycoxme_replicates(
     model_strata: ArrayLike | None = None,
     subset: ArrayLike | None = None,
     rescale: bool | None = True,
+    keep_fits: bool = False,
     ties: str = "efron",
 ) -> SurveyMixedCoxFit:
     """Refit a mixed Cox model for each replicate-weight column.
@@ -218,6 +266,7 @@ def svycoxme_replicates(
     directly. Combined replicate columns share the first column's mean
     scaling, as in svycoxme 1.0.0. Set ``cluster=None`` to supply a shared
     explicit random design for the full-sample and replicate fits.
+    Set keep_fits=True to retain successful fits for design-based survival intervals.
     """
     if not isinstance(design, SurveyReplicateDesign):
         raise TypeError("design must be a SurveyReplicateDesign")
@@ -241,6 +290,7 @@ def svycoxme_replicates(
         replicate_weights = design.replicate_weights / first_mean
     else:
         replicate_weights = design.replicate_weights * (weights / divisor)[:, None]
+    retained = []
     replicates = np.full((replicate_weights.shape[1], len(full.coefficients)), np.nan)
     for index, replicate_weight in enumerate(replicate_weights.T):
         keep = replicate_weight > 0
@@ -253,6 +303,8 @@ def svycoxme_replicates(
         except (ValueError, ArithmeticError):
             continue
         replicates[index] = fit.coefficients
+        if keep_fits and np.isfinite(fit.coefficients).all():
+            retained.append(fit)
     valid = np.isfinite(replicates).all(axis=1)
     if not valid.any():
         raise ValueError("no replicate produced a finite full-rank mixed Cox fit")
@@ -262,7 +314,9 @@ def svycoxme_replicates(
                                                design.rscales[valid], design.mse)
     degrees = design.design_df
     return SurveyMixedCoxFit(full, covariance, degrees, degrees - len(full.coefficients) + 1, domain,
-                             replicate_estimates=replicates, variance_center=center)
+                             replicate_estimates=replicates, variance_center=center,
+                             _prediction_replicates=(tuple(retained), design.scale, design.rscales[valid], design.mse)
+                             if keep_fits else None)
 
 
 def svycoxme_twophase(

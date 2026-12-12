@@ -25,6 +25,23 @@ Taylor 与重复权重入口都支持 `offset=`，按原设计行传入已知对
 
 R 1.0.0 的重复权重入口默认将全样本权重归一到和为 1。指定 `rescale=None` 时归一到均值为 1。合并权重的各列共用第一列的均值归一化，非合并权重先乘全样本权重。混合模型的方差参数和固定系数会随这一归一化变化。Python 另接受 `rescale=False` 使用原始权重。 [抽样重复权重方法](survey-replicates.md) · [R 参考及源代码核验](../../validation/survey_mixed_cox/README.md)
 
+### 重复权重生存区间
+
+```python
+fit = svycoxme_replicates(
+    stop, event, x, None, replicate_design, random_design=z,
+    covariance_kernels=kernels, start=start, rescale=None, keep_fits=True,
+)
+conditional = fit.predict_survival(times, new_x, random_design=new_z, entry=entry)
+population = fit.predict_marginal_survival(
+    times, new_x, random_design=new_z, entry=entry, confidence_level=.90,
+)
+```
+
+`keep_fits=True` 保留每个成功的复制拟合，会增加内存用量。每次复制都重新预测，含其基线、固定系数、随机效应和自由估计的核尺度。指定 `random_variance` 时所有复制都使用这个给定值。结果的 `survival_se` 和 `cumulative_hazard_se` 分别来自生存率与累计风险的复制方差。方差按设计使用全样本或有效复制均值作中心，`lower` 和 `upper` 采用累计风险对数上的正态近似，默认 95%。只需点估计时可省略保留选项并指定 `confidence_level=None`。
+
+若模型按簇标签拟合且复制删除了目标簇，无法直接获得该簇的条件预测。显式随机设计应在所有复制中使用同一组列。无重复权重的模型暂不提供这种区间。调用内层 `fit.fit` 的预测方法得到的是模型方差口径。[R 复制方差对照](../../validation/survey_mixed_cox/random-design.R)
+
 ## 两相抽样
 
 `svycoxme_twophase` 接收完整第一相抽样框和第二相纳入掩码 `phase2`。模型输入可按完整抽样框或第二相顺序提供。每人有多条起止记录时，用 `unit_index` 将每条模型记录映射到第一相抽样框的零基行号。`subset` 选择第二相中的分析域，域外单位在原抽样设计中的影响量取零。拟合默认将域内权重归一到均值为 1，`rescale=False` 使用原始逆纳入概率。 [R 两相抽样手册](https://search.r-project.org/CRAN/refmans/survey/html/twophase.html)

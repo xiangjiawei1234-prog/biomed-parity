@@ -53,6 +53,54 @@ rep_call <- substitute(svycoxme::svycoxme(model, rep_design, varlist = varlist, 
 rep_fit <- eval(rep_call)
 replicate <- list(beta = unname(coef(rep_fit)), covariance = unname(vcov(rep_fit)), estimates = unname(rep_fit$replicates),
                   residual_df = rep_fit$degf.resid)
+# Use the full vector of random design columns even when a site is omitted.
+profiles <- c(2, 78, 215)
+times <- c(0, 1, 2, 4, 7)
+entry <- c(0, 1, 1.5)
+new_z <- random_design[profiles, ]
+v <- diag(new_z %*% (variance[1] * kernels[[1]] + variance[2] * kernels[[2]]) %*% t(new_z))
+curves <- function(w) {
+    frame <- data[w > 0, ]
+    frame$case_weight <- w[w > 0]
+    fit <- coxme::coxme(formula, frame, weights = case_weight, varlist = varlist, vfixed = variance,
+                        control = control, ties = "breslow")
+    frame$eta <- predict(fit, type = "lp") + frame$known_offset
+    event_times <- sort(unique(frame$time[frame$event == 1]))
+    jumps <- vapply(event_times, function(t) {
+        risk <- frame$entry < t & frame$time >= t
+        deaths <- frame$time == t & frame$event == 1
+        sum(frame$case_weight[deaths]) / sum(frame$case_weight[risk] * exp(frame$eta[risk]))
+    }, 1.)
+    at <- function(t) c(0, cumsum(jumps))[findInterval(t, event_times) + 1L]
+    fixed <- drop(as.matrix(data[profiles, c("x", "z")]) %*% coef(fit)) + data$known_offset[profiles]
+    eta <- fixed + drop(new_z %*% coxme::ranef(fit)[[1]])
+    conditional <- outer(at(entry), at(times), function(a, b) pmax(b - a, 0)) * exp(eta)
+    marginal <- t(vapply(seq_along(profiles), function(i) {
+        logS <- function(q) log(integrate(function(b) dnorm(b) * exp(-q * exp(fixed[i] + b * sqrt(v[i]))),
+                                          -13, 13, rel.tol = 1e-11)$value)
+        pmax(0, logS(at(entry[i])) - vapply(at(times), logS, 1.))
+    }, numeric(length(times))))
+    list(conditional = unname(conditional), marginal = marginal)
+}
+full <- curves(data$sample_weight / mean(data$sample_weight))
+rw <- factors * data$sample_weight
+copies <- apply(rw / mean(rw[, 1]), 2, curves)
+summarize_curve <- function(type, mse) {
+    C <- full[[type]]
+    mat <- t(vapply(copies, function(x) as.vector(x[[type]]), numeric(length(C))))
+    se <- function(values, center) {
+        result <- survey::svrVar(values, scale, rscales, mse = mse, coef = as.vector(center))
+        matrix(sqrt(diag(result)), nrow(C))
+    }
+    hazard_se <- se(mat, C)
+    radius <- ifelse(C > 0, qnorm(.95) * hazard_se / C, 0)
+    list(cumulative_hazard = C, survival_se = se(exp(-mat), exp(-C)), cumulative_hazard_se = hazard_se,
+         lower = exp(-C * exp(radius)), upper = exp(-C * exp(-radius)))
+}
+replicate$prediction <- list(rows = profiles, times = times, entry = entry,
+                             conditional = summarize_curve("conditional", TRUE),
+                             marginal = summarize_curve("marginal", TRUE),
+                             mean_centered = summarize_curve("conditional", FALSE))
 columns <- c("patient", "sample_stratum", "psu_total", "person_total", "sample_weight", "in_domain")
 cat(jsonlite::toJSON(list(R = as.character(getRversion()), survey = as.character(packageVersion("survey")),
     svycoxme = as.character(packageVersion("svycoxme")), design = as.list(data[columns]), kernel_scales = variance,
