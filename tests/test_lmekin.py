@@ -8,6 +8,7 @@ import pytest
 from scipy import sparse
 
 from biomed_parity.lmekin import lmekin
+from biomed_parity.lmekin_formula import lmekin_formula
 
 
 REFERENCE = Path(__file__).resolve().parents[1] / "validation" / "lmekin"
@@ -66,6 +67,48 @@ def _compare(reference, case, compressed=False):
             np.testing.assert_allclose(actual, prediction["t"], atol=1e-10, rtol=0)
     if case == "weighted_offset":
         np.testing.assert_allclose(common.conditional_mean, entry["conditional"], atol=1e-10, rtol=0)
+
+
+def _compare_formula(reference, case):
+    data = reference["data"]
+    entry = reference["cases"][case]
+    crossed = case in ("crossed", "weighted_offset")
+    weighted = case == "weighted_offset"
+    formula = ("y_crossed ~ x + z + (1 + x | site) + (1 | lab)" if crossed
+               else "y ~ x + z + (1 | site)")
+    if weighted:
+        formula += " + offset(known_offset)"
+    model = lmekin_formula(formula, data, reference["kernels"]["crossed" if crossed else "site"],
+                           kernel_ratios=np.atleast_1d(entry["variance"]) / entry["residual"],
+                           method="ML" if case == "ml" else "REML", weights="weights" if weighted else None)
+    assert model.columns == ("(Intercept)", "x", "z")
+    np.testing.assert_allclose(model.fit.coefficients, entry["beta"], atol=1e-10, rtol=0)
+    np.testing.assert_allclose(model.fit.random_effects, entry["random"], atol=1e-10, rtol=0)
+    np.testing.assert_allclose(model.predict(data).estimate, model.fit.conditional_mean, atol=1e-12)
+    np.testing.assert_allclose(model.predict(data, conditional=False).estimate, model.fit.marginal_mean, atol=1e-12)
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_lmekin_formula_matches_recorded_r(case):
+    _compare_formula(EXPECTED, case)
+
+
+def test_formula_filters_missing_and_reuses_treatment_groups():
+    data = dict(EXPECTED["data"])
+    data["arm"] = ["active" if value else "control" for value in data["x"]]
+    data["arm"][2] = None
+    data["site"] = list(data["site"])
+    data["site"][8] = None
+    model = lmekin_formula("y ~ arm * z + (1 | site)", data, subset=np.arange(1, 100),
+                           factor_levels={"arm": ["control", "active"]})
+    np.testing.assert_array_equal(model.omitted_rows, [2, 8])
+    assert model.columns == ("(Intercept)", "arm=active", "z", "arm=active * z")
+    with pytest.raises(ValueError, match="unknown group"):
+        model.predict({"arm": ["active"], "z": [.1], "site": ["new"]})
+    no_intercept = lmekin_formula("y ~ 0 + arm * z + (1 | site)", data, subset=np.arange(1, 100),
+                                  factor_levels={"arm": ["control", "active"]})
+    assert no_intercept.columns == ("arm=control", "arm=active", "z", "arm=active * z")
+    np.testing.assert_allclose(no_intercept.fit.conditional_mean, model.fit.conditional_mean, atol=1e-7)
 
 
 @pytest.mark.parametrize("case", CASES)
@@ -149,3 +192,4 @@ def test_gaussian_kernel_model_matches_live_lmekin(explicit):
     for case in CASES if explicit else CASES[:3]:
         _compare(reference, case)
         _compare(reference, case, compressed=True)
+        _compare_formula(reference, case)

@@ -18,6 +18,24 @@ statsmodels 0.14.6 使用 `MixedLM` 与 `VCSpec`，将每个核分解成独立�
 
 CRAN `lmekin` 2.2-22 在本地案例中接受病例权重和偏移表达式，拟合结果逐字段等于普通模型。Python 按残差精度和均值处理它们，并与通过变量变换构造的独立 R 模型对照。 [R 对照与复核步骤](../../validation/lmekin/README.md)
 
+## 公式与分组预测
+
+```python
+from biomed_parity.lmekin_formula import lmekin_formula
+
+model = lmekin_formula(
+    "y ~ x + z + (1 + x | site) + (1 | lab) + offset(known_offset)",
+    data, [site_kernel, lab_kernel], weights="weights", method="REML",
+)
+print(model.random_columns, model.omitted_rows)
+conditional = model.predict(new_data)
+population = model.predict(new_data, conditional=False)
+```
+
+随机项按公式顺序拼接，各项内按效应再按组别排列。示例的随机设计依次为全部中心截距、全部中心斜率和全部实验室截距。传入的每个核均覆盖完整随机设计，可在无关列块填零。省略核时，每类随机系数使用一个独立方差分量，相关截距与斜率需显式提供核。`(a + b | 1)` 可直接使用两列随机设计。 [R 公式接口](https://search.r-project.org/CRAN/refmans/coxme/html/lmekin.html)
+
+按 `subset` 选择行，缺失行默认剔除。`used_rows` 和 `omitted_rows` 使用原表零基行号。可在 `factor_levels` 指定组别与分类变量的顺序。固定设计支持主效应、层级交互和去截距。新数据默认使用已拟合组的随机效应，新组的总体均值可用 `conditional=False` 预测。多层嵌套分组须预先生成联合组别列。
+
 ## 稀疏随机设计与协方差核
 
 传入 SciPy 稀疏随机设计或稀疏核即可启用稀疏拟合。固定设计仍使用稠密数组。下面以从零开始、连续编号的中心为例。
