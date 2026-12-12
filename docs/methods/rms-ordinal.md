@@ -85,3 +85,5 @@ for level, z, p in zip(model.gof.thresholds, model.gof.z, model.gof.pvalue):
 `censoring_convention="rms_8.2-1"` 用于复现该版本在相同支持网格上的单侧删失结果。在映射到开放区间后，该版本还将阈值向区间内移动一级，边缘阈值按现有级别截断。本地拟合、逐行得分及底层索引均核对了差异。默认 `"open"` 沿用手册中的开放端点规则。数值支持由调用者给定或来自精确观测，支持网格以外的尾部类别可由调用者明确纳入。 [R 删失手册](https://cran.rstudio.com/web/packages/rms/rms.pdf) · [rms 8.2-1 阈值索引](https://raw.githubusercontent.com/cran/rms/8.2-1/src/ormidx.f90)
 
 3 组对照覆盖闭区间、单侧删失、病例权重、偏移量和惩罚。兼容模式与公开拟合的最大系数差为 `1.58e-8`，默认模式与独立 R 似然优化的最大系数差为 `1.38e-8`。在所测的两组混合删失中，两种口径的系数最大差约 `0.128`。rms 8.2-1 的有序字符串删失调用在内部中位数运算时报错，已用同序整数编码对照其有限区间拟合。宽区间使用稀疏阈值信息；`full_covariance=False` 可只保留斜率协方差。两套依赖环境的有序回归测试各通过 21 项。 [删失 R 对照](../../validation/rms_ordinal_censored/oracle.R)
+
+精确有序结局的重抽样验证和变量筛选见[有序结局的内部验证](rms-ordinal-validation.md)。
