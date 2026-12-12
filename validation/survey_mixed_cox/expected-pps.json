@@ -4,6 +4,10 @@
   "sampled_rows": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251],
   "labels": ["site-01", "site-04", "site-05", "site-06", "site-08", "site-12", "site-13", "site-14"],
   "strata": ["north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "north", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south", "south"],
+  "psum": {
+    "north": 0.60594550308723039,
+    "south": 0.59395600784635261
+  },
   "in_domain": [true, true, true, true, true, false, true, true, true, true, true, false, true, true, true, true, true, false, true, true, true, true, true, false, true, true, true, true, true, false, true, true, true, true, true, false, true, true, true, true, true, false, true, true, true, true, true, false, true, true, true, true, true, false, true, true, true, true, true, false, true, true, true, true, true, false, true, true, true, true, true, false, true, true, true, true, true, false, true, true, true, true, true, false, true, true, true, true, true, false, true, true, true, true, true, false, true, true, true, true, true, false, true, true, true, true, true, false, true, true, true, true, true, false, true, true, true, true, true, false, true, true, true, true, true, false, true, true, true, true, true, false, true, true, true, true, true, false, true, true, true, true, true, false],
   "joint": [
     [0.31854430635955144, 0.11492531271505482, 0.2243991957791901, 0.1803019876128405, 0.22244826892439085, 0.17869118476362916, 0.23847100324765227, 0.16159571680116308],
@@ -181,6 +185,54 @@
       "covariance": [
         [0.17901213876407207, -0.00086059753963580181],
         [-0.00086059753963580355, 0.0042197103825568436]
+      ],
+      "design_df": 6
+    },
+    "overton_HT": {
+      "curve_se": [0.031312135470433836, 0.13231180039270721, 0.027214529943916873, 0.10801264427802279],
+      "covariance": [
+        [0.17636291356266537, 0.00016509750970497501],
+        [0.00016509750970497355, 0.0047158368147157802]
+      ],
+      "design_df": 6
+    },
+    "overton_YG": {
+      "curve_se": [0.02962091304230122, 0.12345610365087363, 0.026471196558048676, 0.098975030976672512],
+      "covariance": [
+        [0.17530913275655904, -0.0014678077232007228],
+        [-0.0014678077232007244, 0.004126875679360589]
+      ],
+      "design_df": 6
+    },
+    "HR_HT": {
+      "curve_se": [0.030301478274964478, 0.13350068448569496, 0.026861664262985113, 0.10949535258079479],
+      "covariance": [
+        [0.17722984025236058, 0.0013473940235366405],
+        [0.0013473940235366379, 0.004411568805538793]
+      ],
+      "design_df": 6
+    },
+    "HR_YG": {
+      "curve_se": [0.029438986336464263, 0.12918951683823615, 0.026487653926887938, 0.1051375049791646],
+      "covariance": [
+        [0.17670294984930746, 0.00053094140708379641],
+        [0.00053094140708379381, 0.0041170882378611974]
+      ],
+      "design_df": 6
+    },
+    "population_HT": {
+      "curve_se": [0.02998188629881848, 0.13439451285100099, 0.026587926819519624, 0.11020410935547099],
+      "covariance": [
+        [0.17725995525109914, 0.00090472539337354066],
+        [0.00090472539337353817, 0.0044510413379487586]
+      ],
+      "design_df": 6
+    },
+    "population_YG": {
+      "curve_se": [0.028345222606803274, 0.13297939473951217, 0.025569666931471485, 0.10816215846413106],
+      "covariance": [
+        [0.17690085380851014, -0.0012887112486277561],
+        [-0.0012887112486277587, 0.0043059537667740006]
       ],
       "design_df": 6
     }

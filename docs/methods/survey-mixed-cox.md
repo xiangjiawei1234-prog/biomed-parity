@@ -73,3 +73,20 @@ population = fit.predict_marginal_survival(
 `svycoxme_pps` 用抽中 PSU 的联合纳入概率矩阵估计方差。对角线给出各 PSU 的边际纳入概率，用于模型权重。矩阵默认按排序后的 PSU 标签排列，`psu_order` 可声明其他顺序。`variance="HT"` 使用 Horvitz–Thompson 方差，`variance="YG"` 使用 Yates–Grundy 方差。每个抽中 PSU 的记录影响量先在 PSU 内汇总。支持单阶段整群、分层和亚总体。 [R 联合纳入概率接口](https://search.r-project.org/CRAN/refmans/survey/html/HR.html) · [PPS 混合 Cox 基准](../../validation/survey_mixed_cox/README.md#无放回-pps)
 
 仅有各阶段边际抽样概率时，可用 `svycoxme(..., pps="brewer", fpc=stage_probabilities)`。每个阶段的抽样单位可有不同的抽样概率，单位内各记录使用同一概率。Brewer 方差按单位自身的有限总体修正加权，并以父单位的抽样概率递归汇总子阶段方差。`ultimate_cluster=True` 只计算第一阶段。 [R PPS 设计](https://search.r-project.org/CRAN/refmans/survey/html/svydesign.html)
+
+### 单阶段边际概率近似
+
+没有联合纳入概率时，`svycoxme_pps` 也支持 Overton 和 Hartley–Rao 两种近似。`inclusion` 按抽中的 PSU 给出一阶纳入概率，每个单位只填一个值。`psu` 和 `strata` 仍与模型记录逐行对齐，`psu_order` 明确概率的顺序。抽样层之间不共享方差项。
+
+```python
+from biomed_parity.survey_mixed_cox import svycoxme_pps
+
+fit = svycoxme_pps(
+    time, event, x, cluster, psu=site, strata=region,
+    inclusion=site_probabilities, psu_order=site_names,
+    approximation="HR", hr_psum=population_summary,
+    variance="YG", keep_prediction_data=True,
+)
+```
+
+`approximation="HR"` 时，`population_summary` 是按抽样层标签索引的字典。每层取总体所有单位纳入概率的平方和，除以该层抽中的单位数。单层设计可直接传一个数。省略 `hr_psum` 时按样本中不同 PSU 的平均纳入概率估计。`approximation="overton"` 不使用该汇总量。两种近似均支持 HT 和 YG，以及生存曲线的设计标准误。实现按层汇总加权影响量，无需构造完整的 PSU 两两矩阵。[R 设计文档](https://search.r-project.org/CRAN/refmans/survey/html/svydesign.html) · [总体汇总量定义](https://search.r-project.org/CRAN/refmans/survey/html/HR.html)

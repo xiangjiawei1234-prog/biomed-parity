@@ -268,10 +268,19 @@ def pps_fits():
     options = dict(keep_prediction_data=True, psu=site, strata=PPS["strata"], subset=PPS["in_domain"], start=start, offset=offset,
                    random_design=random_design[rows], random_effect_ids=RANDOM_DESIGN["labels"],
                    covariance_kernels=RANDOM_DESIGN["kernels"], kernel_scales=PPS["kernel_scales"])
-    return {
+    models = {
         "HT": svycoxme_pps(time, event, x[rows], None, joint, variance="HT", **options),
         "YG": svycoxme_pps(time, event, x[rows], None, joint[::-1, ::-1], psu_order=labels[::-1], variance="YG", **options),
     }
+
+    for name in ("overton", "HR", "population"):
+        for variance in ("HT", "YG"):
+            models[f"{name}_{variance}"] = svycoxme_pps(
+                time, event, x[rows], None, inclusion=joint.diagonal()[::-1], psu_order=labels[::-1],
+                approximation="overton" if name == "overton" else "HR",
+                hr_psum=PPS["psum"] if name == "population" else None, variance=variance, **options,
+            )
+    return models
 
 
 def _check_pps(fit, reference, estimator):
@@ -310,7 +319,7 @@ def _check_brewer(fit, reference, level):
     np.testing.assert_allclose(fit.covariance, expected[level], rtol=0, atol=1e-8)
 
 
-@pytest.mark.parametrize("estimator", ["HT", "YG"])
+@pytest.mark.parametrize("estimator", list(PPS["cases"]))
 def test_pps_survey_mixed_cox_matches_saved_r(pps_fits, estimator):
     _check_pps(pps_fits[estimator], PPS, estimator)
 
@@ -364,3 +373,48 @@ def test_taylor_curve_efron_weight_derivatives(rescale):
         gradients.append((above.cumulative_hazard - below.cumulative_hazard) / 2e-4)
     expected = np.std(gradients, axis=0, ddof=1) * np.sqrt(len(gradients))
     np.testing.assert_allclose(predicted.cumulative_hazard_se, expected, atol=1e-7, rtol=0)
+
+
+@pytest.mark.parametrize("method", ["HR", "overton"])
+@pytest.mark.parametrize("variance", ["HT", "YG"])
+def test_marginal_pps_factors_match_dense_with_complementary_pairs(method, variance):
+    from biomed_parity._survey_mixed_curves import _approximate_pps
+
+    prob = np.array([.3, .7, .5, .5, .6, .4, .2, 1., 1.])
+    strata = np.array([0] * 6 + [1, 2, 2])
+    units = np.array([4, 5, 3, 2, 2, 6, 7, 8, 0, 0])
+    block = np.random.default_rng(517).normal(size=(len(units), 4))
+    evaluate = _approximate_pps(units, prob, strata, ("a", "b", "c"), method, None, variance)
+    factors = np.zeros((len(prob), len(prob)))
+    for group in np.unique(strata):
+        ix = np.flatnonzero(strata == group)
+        p = prob[ix]
+        n = len(p)
+        if n > 1:
+            total = np.add.outer(p, p)
+            if method == "HR":
+                values = np.where(total == 1., 0., (total - 1 - p.mean()) / (n - 1))
+            else:
+                values = (.5 * total - 1) / (n - 1)
+            factors[np.ix_(ix, ix)] = values
+    np.fill_diagonal(factors, 1 - prob)
+    if variance == "YG":
+        factors[np.diag_indices(len(prob))] -= factors.sum(axis=1)
+    aggregate = np.zeros((len(prob), 4))
+    np.add.at(aggregate, units, block)
+    expected = np.einsum("ip,ij,jq->pq", aggregate, factors, aggregate)
+    np.testing.assert_allclose(evaluate(block), expected, atol=1e-13, rtol=0)
+
+
+@pytest.mark.parametrize("options", [
+    dict(inclusion=[.5, .5]),
+    dict(inclusion=[0., .6], approximation="HR"),
+    dict(inclusion=[.5], approximation="overton"),
+    dict(inclusion=[.5, .6], approximation="overton", hr_psum=.6),
+    dict(inclusion=[.5, .6], approximation="HR", hr_psum={"a": .5}, strata=["a", "b"]),
+    dict(inclusion=[.5, .6], approximation="HR", hr_psum=1.2),
+    dict(inclusion=[.5, .6], approximation="HR", joint_inclusion=np.eye(2)),
+])
+def test_invalid_marginal_design(options):
+    with pytest.raises(ValueError, match="inclusion|hr_psum"):
+        svycoxme_pps([1, 2], [1, 0], [[1], [0]], ["a", "b"], **options)

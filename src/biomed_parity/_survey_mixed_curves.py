@@ -1,6 +1,7 @@
 """Design linearization for mixed Cox survival at fixed covariance scales."""
 
-from collections.abc import Callable
+from bisect import bisect_left, bisect_right
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 import numpy as np
@@ -26,6 +27,66 @@ def _pps_variance(block, *, units, factors):
     aggregate = np.zeros((len(factors), block.shape[1]))
     np.add.at(aggregate, units, block)
     return np.einsum("ip,ij,jq->pq", aggregate, factors, aggregate)
+
+
+def _approximate_pps(units, marginal, strata, labels, method, psum, variance):
+    """Apply one-stage Overton or Hartley-Rao factors without a dense PSU matrix."""
+    if psum is not None:
+        if method != "HR":
+            raise ValueError("hr_psum requires the HR approximation")
+        if isinstance(psum, Mapping):
+            if set(psum) != set(labels):
+                raise ValueError("hr_psum must cover each sampling stratum")
+            psum = [psum[label] for label in labels]
+        else:
+            psum = [psum]
+        psum = np.asarray(psum)
+        if (psum.shape != (len(labels),) or psum.dtype.kind not in "iuf" or
+                not np.isfinite(psum).all() or np.any((psum <= 0) | (psum > 1))):
+            raise ValueError("hr_psum requires a value in (0, 1] per stratum")
+
+    parts = []
+    order = np.lexsort((marginal, strata))
+    for g, rows in enumerate(np.split(order, np.cumsum(np.bincount(strata))[:-1])):
+        prob = marginal[rows]
+        n = len(prob)
+        lo = hi = None
+        if method == "overton":
+            # Off-diagonal D_ij = a_i + a_j.
+            a = (prob - 1) / (2 * max(n - 1, 1))
+        else:
+            bar = prob.mean() if psum is None else psum[g]
+            a = (prob - (1 + bar) / 2) / max(n - 1, 1)
+            # survey 4.5 sets off-diagonal factors to zero when pi_i + pi_j
+            # rounds to exactly one. Bracket ties using the same addition.
+            lo = np.array([bisect_left(prob, 1., key=lambda q: q + v) for v in prob])
+            hi = np.array([bisect_right(prob, 1., key=lambda q: q + v) for v in prob])
+        parts.append((rows, prob, a, lo, hi))
+
+    def covariance(block):
+        aggregate = np.zeros((len(marginal), block.shape[1]))
+        np.add.at(aggregate, units, block)
+        result = np.zeros((block.shape[1], block.shape[1]))
+        for rows, prob, a, lo, hi in parts:
+            x = aggregate[rows]
+            # Include row sums in the same pass for Yates-Grundy centering.
+            y = np.column_stack((x, np.ones(len(rows))))
+            weighted = y * a[:, None]
+            product = a[:, None] * y.sum(axis=0) + weighted.sum(axis=0)
+            diagonal = 1 - prob - 2 * a
+            if lo is not None and np.any(hi > lo):
+                prefix = np.vstack((np.zeros(y.shape[1]), np.cumsum(y, axis=0)))
+                sums = np.vstack((np.zeros(y.shape[1]), np.cumsum(weighted, axis=0)))
+                product -= a[:, None] * (prefix[hi] - prefix[lo]) + (sums[hi] - sums[lo])
+                diagonal[prob == .5] = .5
+            product += diagonal[:, None] * y
+            transformed = product[:, :-1]
+            if variance == "YG":
+                transformed = transformed - product[:, -1:] * x
+            result += np.einsum("ni,nj->ij", x, transformed)
+        return result
+
+    return covariance
 
 
 def _jump_gradients(risk, linear, ties):

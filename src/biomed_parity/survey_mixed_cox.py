@@ -11,7 +11,9 @@ from numpy.typing import ArrayLike, NDArray
 from scipy.special import ndtri
 
 from ._cox import _RiskSets
-from ._survey_mixed_curves import _TaylorCurves, _multistage_variance, _pps_variance, _two_phase_variance
+from ._survey_mixed_curves import (
+    _TaylorCurves, _approximate_pps, _multistage_variance, _pps_variance, _two_phase_variance,
+)
 from ._survey_taylor import _design_codes, _design_df, _recursive_variance
 from ._survival_inputs import _encode_labels, _event_vector, _numeric_vector
 from .coxme_covariance import CoxCovarianceFit, coxme_covariance, coxme_covariance_design
@@ -420,8 +422,11 @@ def svycoxme_pps(
     status: ArrayLike,
     covariates: ArrayLike,
     cluster: ArrayLike | None,
-    joint_inclusion: ArrayLike,
+    joint_inclusion: ArrayLike | None = None,
     *,
+    inclusion: ArrayLike | None = None,
+    approximation: Literal["overton", "HR"] | None = None,
+    hr_psum: float | Mapping[Hashable, float] | None = None,
     psu: ArrayLike | None = None,
     psu_order: Sequence | None = None,
     strata: ArrayLike | None = None,
@@ -441,7 +446,12 @@ def svycoxme_pps(
 ) -> SurveyMixedCoxFit:
     """Fit a mixed Cox model with one-stage PPS sampling without replacement.
 
-    Supply joint inclusion probabilities for the sampled PSUs, in sorted
+    With only marginal probabilities, supply inclusion in PSU order and
+    approximation="overton" or "HR". For HR, hr_psum is the population sum
+    of squared inclusion probabilities divided by the stratum sample size,
+    keyed by stratum. If omitted, use the stratum's sample mean probability.
+
+    Otherwise supply joint inclusion probabilities for the sampled PSUs, in sorted
     PSU order or in ``psu_order``. The diagonal gives the first-order
     probabilities. Without ``psu``, each model row is its own unit. Influence
     is aggregated within a PSU before applying the HT or Yates–Grundy estimator.
@@ -455,22 +465,42 @@ def svycoxme_pps(
     count = len(time)
     psu = np.arange(count) if psu is None else psu
     labels, group = _encode_labels(psu, psu_order, count, "psu")
-    joint = np.asarray(joint_inclusion)
-    if (joint.shape != (len(labels), len(labels)) or joint.dtype.kind not in "buif"
-            or not np.isfinite(joint).all() or np.any(joint <= 0) or np.any(joint > 1)
-            or not np.allclose(joint, joint.T, rtol=1e-12, atol=0)):
-        raise ValueError("joint_inclusion must be a symmetric probability matrix in sampled PSU order")
-    marginal = joint.diagonal().astype(float)
-    upper = np.minimum.outer(marginal, marginal)
-    lower = np.maximum(0, marginal[:, None] + marginal - 1)
-    if np.any(joint > upper * (1 + 1e-12)) or np.any(joint < lower - 1e-12):
-        raise ValueError("joint inclusion probabilities are inconsistent with the marginal probabilities")
-    strata_codes = np.zeros(count, dtype=int) if strata is None else _encode_labels(strata, None, count, "strata")[1]
-    if len(np.unique(np.column_stack((group, strata_codes)), axis=0)) != len(labels):
+    if strata is None:
+        stratum_labels, strata_codes = (0,), np.zeros(count, dtype=int)
+    else:
+        stratum_labels, strata_codes = _encode_labels(strata, None, count, "strata")
+    by_unit = np.empty(len(labels), dtype=int)
+    by_unit[group] = strata_codes
+    if not np.array_equal(by_unit[group], strata_codes):
         raise ValueError("each PSU must belong to one sampling stratum")
     domain = _domain(subset, count)
     if not domain.any():
         raise ValueError("the domain must contain at least one record")
+    if approximation is None:
+        if inclusion is not None or hr_psum is not None:
+            raise ValueError("inclusion and hr_psum require an approximation")
+        joint = np.asarray(joint_inclusion)
+        if (joint.shape != (len(labels), len(labels)) or joint.dtype.kind not in "buif"
+                or not np.isfinite(joint).all() or np.any(joint <= 0) or np.any(joint > 1)
+                or not np.allclose(joint, joint.T, rtol=1e-12, atol=0)):
+            raise ValueError("joint_inclusion must be a symmetric probability matrix in sampled PSU order")
+        marginal = joint.diagonal().astype(float)
+        upper = np.minimum.outer(marginal, marginal)
+        lower = np.maximum(0, marginal[:, None] + marginal - 1)
+        if np.any(joint > upper * (1 + 1e-12)) or np.any(joint < lower - 1e-12):
+            raise ValueError("joint inclusion probabilities are inconsistent with the marginal probabilities")
+        factors = 1 - np.outer(marginal, marginal) / joint
+        if variance == "YG":
+            factors[np.diag_indices(len(labels))] -= factors.sum(axis=1)
+        evaluator = partial(_pps_variance, units=group[domain], factors=factors)
+    else:
+        if approximation not in ("overton", "HR") or joint_inclusion is not None:
+            raise ValueError("choose either joint_inclusion or an overton or HR approximation")
+        marginal = _numeric_vector(inclusion, "inclusion")
+        if len(marginal) != len(labels) or np.any((marginal <= 0) | (marginal > 1)):
+            raise ValueError("inclusion requires one probability in (0, 1] per sampled PSU")
+        evaluator = _approximate_pps(group[domain], marginal, by_unit, stratum_labels,
+                                     approximation, hr_psum, variance)
     data = _SurveyMixedCoxData(time, status, covariates, cluster, covariance_kernels, kernel_scales,
                                cluster_order, start, model_strata, ties, count, offset, random_design, random_effect_ids)
     weights = 1 / marginal[group[domain]]
@@ -479,10 +509,6 @@ def svycoxme_pps(
     result, fit_group = data.fit(domain, weights)
     width = len(result.coefficients)
     linearized = np.zeros((count, width))
-    factors = 1 - np.outer(marginal, marginal) / joint
-    if variance == "YG":
-        factors[np.diag_indices(len(labels))] -= factors.sum(axis=1)
-    evaluator = partial(_pps_variance, units=group[domain], factors=factors)
     linearized[domain], curves = data.influence(
         domain, weights, result, fit_group, covariance=evaluator if keep_prediction_data else None,
         normalization=weights if rescale else None,

@@ -197,6 +197,7 @@ Cox 快照 `da604d6` 完成 2,831 项实时对照，跳过 24 项绘图测试。
 | [显式随机设计的复杂抽样混合 Cox](methods/survey-mixed-cox.md) | coxme 2.2-22、svycoxme 1.0.0、survey 4.5 | 含相关中心随机斜率及交叉实验室效应的 Taylor 亚总体与整簇复制。两套环境各通过 25 项混合 Cox 检查，含实时 R |
 | [两相抽样混合 Cox](methods/survey-mixed-cox.md#两相抽样) | coxme 2.2-22、survival 3.8-6、survey 4.5 | 两相方差分量与重复记录影响量，覆盖分层单位和整簇抽样。两套环境各通过 28 项混合 Cox 和普通两相 Cox 检查，含实时 R |
 | [PPS 混合 Cox](methods/survey-mixed-cox.md#无放回-pps) | coxme 2.2-22、survival 3.8-6、survey 4.5 | 精确联合纳入概率、聚合单位影响量、两种方差和 PSU 顺序。两套环境各通过 31 项混合 Cox 检查，含实时 R |
+| [单阶段 PPS 方差近似](methods/survey-mixed-cox.md#单阶段边际概率近似) | survey 4.5 | Overton、样本或总体汇总的 Hartley–Rao 分别核验 HT 与 YG，含按 PSU 汇总的系数协方差和曲线标准误。两套环境各通过 117 项检查，含实时 R |
 | [Brewer PPS 混合 Cox](methods/survey-mixed-cox.md#无放回-pps) | survey 4.5 `svydesign`、`svyrecvar` | 第一阶段和多阶段递归方差、逐单位纳入概率、亚总体与逆序记录。两套环境各通过 103 项抽样检查，含实时 R |
 | [字符分类插补](methods/chained-imputation.md#字符分类变量) | mice 3.20.0 | 二分类和有序结局各 600 份插补，同时核对声明顺序、初始化和被动回调 |
 | [插补链收敛诊断](methods/chained-imputation.md#收敛诊断) | mice 3.20.0、rstan 2.32.7 | 核对四条链在 13 轮的累积自相关和折叠分链 R-hat，含常量与缺失值 |

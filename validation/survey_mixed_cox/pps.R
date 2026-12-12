@@ -75,6 +75,16 @@ cases <- lapply(c("HT", "YG"), function(estimator) {
          covariance = unname(survey:::ppsvar(aggregate, design)), design_df = survey::degf(design))
 })
 names(cases) <- c("HT", "YG")
+psum <- c(north=sum(diag(north$joint)^2)/4, south=sum(diag(south$joint)^2)/4)
+psu_frame$stratum_number <- as.integer(factor(psu_frame$sample_stratum))
+methods <- list(overton="overton", HR=survey::HR(), population=survey::HR(list(unname(psum)), 1:2))
+for (method in names(methods)) for (estimator in c("HT", "YG")) {
+    design <- survey::svydesign(ids=~site, strata=~stratum_number, fpc=~probability,
+                                data=psu_frame, pps=methods[[method]], variance=estimator)
+    cases[[paste(method, estimator, sep="_")]] <- list(
+        curve_se=unname(sqrt(diag(survey:::ppsvar(gradients, design)))),
+        covariance=unname(survey:::ppsvar(aggregate, design)), design_df=survey::degf(design))
+}
 expanded <- survey::svydesign(ids = ~site, strata = ~sample_stratum, fpc = ~probability, data = frame,
                               pps = survey::ppsmat(row_joint, tolerance = 1e-12), variance = "YG")
 
@@ -101,7 +111,7 @@ brewer <- c(brewer_fit, list(sampled_rows = subsample$patient - 1L, strata = sub
                            design_df = survey::degf(brewer_design)))
 cat(jsonlite::toJSON(list(R = as.character(getRversion()), survey = as.character(packageVersion("survey")),
     sampled_rows = frame$patient - 1L, labels = levels(data$site)[selected], strata = frame$sample_stratum,
-    in_domain = frame$in_domain, joint = psu_joint, kernel_scales = variance, beta = exact$beta,
+    psum = as.list(psum), in_domain = frame$in_domain, joint = psu_joint, kernel_scales = variance, beta = exact$beta,
     naive_covariance = exact$naive_covariance, influence = influence, cases = cases, brewer = brewer,
     expanded_yg = unname(survey:::ppsvar(influence, expanded))), auto_unbox = TRUE, digits = 17,
     pretty = TRUE), "\n", sep = "")
