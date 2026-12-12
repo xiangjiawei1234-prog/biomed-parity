@@ -22,19 +22,33 @@ class FineGrayFit:
     null_loglik: float
     converged: bool
     iterations: int
+    time_functions: NDArray[np.float64] | None = None
 
     @property
     def jumps(self):
         with np.errstate(over="ignore"):
             return np.exp(self.log_jumps)
 
-    def predict(self, covariates: ArrayLike, times: ArrayLike | None = None):
+    def predict(self, covariates=None, times: ArrayLike | None = None, *, cov2=None):
         """Right-continuous cumulative incidence, one row per profile."""
-        x = _matrix(covariates)
-        if x.shape[1] != len(self.coefficients):
+        x, width = _covariates(covariates, cov2)
+        expected = 0 if self.time_functions is None else self.time_functions.shape[1]
+        if x.shape[1] != len(self.coefficients) or width != expected:
             raise ValueError("covariates must match the fitted columns")
         grid = self.event_times if times is None else _numeric_vector(np.atleast_1d(times), "times")
         indices = np.searchsorted(self.event_times, grid, side="right")
+        if width:
+            result = np.empty((len(x), len(grid)))
+            size = max(1, 1_000_000 // len(self.event_times))
+            for start in range(0, len(x), size):
+                block = x[start:start + size]
+                eta = _time_predictor(block, self.coefficients, self.time_functions)
+                cumulative = np.empty((len(block), len(self.log_jumps) + 1))
+                cumulative[:, 0] = -np.inf
+                np.logaddexp.accumulate(eta + self.log_jumps, axis=1, out=cumulative[:, 1:])
+                with np.errstate(over="ignore"):
+                    result[start:start + size] = -np.expm1(-np.exp(cumulative[:, indices]))
+            return result
         log_hazard = np.r_[-np.inf, np.logaddexp.accumulate(self.log_jumps)][indices]
         with np.errstate(over="ignore"):
             return -np.expm1(-np.exp(np.einsum("ij,j->i", x, self.coefficients)[:, None] + log_hazard))
@@ -157,17 +171,105 @@ class _SubdistributionRisk:
         return np.einsum("ik,jk->ij", influence, influence)
 
 
-def fine_gray(time: ArrayLike, status: ArrayLike, covariates: ArrayLike, *,
+class _VaryingRisk(_SubdistributionRisk):
+    """Stream event-specific designs without storing a person-by-time matrix."""
+
+    def __init__(self, time, status, x, groups, failure, censor, tf, width):
+        super().__init__(time, status, x, groups, failure, censor)
+        self.functions = _matrix(tf(self.times[self.events].copy()))
+        if self.functions.shape != (self.events.sum(), width):
+            raise ValueError("tf must give one column per cov2 column and one row per distinct target time")
+        self.width = width
+
+    def _steps(self, beta):
+        for k, t in enumerate(np.flatnonzero(self.events)):
+            design = self.x.copy()
+            design[:, -self.width:] *= self.functions[k]
+            eta = np.einsum("ij,j->i", design, beta)
+            log_weight = np.where(self.index >= t, eta, -np.inf)
+            for _, competing, survival, _, _ in self.strata:
+                if survival[t] > 0:
+                    past = competing[self.index[competing] < t]
+                    log_weight[past] = eta[past] + np.log(survival[t]) - np.log(survival[self.index[past]])
+            shift = log_weight.max()
+            weight = np.exp(log_weight - shift)
+            total = weight.sum()
+            deaths = self.target & (self.index == t)
+            yield t, deaths, design, eta[deaths].sum(), np.log(total) + shift, weight / total
+
+    def evaluate(self, beta, *, likelihood_only=False):
+        value = 0.
+        if not likelihood_only:
+            information = np.zeros((len(beta), len(beta)))
+            residuals = np.empty((len(self.functions), len(beta)))
+            log_jumps = np.empty(len(self.functions))
+        for k, (t, deaths, design, numerator, log_total, weight) in enumerate(self._steps(beta)):
+            count = self.count[t]
+            value += numerator - count * log_total
+            if not likelihood_only:
+                centered = design - np.einsum("n,ni->i", weight, design)
+                residuals[k] = centered[deaths].sum(axis=0)
+                information += count * np.einsum("n,ni,nj->ij", weight, centered, centered)
+                log_jumps[k] = np.log(count) - log_total
+        if likelihood_only:
+            return value
+        return value, residuals, information, log_jumps, beta, None, None
+
+    def sandwich(self, information, beta, means, jumps):
+        scores = np.zeros_like(self.x)
+        changes = np.zeros((len(self.strata), len(self.times) + 1, len(beta)))
+        for t, deaths, design, _, _, weight in self._steps(beta):
+            centered = design - np.einsum("n,ni->i", weight, design)
+            scores[deaths] += centered[deaths]
+            weighted = centered * weight[:, None]
+            scores -= self.count[t] * weighted
+            for g, (rows, competitors, _, _, censored) in enumerate(self.strata):
+                count = deaths[rows].sum()
+                if count and censored.any():
+                    # Each pair contributes only over (competing time, target time].
+                    prior = competitors[self.index[competitors] < t]
+                    terms = count * weighted[prior]
+                    np.add.at(changes[g], self.index[prior] + 1, terms)
+                    changes[g, t + 1] -= terms.sum(axis=0)
+        for delta, (rows, _, _, risk, censored) in zip(changes, self.strata, strict=True):
+            if censored.any():
+                q = np.cumsum(delta[:-1], axis=0) / np.maximum(1., risk[:, None])
+                compensation = np.cumsum(q * (censored / np.maximum(1., risk))[:, None], axis=0)
+                scores[rows] += self.censor[rows, None] * q[self.index[rows]] - compensation[self.index[rows]]
+        influence = np.linalg.solve(information, scores.T)
+        return np.einsum("ik,jk->ij", influence, influence)
+
+
+def _covariates(covariates, cov2):
+    if cov2 is None:
+        return _matrix(covariates), 0
+    varying = _matrix(cov2)
+    if covariates is None:
+        return varying, varying.shape[1]
+    return np.column_stack((_matrix(covariates), varying)), varying.shape[1]
+
+
+def _time_predictor(x, beta, functions):
+    width = functions.shape[1]
+    fixed = np.einsum("ij,j->i", x[:, :-width], beta[:-width])
+    return fixed[:, None] + np.einsum("ij,tj,j->it", x[:, -width:], functions, beta[-width:])
+
+
+def fine_gray(time: ArrayLike, status: ArrayLike, covariates: ArrayLike | None = None, *,
+              cov2: ArrayLike | None = None, tf=None,
               cengroup: ArrayLike | None = None, failcode=1, cencode=0, initial: ArrayLike | None = None,
               gtol: float = 1e-6, maxiter: int = 10, variance: bool = True) -> FineGrayFit:
     """Fit proportional subdistribution hazards with a separate censoring KM per group.
 
     Use one row per person and no intercept. A one-dimensional covariate is
-    treated as one column. All codes except failcode and cencode compete.
+    treated as one column. Optional cov2 columns multiply matching tf(event_times)
+    columns for time-varying effects. All codes except failcode and cencode compete.
     """
     time = _numeric_vector(time, "time")
     status = np.asarray(status)
-    x = _matrix(covariates)
+    x, width = _covariates(covariates, cov2)
+    if (width and not callable(tf)) or (not width and tf is not None):
+        raise ValueError("cov2 and a callable tf must be specified together")
     if len(x) != len(time) or status.shape != time.shape or np.any(time < 0):
         raise ValueError("time must be nonnegative and all rows aligned")
     _encode_labels(status, None, len(time), "status")
@@ -179,7 +281,8 @@ def fine_gray(time: ArrayLike, status: ArrayLike, covariates: ArrayLike, *,
         raise ValueError("gtol must be positive and finite")
     groups = np.zeros(len(x), dtype=int) if cengroup is None else _encode_labels(cengroup, None, len(x), "cengroup")[1]
     center = x.mean(axis=0)
-    model = _SubdistributionRisk(time, status, x - center, groups, failcode, cencode)
+    args = (time, status, x - center, groups, failcode, cencode)
+    model = _VaryingRisk(*args, tf, width) if width else _SubdistributionRisk(*args)
     beta = np.zeros(x.shape[1]) if initial is None else _numeric_vector(initial, "initial")
     if len(beta) != x.shape[1]:
         raise ValueError("initial must supply one value per coefficient")
@@ -199,5 +302,7 @@ def fine_gray(time: ArrayLike, status: ArrayLike, covariates: ArrayLike, *,
         else:
             break
     covariance = model.sandwich(information, risk, means, jumps) if variance else None
+    functions = model.functions if width else None
+    adjustment = _time_predictor(center[None, :], beta, functions)[0] if width else np.dot(center, beta)
     return FineGrayFit(beta, covariance, information, model.times[model.events], residuals,
-                       log_jumps - np.dot(center, beta), score, value, null, converged, iteration)
+                       log_jumps - adjustment, score, value, null, converged, iteration, functions)

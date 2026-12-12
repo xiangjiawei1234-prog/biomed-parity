@@ -17,23 +17,27 @@ class FineGrayFormulaFit:
     fit: FineGrayFit
     included: NDArray[np.intp]
     design: _OrdinalDesign
+    varying: _OrdinalDesign
 
     @property
     def columns(self):
-        return self.design.columns
+        return self.design.columns + tuple(f"cov2({name})" for name in self.varying.columns)
 
     def predict(self, data, times=None):
         """Encode new data with the training factor levels and transformations."""
-        x, _ = self.design.encode(_Columns(data))
-        return self.fit.predict(x, times)
+        rows = _Columns(data)
+        x, _ = self.design.encode(rows)
+        z, _ = self.varying.encode(rows)
+        return self.fit.predict(x if x.shape[1] else None, times, cov2=z if z.shape[1] else None)
 
 
 def fine_gray_formula(formula: str, data, *, cause=1, cencode=0, cengroup: str | None = None,
-                      subset=None, factor_levels=None, na_action="omit", **options) -> FineGrayFormulaFit:
+                      subset=None, factor_levels=None, na_action="omit", tf=None, **options) -> FineGrayFormulaFit:
     """Fit Hist(time, status) ~ predictors without an intercept or delayed entry.
 
     The censoring group is a column name. With dot expansion it is excluded
     along with the response columns. Included indices are zero-based.
+    Additive cov2 terms use event time unless tf supplies another basis.
     """
     pieces = _split(formula, "~")
     match = re.fullmatch(r"Hist\s*\((.*)\)", pieces[0], re.DOTALL) if len(pieces) == 2 else None
@@ -51,13 +55,27 @@ def fine_gray_formula(formula: str, data, *, cause=1, cencode=0, cengroup: str |
     groups, offsets, cluster, mixture = _formula_specials(terms)
     if offsets or cluster is not None or mixture is not None or not groups:
         raise ValueError("provide fixed predictors without offsets or random effects")
+    fixed, varying = [], []
+    for group in groups:
+        special = [re.fullmatch(r"cov([12])\s*\((.*)\)", part, re.DOTALL) for part in group]
+        if not any(special):
+            fixed.append(group)
+        elif len(group) != 1 or len(_split(special[0][2], ",")) != 1:
+            raise ValueError("cov1 and cov2 require one additive expression each")
+        else:
+            (fixed if special[0][1] == "1" else varying).append((special[0][2],))
     outcome, status = (rows.expression(name) for name in response)
     time = _numeric(outcome.data, np.ma.getmaskarray(outcome), response[0])
     censor = None if cengroup is None else rows.read(cengroup)
     levels = {} if factor_levels is None else factor_levels
-    design, _ = _compile_design(groups, (), rows, levels, (), {})
-    x, _ = design.encode(rows)
-    missing = np.isnan(time) | np.ma.getmaskarray(status) | np.isnan(x).any(axis=1)
+
+    def encode(frame):
+        main, _ = _compile_design(fixed, (), frame, levels, (), {})
+        dynamic, _ = _compile_design(varying, (), frame, levels, (), {})
+        return main, dynamic, main.encode(frame)[0], dynamic.encode(frame)[0]
+
+    design, dynamic, x, z = encode(rows)
+    missing = np.isnan(time) | np.ma.getmaskarray(status) | np.isnan(x).any(axis=1) | np.isnan(z).any(axis=1)
     if censor is not None:
         missing |= np.ma.getmaskarray(censor)
     if missing.any() and na_action == "raise":
@@ -66,9 +84,11 @@ def fine_gray_formula(formula: str, data, *, cause=1, cencode=0, cengroup: str |
     if not len(included):
         raise ValueError("no complete observations")
     if missing.any():
-        complete = _Columns(data, included)
-        design, _ = _compile_design(groups, (), complete, levels, (), {})
-        x, _ = design.encode(complete)
-    fit = fine_gray(time[~missing], status.data[~missing], x, failcode=cause, cencode=cencode,
+        design, dynamic, x, z = encode(_Columns(data, included))
+    if varying and tf is None:
+        def tf(times):
+            return np.broadcast_to(times[:, None], (len(times), z.shape[1]))
+    fit = fine_gray(time[~missing], status.data[~missing], x if fixed else None, failcode=cause, cencode=cencode,
+                    cov2=z if varying else None, tf=tf,
                     cengroup=None if censor is None else censor.data[~missing], **options)
-    return FineGrayFormulaFit(fit, included, design)
+    return FineGrayFormulaFit(fit, included, design, dynamic)

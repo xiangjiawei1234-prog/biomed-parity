@@ -16,9 +16,25 @@ if fit.converged:
 
 对时间排序后，以反向累加计算仍在随访者的风险矩，以正向累加计算更早竞争事件的加权贡献。删失生存曲线按 R 的左侧查询规则取值。每个删失组分别累积方差校正项。组数与协变量数固定时，每轮无需构建个体与事件时点的二维风险表。当前内存随删失组数和唯一时点数的乘积增长，应避免把每人标识作为删失组。
 
-`coefficients` 为对数亚分布风险比，`covariance` 是含删失校正的三明治协方差，`information` 是信息矩阵。指定 `variance=False` 可跳过三明治计算。`event_times`、`jumps` 和 `residuals` 每个不同目标事件时点一行，残差按并列事件求和。`predict` 返回个体 × 时点的右连续累积发生率。最后一个目标事件之后保持末值，不能据此推断更远期风险。模型收敛前应先检查 `converged`。本接口尚未实现时变效应。
+`coefficients` 为对数亚分布风险比，`covariance` 是含删失校正的三明治协方差，`information` 是信息矩阵。指定 `variance=False` 可跳过三明治计算。`event_times`、`jumps` 和 `residuals` 每个不同目标事件时点一行，残差按并列事件求和。`predict` 返回个体 × 时点的右连续累积发生率。最后一个目标事件之后保持末值，不能据此推断更远期风险。解释系数前应先检查 `converged`。
 
 [cmprsk 手册](https://cran.r-project.org/web/packages/cmprsk/refman/cmprsk.html#crr) · [R 方差计算](https://github.com/cran/cmprsk/blob/master/src/crr.f) · [Python 版本要求](https://pypi.org/project/pycmprsk/) · [本地 R 对照](../../validation/fine_gray/oracle.R)
+
+### 时变效应
+
+```python
+import numpy as np
+
+fit = fine_gray(
+    time, status, x, cov2=z, cengroup=site,
+    tf=lambda t: np.column_stack((t, np.log1p(t))),
+)
+incidence = fit.predict(new_x, times=[1, 3, 5], cov2=new_z)
+```
+
+上例中 `z` 有两列。第一列的效应随时间线性变化，第二列的效应随 `log(1+t)` 变化。回调在排序去重的目标事件时间上求值，每列乘以相应协变量。预测复用拟合时的时间变换。只含时变效应时可省略固定设计。时变项描述基线协变量与时间的交互，不接受随访期间逐行更新的协变量历史。
+
+拟合按事件时点依次生成风险集和设计矩阵。计算量随样本数与不同目标事件时点数的乘积增长。分组删失校正采用区间差分汇总。该路径的性能与固定效应基准不同。[R 时变参考](../../validation/fine_gray/varying.R)
 
 ### 公式与因子水平
 
@@ -33,6 +49,8 @@ incidence = model.predict(new_data, times=[1, 3, 5])
 ```
 
 `model.columns` 和 `model.fit.coefficients` 按同一顺序排列。新数据只需提供预测变量，因子沿用训练编码。公式支持固定主效应、含主效应的交互和数值变换。`.` 排除响应及指定的删失组列。先执行 `subset`，再按公式涉及的列删除缺失行，`model.included` 记录原数据零基行号。用 `na_action="raise"` 拒绝缺失值。当前仅支持双参数响应，未实现左截断。
+
+公式中可写 `Hist(time, status) ~ age + arm + cov2(marker)`。单独相加的 `cov2` 项默认与事件时间相乘。自定义时间变换通过 Python 的 `tf` 参数提供。`cov1(age)` 与普通主效应 `age` 等价。
 
 [R 的 FGR 公式](https://search.r-project.org/CRAN/refmans/riskRegression/html/FGR.html) · [FGR 与 model.matrix 加 crr 对照](../../validation/fine_gray/formula.R)
 

@@ -88,16 +88,19 @@
         "pycmprsk 累积发生、Gray 检验和 Fine–Gray",
         "原生 Fine–Gray 固定效应拟合、分组删失校正协方差、逐时点残差与累积发生率预测，含 20 万行性能检查",
         "Hist 公式、因子参考水平、交互、子集与新数据预测",
+        "cov2 与 tf 时变效应，含无固定项、分组删失修正、并列事件和 FGR 时变预测",
         "cmprsk_timepoints",
         "cmprsk_residuals_by_time"
       ],
       "evidence": [
         "docs/methods/competing-risks.md",
         "validation/adoption/pycmprsk/README.md",
-        "validation/fine_gray/expected.json"
+        "validation/fine_gray/expected.json",
+        "validation/fine_gray/formula-expected.json",
+        "validation/fine_gray/varying-expected.json"
       ],
       "remaining": [
-        "原生时变效应与更多删失机制"
+        "更复杂的删失机制及高维时变效应性能"
       ]
     },
     "coxme-mixed-cox": {

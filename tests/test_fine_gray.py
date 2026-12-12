@@ -94,6 +94,11 @@ def _check_formula(reference):
     np.testing.assert_allclose(result.predict(reference["new"]), reference["prediction"], atol=2e-10, rtol=0)
     direct = fine_gray_formula("Hist(time, status) ~ age + arm + marker", data, **options)
     np.testing.assert_allclose(direct.fit.coefficients, reference["direct"], atol=2e-10, rtol=0)
+    varying = fine_gray_formula("Hist(time,status) ~ cov1(age) + arm + cov2(marker)", data, **options)
+    assert varying.columns[-1] == "cov2(marker)"
+    np.testing.assert_allclose(varying.fit.coefficients, reference["varying"], atol=1e-10, rtol=0)
+    np.testing.assert_allclose(varying.predict(reference["new"], [.2, .5, 1]), reference["varying_prediction"],
+                               atol=1e-10, rtol=0)
     dot = fine_gray_formula("Hist(time,status) ~ .", data, cengroup="site", **options)
     assert dot.columns == direct.columns == ("age", "arm=low", "arm=high", "marker")
     with pytest.raises(ValueError, match="missing"):
@@ -113,3 +118,43 @@ def test_fine_gray_formula_live_r():
     result = subprocess.run(["Rscript", "--vanilla", str(REFERENCE / "formula.R")], check=True,
                             capture_output=True, text=True)
     _check_formula(json.loads(result.stdout))
+
+
+def _check_varying(cases):
+    for case in cases:
+        fit = fine_gray(case["time"], case["status"], case["x"], cengroup=case["group"],
+                        cov2=case["z"], tf=lambda t: np.column_stack((t, np.log1p(t))))
+        assert fit.converged
+        for name in ("coefficients", "covariance", "information", "residuals", "jumps", "loglik"):
+            np.testing.assert_allclose(getattr(fit, name), case[name], atol=2e-11, rtol=0)
+        x = None if case["x"] is None else case["x"][:3]
+        np.testing.assert_allclose(fit.predict(x, cov2=case["z"][:3]), case["prediction"], atol=2e-12, rtol=0)
+
+
+def test_time_varying_effects():
+    _check_varying(json.loads((REFERENCE / "varying-expected.json").read_text()))
+
+
+@pytest.mark.skipif(os.getenv("BIOMED_R_PARITY") != "1", reason="set BIOMED_R_PARITY=1")
+def test_time_varying_effects_live_r():
+    result = subprocess.run(["Rscript", "--vanilla", str(REFERENCE / "varying.R")], check=True,
+                            capture_output=True, text=True)
+    _check_varying(json.loads(result.stdout))
+
+
+def test_constant_time_function_recovers_proportional_model():
+    case = CASES[2]
+    x = np.asarray(case["x"])
+    args = (case["time"], case["status"], x[:, :2])
+    options = dict(cengroup=case["group"], failcode=3, cencode=9, cov2=x[:, 2])
+    fit = fine_gray(*args, **options, tf=np.ones_like)
+    fixed = _fit(case)
+    np.testing.assert_allclose(fit.covariance, fixed.covariance, atol=1e-12, rtol=0)
+    times = [3., 0., 1., 3.]
+    np.testing.assert_allclose(fit.predict(x[:, :2], times, cov2=x[:, 2]), fixed.predict(x, times), atol=1e-12)
+    with pytest.raises(ValueError, match="tf"):
+        fine_gray(*args, **options)
+    with pytest.raises(ValueError, match="tf"):
+        fine_gray(*args, **options, tf=lambda t: np.c_[t, t])
+    with pytest.raises(ValueError, match="columns"):
+        fit.predict(x)
