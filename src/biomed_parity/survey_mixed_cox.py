@@ -2,6 +2,7 @@
 
 from collections.abc import Hashable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from functools import partial
 import warnings
 from typing import Literal
 
@@ -10,7 +11,7 @@ from numpy.typing import ArrayLike, NDArray
 from scipy.special import ndtri
 
 from ._cox import _RiskSets
-from ._survey_mixed_curves import _TaylorCurves
+from ._survey_mixed_curves import _TaylorCurves, _multistage_variance, _pps_variance, _two_phase_variance
 from ._survey_taylor import _design_codes, _design_df, _recursive_variance
 from ._survival_inputs import _encode_labels, _event_vector, _numeric_vector
 from .coxme_covariance import CoxCovarianceFit, coxme_covariance, coxme_covariance_design
@@ -58,7 +59,7 @@ class SurveyMixedCoxFit:
         if self._taylor_curves is not None:
             return self._taylor_curves.predict(self.fit, method, times, covariates, level, **profiles)
         if self._prediction_replicates is None:
-            raise ValueError("use svycoxme with keep_prediction_data=True or svycoxme_replicates with keep_fits=True")
+            raise ValueError("use keep_prediction_data=True or svycoxme_replicates with keep_fits=True")
         full = getattr(self.fit, method)(times, covariates, **profiles)
         fits, scale, rscales, mse = self._prediction_replicates
         predictions = []
@@ -159,7 +160,7 @@ class _SurveyMixedCoxData:
         labels = tuple(self.labels[index] for index in active)
         return replace(result, cluster_ids=labels), group
 
-    def influence(self, rows, weights, result, group, *, retain=False):
+    def influence(self, rows, weights, result, group, *, covariance=None, normalization=None):
         fixed = self.covariates[rows]
         random = (np.eye(len(result.cluster_ids))[group] if self.random_design is None else self.random_design[rows])
         design = np.column_stack((fixed, random))
@@ -170,20 +171,24 @@ class _SurveyMixedCoxData:
         time, event = self.time[rows], self.event[rows]
         linearized = np.empty_like(fixed, dtype=float)
         width = fixed.shape[1]
-        if retain:
+        if covariance is not None:
             scores = np.empty_like(design, dtype=float)
             risks = []
         for stratum in np.unique(strata):
             risk_set = _RiskSets.build(time, event, design, weights, np.flatnonzero(strata == stratum),
                                        entry=start, offset=offset)
             score = risk_set.evaluate(coefficient, self.ties, linearize=True)
-            if retain:
+            if covariance is not None:
                 risks.append(risk_set)
                 scores[risk_set.order] = score
             linearized[risk_set.order] = np.einsum("ni,ij->nj", score[:, :width], result.covariance)
-        if retain:
-            return linearized, scores, tuple(risks)
-        return linearized
+        if covariance is not None:
+            if normalization is not None:
+                # The domain mean sampling weight changes with each perturbation.
+                scores -= (normalization / normalization.sum())[:, None] * scores.sum(axis=0)
+            joint = np.einsum("ni,ij->nj", scores, result.joint_covariance)
+            return linearized, _TaylorCurves(tuple(risks), self.ties, joint, covariance)
+        return linearized, None
 
 
 def svycoxme(
@@ -249,17 +254,12 @@ def svycoxme(
     result, group = data.fit(rows, model_weight)
     width = len(result.coefficients)
     influence = np.zeros((count, width))
-    curves = None
-    if keep_prediction_data:
-        influence[rows], scores, risks = data.influence(rows, model_weight, result, group, retain=True)
-        if rescale:
-            # The domain mean sampling weight changes with each perturbation.
-            scores -= (weights[rows] / weights[rows].sum())[:, None] * scores.sum(axis=0)
-        joint = np.einsum("ni,ij->nj", scores, result.joint_covariance)
-        sampling = (domain, design_clusters, design_strata, fractions, ultimate_cluster, lonely_psu)
-        curves = _TaylorCurves(risks, ties, joint, rows, sampling, pps == "brewer")
-    else:
-        influence[rows] = data.influence(rows, model_weight, result, group)
+    sampling = (domain, design_clusters, design_strata, fractions, ultimate_cluster, lonely_psu)
+    evaluator = partial(_multistage_variance, rows=rows, sampling=sampling, brewer=pps == "brewer")
+    influence[rows], curves = data.influence(
+        rows, model_weight, result, group, covariance=evaluator if keep_prediction_data else None,
+        normalization=weights[rows] if rescale else None,
+    )
     covariance = _recursive_variance(influence, domain, design_clusters, design_strata, fractions,
                                      ultimate_cluster, lonely_psu, brewer_pps=pps == "brewer")
     degrees = _design_df(design_clusters, design_strata, domain)
@@ -369,6 +369,7 @@ def svycoxme_twophase(
     random_effect_ids: Sequence | None = None,
     offset: ArrayLike | None = None,
     rescale: bool = True,
+    keep_prediction_data: bool = False,
     ties: str = "efron",
 ) -> SurveyTwoPhaseMixedCoxFit:
     """Fit mixed Cox regression with full two-phase sampling covariance.
@@ -378,6 +379,7 @@ def svycoxme_twophase(
     records per unit, supply a zero-based ``unit_index`` into the phase-one
     frame. The result reports influence aggregated to each phase-one unit.
     ``rescale`` normalizes the model weights to mean one in the fitted domain.
+    Set keep_prediction_data=True for survival intervals across both phases.
     """
     if not isinstance(rescale, (bool, np.bool_)):
         raise ValueError("rescale must be Boolean")
@@ -398,12 +400,19 @@ def svycoxme_twophase(
     width = len(result.coefficients)
     linearized = np.zeros((phase2.size, width))
     record_units = frame_rows if units is None else frame_rows[units]
-    np.add.at(linearized, record_units[records], data.influence(records, weights, result, group))
+    evaluator = None
+    if keep_prediction_data:
+        sampled_units = np.searchsorted(frame_rows, record_units[records])
+        evaluator = partial(_two_phase_variance, units=sampled_units, sample=sample)
+    block, curves = data.influence(records, weights, result, group, covariance=evaluator,
+                                   normalization=weights if rescale else None)
+    np.add.at(linearized, record_units[records], block)
     first, second = sample.covariances(linearized[phase2])
     design_clusters, design_strata, _ = _design_codes(phase2_psu, phase2_strata, None, phase2.size)
     degrees = _design_df(design_clusters, design_strata, included)
     return SurveyTwoPhaseMixedCoxFit(result, first + second, degrees, degrees - width + 1, included,
-                                      linearized=linearized, phase1_covariance=first, phase2_covariance=second)
+                                      linearized=linearized, phase1_covariance=first, phase2_covariance=second,
+                                      _taylor_curves=curves)
 
 
 def svycoxme_pps(
@@ -426,6 +435,7 @@ def svycoxme_pps(
     subset: ArrayLike | None = None,
     offset: ArrayLike | None = None,
     rescale: bool = True,
+    keep_prediction_data: bool = False,
     variance: Literal["HT", "YG"] = "HT",
     ties: str = "efron",
 ) -> SurveyMixedCoxFit:
@@ -435,6 +445,7 @@ def svycoxme_pps(
     PSU order or in ``psu_order``. The diagonal gives the first-order
     probabilities. Without ``psu``, each model row is its own unit. Influence
     is aggregated within a PSU before applying the HT or Yates–Grundy estimator.
+    Set keep_prediction_data=True for survival intervals using that estimator.
     """
     if variance not in ("HT", "YG"):
         raise ValueError("variance must be HT or YG")
@@ -468,12 +479,15 @@ def svycoxme_pps(
     result, fit_group = data.fit(domain, weights)
     width = len(result.coefficients)
     linearized = np.zeros((count, width))
-    linearized[domain] = data.influence(domain, weights, result, fit_group)
-    aggregate = np.zeros((len(labels), width))
-    np.add.at(aggregate, group, linearized)
     factors = 1 - np.outer(marginal, marginal) / joint
     if variance == "YG":
         factors[np.diag_indices(len(labels))] -= factors.sum(axis=1)
-    covariance = np.einsum("ip,ij,jq->pq", aggregate, factors, aggregate)
+    evaluator = partial(_pps_variance, units=group[domain], factors=factors)
+    linearized[domain], curves = data.influence(
+        domain, weights, result, fit_group, covariance=evaluator if keep_prediction_data else None,
+        normalization=weights if rescale else None,
+    )
+    covariance = evaluator(linearized[domain])
     degrees = np.unique(group[domain]).size - np.unique(strata_codes[domain]).size
-    return SurveyMixedCoxFit(result, covariance, degrees, degrees - width + 1, domain, linearized=linearized)
+    return SurveyMixedCoxFit(result, covariance, degrees, degrees - width + 1, domain, linearized=linearized,
+                             _taylor_curves=curves)

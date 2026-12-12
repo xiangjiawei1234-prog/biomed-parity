@@ -21,11 +21,13 @@ Taylor 与重复权重入口都支持 `offset=`，按原设计行传入已知对
 
 ## Taylor 生存区间
 
-向 `svycoxme` 传入 `keep_prediction_data=True`，再调用 `result.predict_survival` 或 `result.predict_marginal_survival`。参数与下文重复权重示例相同。模型有分层时，在 `strata` 中传入原始模型分层标签。保存的风险集和联合得分会增加内存开销。
+向 `svycoxme`、`svycoxme_twophase` 或 `svycoxme_pps` 传入 `keep_prediction_data=True`，再调用 `result.predict_survival` 或 `result.predict_marginal_survival`。参数与下文重复权重示例相同。模型有分层时，在 `strata` 中传入原始模型分层标签。保存的风险集和联合得分会增加内存开销。
 
 对每条记录的抽样权重取对数并求导。权重归一化时同时计入分母变化。预测使用固定系数与随机效应的联合信息逆矩阵、直接基线跳跃导数和入组前后共用风险的影响量。抽样方差按原始多阶段设计递归汇总。生存标准误由累计风险标准误乘以生存概率得到，区间使用累计风险对数上的正态近似。计算时固定核尺度，因此未包含其估计误差。返回的固定系数协方差仍按 `svycoxme` 的得分残差口径计算。
 
 [R 参考](../../validation/survey_mixed_cox/random-design.R) 对亚总体内每行抽样权重分别向上和向下扰动，重新归一化和拟合，再用 `svyrecvar` 汇总数值导数。另以 Efron 并列事件检验额外病例权重和不同基线分层的整簇数值导数。
+
+两相抽样先将同一人的多条随访记录相加，再计算两相方差的总和。精确 PPS 按实际抽样单位汇总后应用所选的 HT 或 Yates–Grundy 公式。若计算得到明显为负的方差，预测将报错。R 对照按人或抽样单位整体扰动权重，以独立的 Efron 风险集和正态积分计算新个体的条件与边际累计风险。[数值导数](../../validation/survey_mixed_cox/curve-gradient.R) · [两相抽样](../../validation/survey_mixed_cox/two-phase.R) · [精确 PPS](../../validation/survey_mixed_cox/pps.R)
 
 ## 重复权重
 
@@ -35,11 +37,13 @@ R 1.0.0 的重复权重入口默认将全样本权重归一到和为 1。指定 
 
 ### Taylor 生存区间
 
-向 `svycoxme` 传入 `keep_prediction_data=True`，再调用 `result.predict_survival` 或 `result.predict_marginal_survival`。参数与下文重复权重示例相同。模型有分层时，在 `strata` 中传入原始模型分层标签。保存的风险集和联合得分会增加内存开销。
+向 `svycoxme`、`svycoxme_twophase` 或 `svycoxme_pps` 传入 `keep_prediction_data=True`，再调用 `result.predict_survival` 或 `result.predict_marginal_survival`。参数与下文重复权重示例相同。模型有分层时，在 `strata` 中传入原始模型分层标签。保存的风险集和联合得分会增加内存开销。
 
 对每条记录的抽样权重取对数并求导。权重归一化时同时计入分母变化。预测使用固定系数与随机效应的联合信息逆矩阵、直接基线跳跃导数和入组前后共用风险的影响量。抽样方差按原始多阶段设计递归汇总。生存标准误由累计风险标准误乘以生存概率得到，区间使用累计风险对数上的正态近似。计算时固定核尺度，因此未包含其估计误差。返回的固定系数协方差仍按 `svycoxme` 的得分残差口径计算。
 
 [R 参考](../../validation/survey_mixed_cox/random-design.R) 对亚总体内每行抽样权重分别向上和向下扰动，重新归一化和拟合，再用 `svyrecvar` 汇总数值导数。另以 Efron 并列事件检验额外病例权重和不同基线分层的整簇数值导数。
+
+两相抽样先将同一人的多条随访记录相加，再计算两相方差的总和。精确 PPS 按实际抽样单位汇总后应用所选的 HT 或 Yates–Grundy 公式。若计算得到明显为负的方差，预测将报错。R 对照按人或抽样单位整体扰动权重，以独立的 Efron 风险集和正态积分计算新个体的条件与边际累计风险。[数值导数](../../validation/survey_mixed_cox/curve-gradient.R) · [两相抽样](../../validation/survey_mixed_cox/two-phase.R) · [精确 PPS](../../validation/survey_mixed_cox/pps.R)
 
 ## 重复权重生存区间
 

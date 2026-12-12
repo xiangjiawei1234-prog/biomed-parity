@@ -215,7 +215,7 @@ def two_phase_fits():
             stop, event, x[rows], None if repeated else np.asarray(data["site"])[phase2], phase2,
             phase1_population=reference["population"], phase1_strata=strata, phase2_strata=values["phase2_stratum"],
             phase2_psu=data["site"] if repeated else None, subset=reference["in_domain"],
-            start=start, unit_index=units, model_strata=strata[rows], offset=offset[rows],
+            keep_prediction_data=True, start=start, unit_index=units, model_strata=strata[rows], offset=offset[rows],
             covariance_kernels=RANDOM_DESIGN["kernels"] if repeated else None,
             random_design=random_design[rows] if repeated else None,
             random_effect_ids=RANDOM_DESIGN["labels"] if repeated else None,
@@ -224,8 +224,17 @@ def two_phase_fits():
     return cases
 
 
+def _check_design_curves(fit, expected, strata=None):
+    args = ([2, 5], [[.4, -.2]])
+    conditional = fit.predict_survival(*args, entry=.75, strata=strata)
+    marginal = fit.predict_marginal_survival(*args, random_variance=.65, entry=.75, strata=strata)
+    np.testing.assert_allclose(np.r_[conditional.cumulative_hazard_se[0], marginal.cumulative_hazard_se[0]],
+                               expected, atol=1e-7, rtol=0)
+
+
 def _check_two_phase(fit, reference, name):
     case = reference["cases"][name]
+    _check_design_curves(fit, case["curve_se"], "north")
     np.testing.assert_array_equal(fit.included, np.asarray(case["phase2"]) & np.asarray(reference["in_domain"]))
     np.testing.assert_allclose(fit.coefficients, case["beta"], rtol=0, atol=1e-8)
     np.testing.assert_allclose(fit.fit.covariance, case["naive_covariance"], rtol=0, atol=1e-8)
@@ -256,7 +265,7 @@ def pps_fits():
     time, event, site, start, offset = (np.asarray(data[key])[rows] for key in ("time", "event", "site", "entry", "known_offset"))
     joint = np.asarray(PPS["joint"])
     labels = PPS["labels"]
-    options = dict(psu=site, strata=PPS["strata"], subset=PPS["in_domain"], start=start, offset=offset,
+    options = dict(keep_prediction_data=True, psu=site, strata=PPS["strata"], subset=PPS["in_domain"], start=start, offset=offset,
                    random_design=random_design[rows], random_effect_ids=RANDOM_DESIGN["labels"],
                    covariance_kernels=RANDOM_DESIGN["kernels"], kernel_scales=PPS["kernel_scales"])
     return {
@@ -266,6 +275,7 @@ def pps_fits():
 
 
 def _check_pps(fit, reference, estimator):
+    _check_design_curves(fit, reference["cases"][estimator]["curve_se"])
     assert fit.design_df == reference["cases"][estimator]["design_df"]
     np.testing.assert_array_equal(fit.included, reference["in_domain"])
     np.testing.assert_allclose(fit.coefficients, reference["beta"], rtol=0, atol=1e-8)

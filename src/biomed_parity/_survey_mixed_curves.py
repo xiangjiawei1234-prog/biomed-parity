@@ -1,5 +1,6 @@
 """Design linearization for mixed Cox survival at fixed covariance scales."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
@@ -8,6 +9,23 @@ from scipy.special import logsumexp
 from ._coxme_survival import _predict_marginal_survival, _predict_survival
 from ._coxme_uncertainty import _curve_limits
 from ._survey_taylor import _recursive_variance
+
+
+def _multistage_variance(block, *, rows, sampling, brewer):
+    padded = np.zeros((len(rows), block.shape[1]))
+    padded[rows] = block
+    return _recursive_variance(padded, *sampling, brewer_pps=brewer)
+
+
+def _two_phase_variance(block, *, units, sample):
+    first, second = sample.covariances(block, units=units)
+    return first + second
+
+
+def _pps_variance(block, *, units, factors):
+    aggregate = np.zeros((len(factors), block.shape[1]))
+    np.add.at(aggregate, units, block)
+    return np.einsum("ip,ij,jq->pq", aggregate, factors, aggregate)
 
 
 def _jump_gradients(risk, linear, ties):
@@ -36,9 +54,7 @@ class _TaylorCurves:
     risks: tuple
     ties: str
     joint: np.ndarray
-    rows: np.ndarray
-    sampling: tuple
-    brewer: bool
+    covariance: Callable[[np.ndarray], np.ndarray]
 
     def predict(self, fit, method, times, covariates, level, *, cluster=None, random_design=None,
                 strata=None, offset=0., entry=None, **options):
@@ -94,9 +110,9 @@ class _TaylorCurves:
                         influence += initial[:, None] * pre[row, first]
                 for i in range(0, len(ends), 32):
                     block = influence[:, i:i + 32]
-                    padded = np.zeros((len(self.rows), block.shape[1]))
-                    padded[self.rows] = block
-                    variance = _recursive_variance(padded, *self.sampling, brewer_pps=self.brewer)
+                    variance = self.covariance(block)
+                    if np.any(variance.diagonal() < -1e-12):
+                        raise ArithmeticError("negative sampling variance for mixed Cox survival")
                     with np.errstate(divide="ignore"):
                         values = .5 * np.log(np.maximum(0., variance.diagonal()))
                     for end, value in zip(ends[i:i + 32], values, strict=True):

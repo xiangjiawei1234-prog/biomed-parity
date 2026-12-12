@@ -1,3 +1,5 @@
+script <- sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE)[1])
+source(file.path(dirname(script), "curve-gradient.R"))
 base <- commandArgs(trailingOnly = TRUE)
 if (!length(base)) base <- "validation/coxme_covariance/expected-random-design.json"
 reference <- jsonlite::fromJSON(base)
@@ -58,13 +60,19 @@ conditional_fit <- function(frame, weights) {
     list(beta = unname(coef(mixed)), naive_covariance = unname(vcov(mixed)), influence = influence)
 }
 exact <- conditional_fit(frame, 1 / frame$probability)
+analysis <- frame[frame$in_domain, ]
+analysis$case_weight <- 1 / analysis$probability
+refit <- function(analysis) coxme::coxme(formula, analysis, weights = case_weight, varlist = coxme::coxmeMlist(kernels),
+                                         vfixed = variance, control = control, ties = "efron")
+gradients <- curve_gradient(analysis, analysis$site, refit, analysis$entry, analysis$time, rep(TRUE, nrow(analysis)))
 influence <- exact$influence
 aggregate <- rowsum(influence, sampled_psu, reorder = FALSE)
 psu_frame <- frame[!duplicated(sampled_psu), ]
 cases <- lapply(c("HT", "YG"), function(estimator) {
     design <- survey::svydesign(ids = ~site, strata = ~sample_stratum, fpc = ~probability, data = psu_frame,
                                 pps = survey::ppsmat(psu_joint, tolerance = 1e-12), variance = estimator)
-    list(covariance = unname(survey:::ppsvar(aggregate, design)), design_df = survey::degf(design))
+    list(curve_se = unname(sqrt(diag(survey:::ppsvar(gradients, design)))),
+         covariance = unname(survey:::ppsvar(aggregate, design)), design_df = survey::degf(design))
 })
 names(cases) <- c("HT", "YG")
 expanded <- survey::svydesign(ids = ~site, strata = ~sample_stratum, fpc = ~probability, data = frame,

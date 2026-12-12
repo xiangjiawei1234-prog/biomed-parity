@@ -1,3 +1,5 @@
+script <- sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE)[1])
+source(file.path(dirname(script), "curve-gradient.R"))
 base <- commandArgs(trailingOnly = TRUE)
 if (!length(base)) base <- "validation/coxme_covariance/expected-random-design.json"
 reference <- jsonlite::fromJSON(base)
@@ -49,12 +51,19 @@ fit_case <- function(clustered) {
                          "survival::Surv(start, stop, event)")
     scale <- if (clustered) c(1.15, .7) else .65
     kernels <- lapply(1:2, function(k) structure(reference$kernels[k, , ], dimnames = list(labels, labels)))
-    if (clustered) {
-        mixed <- coxme::coxme(model, analysis, weights = case_weight, varlist = coxme::coxmeMlist(kernels), vfixed = scale,
-                              control = control, ties = "efron")
-    } else {
-        mixed <- coxme::coxme(model, analysis, weights = case_weight, vfixed = scale, control = control, ties = "efron")
+    refit <- function(analysis) {
+        if (clustered) {
+            coxme::coxme(model, analysis, weights = case_weight, varlist = coxme::coxmeMlist(kernels),
+                         vfixed = scale, control = control, ties = "efron")
+        } else {
+            coxme::coxme(model, analysis, weights = case_weight, vfixed = scale, control = control, ties = "efron")
+        }
     }
+    mixed <- refit(analysis)
+    gradients <- matrix(0, nrow(frame), 4)
+    gradients[unique(analysis$patient), ] <- curve_gradient(analysis, analysis$patient, refit, analysis$start,
+                                                            analysis$stop, analysis$phase1_stratum == "north")
+    curve_se <- sqrt(diag(survey::twophase2var(gradients[frame$phase2, ], design)))
     analysis$conditional_offset <- analysis$known_offset + predict(mixed, type = "lp") - drop(as.matrix(analysis[c("x", "z")]) %*% coef(mixed))
     fixed_at_mode <- survival::coxph(survival::Surv(start, stop, event) ~ x + z + strata(phase1_stratum) + offset(conditional_offset),
                                     analysis, weights = case_weight, init = coef(mixed), robust = FALSE, ties = "efron",
@@ -65,7 +74,7 @@ fit_case <- function(clustered) {
     influence[as.integer(rownames(aggregate)), ] <- aggregate
     covariance <- survey::twophase2var(influence[frame$phase2, ], design)
     phases <- attr(covariance, "phases")
-    list(phase2 = frame$phase2, phase2_stratum = frame$phase2_stratum, start = records$start, stop = records$stop,
+    list(curve_se = unname(curve_se), phase2 = frame$phase2, phase2_stratum = frame$phase2_stratum, start = records$start, stop = records$stop,
          event = records$event, unit_index = if (clustered) records$patient - 1L else NULL, kernel_scales = scale,
          beta = unname(coef(mixed)), covariance = unname(covariance), phase1_covariance = unname(phases$phase1),
          phase2_covariance = unname(phases$phase2), naive_covariance = unname(vcov(mixed)), influence = influence,
