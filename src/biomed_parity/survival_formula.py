@@ -12,7 +12,7 @@ from numpy.typing import ArrayLike, NDArray
 
 from ._survival_formula_expression import (
     _COLUMN_TERM, _CONSTANTS, _categorical_expression, _column_name, _compile_expression, _evaluate_expression,
-    _label, _missing, _referenced_columns,
+    _label, _missing, _numeric_payload, _referenced_columns,
 )
 from .survival import SurvDiffOneSampleResult, SurvDiffResult, survdiff, survdiff_one_sample
 
@@ -361,17 +361,17 @@ def survdiff_formula(
             raise ValueError("data columns must be equally sized vectors")
         size = len(values)
         missing_values = np.fromiter((_missing(value) for value in values), dtype=bool, count=size)
-        raw_columns[name] = np.asarray(values), missing_values
+        raw_columns[name] = np.asarray(values.filled(0) if np.ma.isMaskedArray(values) else values), missing_values
         return raw_columns[name]
 
     def expression_column(name):
         values, missing_values = read_column(name)
         if values.dtype.kind == "O":
             observed = values[~missing_values]
-            if all(isinstance(value, (bool, np.bool_)) for value in observed):
+            if observed.size and all(isinstance(value, (bool, np.bool_)) for value in observed):
                 values = np.where(missing_values, False, values).astype(bool)
             elif all(isinstance(value, (Real, np.bool_)) for value in observed):
-                values = _numeric(values, missing_values, name)
+                values = _numeric_payload(values, missing_values)
             elif all(isinstance(value, str) for value in observed):
                 values = np.where(missing_values, "", values).astype(str)
         return np.ma.array(values, mask=missing_values)

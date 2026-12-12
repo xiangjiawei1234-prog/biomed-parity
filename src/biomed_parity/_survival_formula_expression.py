@@ -26,7 +26,7 @@ _PRINTED_TOKEN = re.compile(
 _CONSTANTS = {
     "TRUE": True, "FALSE": False, "Inf": np.inf, "NaN": np.nan,
     "NA": np.ma.array(False, mask=True), "NA_integer_": np.ma.array(0, mask=True),
-    "NA_real_": np.nan, "NA_character_": np.ma.array("", mask=True),
+    "NA_real_": np.ma.array(0., mask=True), "NA_character_": np.ma.array("", mask=True),
     "NULL": np.empty(0, dtype=bool),
 }
 _OPERATORS = {"&": " and ", "|": " or ", "!": " not ", "^": "**", "%ia%": " @ ", "%in%": " % ", ":": " // "}
@@ -168,11 +168,32 @@ def _masked_result(value, mask=False):
     return np.ma.array(data, mask=np.broadcast_to(mask, data.shape))
 
 
+def _nan_mask(value):
+    if value.dtype.kind == "f":
+        return np.isnan(value.data)
+    return np.zeros(value.shape, dtype=bool)
+
+
+def _numeric_payload(values, mask):
+    # Both kinds of missingness are masked. A NaN payload identifies R
+    # NaN, while a masked finite placeholder identifies R NA.
+    result = np.zeros(len(values), dtype=float)
+    result[~mask] = values[~mask]
+    for i in np.flatnonzero(mask):
+        if isinstance(values[i], (float, np.floating)) and np.isnan(values[i]):
+            result[i] = np.nan
+    return result
+
+
 def _apply_expression(function, *arguments):
     data = [np.ma.getdata(value) for value in arguments]
     mask = reduce(np.logical_or, (np.ma.getmaskarray(value) for value in arguments), False)
     with np.errstate(all="ignore"):
-        return _masked_result(function(*data), mask)
+        result = _masked_result(function(*data), mask)
+        if result.dtype.kind == "f" and np.any(mask):
+            na = reduce(np.logical_or, (np.ma.getmaskarray(v) & ~_nan_mask(v) for v in arguments))
+            result = np.ma.array(np.where(na, 0., result.data), mask=result.mask)
+        return result
 
 
 def _logical_expression(values, either):
@@ -185,14 +206,20 @@ def _common_match_type(values):
     if not any(value.dtype.kind in "US" or (value.dtype.kind == "O"
                and any(isinstance(item, str) for item in value.compressed())) for value in values):
         return values
-    return [np.ma.array([_label(item) for item in value.data.flat], mask=np.ma.getmaskarray(value).ravel())
-            .reshape(value.shape) for value in values]
+    converted = []
+    for value in values:
+        mask = np.ma.getmaskarray(value) & ~_nan_mask(value)
+        text = ["NaN" if nan else _label(item) for item, nan in zip(value.data.flat, _nan_mask(value).flat)]
+        converted.append(np.ma.array(np.asarray(text, dtype=str).reshape(value.shape), mask=mask))
+    return converted
 
 
 def _membership(left, right):
     left, right = _common_match_type([left, right])
     matched = np.isin(left.data, right.compressed())
-    return _masked_result(np.where(np.ma.getmaskarray(left), np.ma.getmaskarray(right).any(), matched))
+    right_na = np.ma.getmaskarray(right) & ~_nan_mask(right)
+    missing_match = np.where(_nan_mask(left), _nan_mask(right).any(), right_na.any())
+    return _masked_result(np.where(np.ma.getmaskarray(left), missing_match, matched))
 
 
 def _evaluate_expression(node, names, read, functions=None):
@@ -257,8 +284,17 @@ def _evaluate_expression(node, names, read, functions=None):
                     return _apply_expression(lambda x: np.round(x, int(y)), x)
             if len(values) == 1:
                 return _apply_expression(_FUNCTIONS[name], evaluate(values[0]))
-        if name == "is.na" and len(values) == 1:
-            return _masked_result(np.ma.getmaskarray(evaluate(values[0])))
+        if name in ("is.na", "is.nan", "is.finite", "is.infinite") and len(values) == 1:
+            value = evaluate(values[0])
+            mask = np.ma.getmaskarray(value)
+            if name == "is.na":
+                return _masked_result(mask)
+            if name == "is.nan":
+                return _masked_result(_nan_mask(value))
+            if value.dtype.kind not in "biuf":
+                return _masked_result(np.zeros(value.shape, dtype=bool))
+            check = np.isfinite if name == "is.finite" else np.isinf
+            return _masked_result(check(value.data) & ~mask)
         if name == "ifelse" and len(values) == 3:
             condition, yes, no = map(evaluate, values)
             return np.ma.where(condition, yes, no)

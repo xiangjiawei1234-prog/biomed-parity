@@ -114,3 +114,21 @@ def test_formula_function_shape_and_missing_object_values():
         survdiff_formula(formula, data, functions={"separate": lambda x: x[1:]})
     with pytest.raises(ValueError, match="names to callables"):
         survdiff_formula(formula, data, functions={"separate": 1})
+
+
+@pytest.mark.parametrize("condition, selected", [
+    ("x %in% NA", [0, 1]),
+    ("x %in% NaN", [2, 3]),
+    ("is.nan(x + 1)", [2, 3]),
+    ("is.na(x)", [0, 1, 2, 3]),
+    ("x %in% c(NA_real_, NaN)", [0, 1, 2, 3]),
+    ("x %in% c('NaN', '3')", [2, 3, 6, 7]),
+    ("is.finite(x)", [4, 5, 6, 7]),
+    ("is.infinite(x)", [8, 9]),
+])
+def test_formula_na_and_nan_inputs(condition, selected):
+    data = dict(t=list(range(1, 11)), event=[1, 0] * 5, group=[1, 2] * 5,
+                x=[None, None, np.nan, np.nan, 2, 2, 3, 3, np.inf, -np.inf])
+    for x in (data["x"], np.ma.array(np.array(data["x"], dtype=float), mask=[True, True] + [False] * 8)):
+        fit = survdiff_formula("Surv(t,event) ~ group", {**data, "x": x}, subset=condition)
+        np.testing.assert_array_equal(fit.used_rows, selected)

@@ -11,7 +11,7 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from ._survival_formula_expression import (
-    _COLUMN_TERM, _compile_expression, _evaluate_expression, _label, _missing, _referenced_columns,
+    _COLUMN_TERM, _compile_expression, _evaluate_expression, _label, _missing, _numeric_payload, _referenced_columns,
 )
 from .ordinal_censoring import encode_censored_ordinal
 from .rms_ordinal import OrdinalRegressionFit, fit_ordinal
@@ -60,7 +60,7 @@ class _Columns:
             array = np.asanyarray(column)
             if array.shape != (self.total,):
                 raise ValueError("formula columns must be equally sized vectors")
-            values = np.ma.getdata(array)[self.rows]
+            values = (array.filled(0) if np.ma.isMaskedArray(array) else array)[self.rows]
             mask = np.ma.getmaskarray(array)[self.rows]
             mask |= np.fromiter((_missing(value) for value in values), dtype=bool, count=len(values))
             if values.dtype.kind == "O":
@@ -68,7 +68,7 @@ class _Columns:
                 if observed.size and all(isinstance(value, (bool, np.bool_)) for value in observed):
                     values = np.where(mask, False, values).astype(bool)
                 elif observed.size and all(isinstance(value, (Real, np.bool_)) for value in observed):
-                    values = _numeric(values, mask, name)
+                    values = _numeric_payload(values, mask)
             self.raw[name] = np.ma.array(values, mask=mask)
         return self.raw[name]
 
