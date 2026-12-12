@@ -51,5 +51,13 @@
   {"id":"parallel_nan", "formula":"Surv(t, event) ~ arm", "subset_expression":"is.nan(pmax(NaN, block)) | individual <= 5"},
   {"id":"logistic_group", "formula":"Surv(t, event) ~ I(plogis(qlogis(probability)) > 0.45)"},
   {"id":"backtransform_time", "formula":"Surv(expm1(log1p(t)), event) ~ arm + strata(trunc(individual / 6))"},
-  {"id":"administrative_no_events", "formula":"Surv(pmin(t, 3), event == 1 & t <= 3) ~ arm + strata(hospital)"}
+  {"id":"administrative_no_events", "formula":"Surv(pmin(t, 3), event == 1 & t <= 3) ~ arm + strata(hospital)"},
+  {"id":"exponential_reference", "formula":"Surv(t, event) ~ offset(pexp(t, rate=0.1 + block/100, lower.tail=FALSE))", "rho":0.3},
+  {"id":"weibull_reference", "formula":"Surv(t, event) ~ offset(pweibull(t, 1.7, scale=4, lower.tail=FALSE))", "subset":true},
+  {"id":"lognormal_reference", "formula":"Surv(t, event) ~ offset(exp(plnorm(t, meanlog=1, sdlog=.8, lower.tail=FALSE, log.p=TRUE)))"},
+  {"id":"normal_finite", "formula":"Surv(t, event) ~ offset(pnorm(q=t, sd=20, mean=30, lower.tail=FALSE))", "rho":0.5},
+  {"id":"normal_reference", "formula":"Surv(t, event) ~ offset(pnorm(q=t, sd=2, mean=3, lower.tail=FALSE))", "rho":0.5},
+  {"id":"logistic_reference", "formula":"Surv(t, event) ~ offset(plogis(t, 2.5, 1.2, FALSE))"},
+  {"id":"normal_threshold", "formula":"Surv(t, event) ~ I(pnorm(individual, mean=6, sd=2) > .6)"},
+  {"id":"weibull_log_tail", "formula":"Surv(t, event) ~ arm", "subset_expression":"pweibull(t, 2, 3, FALSE, TRUE) > -3"}
 ]

@@ -10,7 +10,7 @@ import re
 import tokenize
 
 import numpy as np
-from scipy.special import expit, logit
+from scipy.special import expit, logit, log_ndtr, ndtr
 
 
 _COLUMN = r"(?:`[^`]+`|(?:[^\W\d]|\.)[\w.]*)"
@@ -43,7 +43,7 @@ _FUNCTIONS = {
     "I": lambda x: x, "log": np.log, "log1p": np.log1p, "log10": np.log10,
     "log2": np.log2, "exp": np.exp, "sqrt": np.sqrt, "abs": np.abs, "round": np.round,
     "floor": np.floor, "ceiling": np.ceil, "sign": np.sign, "trunc": np.trunc,
-    "expm1": np.expm1, "plogis": expit, "qlogis": logit,
+    "expm1": np.expm1, "qlogis": logit,
 }
 
 
@@ -198,6 +198,65 @@ def _apply_expression(function, *arguments):
         return result
 
 
+_PROBABILITY_ARGS = {
+    "pexp": {"rate": 1.},
+    "pweibull": {"shape": None, "scale": 1.},
+    "pnorm": {"mean": 0., "sd": 1.},
+    "plnorm": {"meanlog": 0., "sdlog": 1.},
+    "plogis": {"location": 0., "scale": 1.},
+}
+
+
+def _probability(name, node, names, evaluate):
+    defaults = {"q": None, **_PROBABILITY_ARGS[name]}
+    parsed = _named_arguments(node, names, [*defaults, "lower.tail", "log.p"], name)
+    arguments = []
+    for key, default in defaults.items():
+        if default is None and key not in parsed:
+            raise ValueError(f"{name} requires {key}")
+        value = evaluate(parsed[key]) if key in parsed else np.ma.array(default)
+        if value.dtype.kind not in "biuf":
+            raise ValueError(f"{name} requires numeric {key}")
+        arguments.append(value.astype(float))
+
+    def flag(key, default):
+        if key not in parsed:
+            return default
+        value = evaluate(parsed[key])
+        if value.ndim or value.dtype.kind != "b" or np.ma.is_masked(value):
+            raise ValueError(f"{name} requires a logical scalar for {key}")
+        return bool(value)
+
+    lower, logged = flag("lower.tail", True), flag("log.p", False)
+
+    def probability(q, first, scale=1.):
+        # Work directly on the requested tail to avoid cancellation near 1.
+        if name in ("pexp", "pweibull"):
+            if name == "pexp":
+                hazard = np.maximum(q, 0.) * first
+                valid = first >= 0
+            else:
+                hazard = (np.maximum(q, 0.) / scale) ** first
+                valid = (first > 0) & (scale > 0)
+            if lower:
+                result = -np.expm1(-hazard)
+                if logged:
+                    result = np.where(hazard > np.log(2), np.log1p(-np.exp(-hazard)), np.log(result))
+            else:
+                result = -hazard if logged else np.exp(-hazard)
+            return np.where(valid, result, np.nan)
+        if name == "plnorm":
+            q = np.log(np.maximum(q, 0.))
+        z = (q - first) / scale
+        if name == "plogis":
+            z = z if lower else -z
+            return np.where(scale > 0, -np.logaddexp(0., -z) if logged else expit(z), np.nan)
+        z = np.where(scale == 0, np.where(q < first, -np.inf, np.inf), z)
+        return np.where(scale >= 0, (log_ndtr if logged else ndtr)(z if lower else -z), np.nan)
+
+    return _apply_expression(probability, *arguments)
+
+
 def _logical_expression(values, either):
     decisive = reduce(np.logical_or, (value.astype(bool).filled(not either) == either for value in values))
     missing = reduce(np.logical_or, (np.ma.getmaskarray(value) for value in values))
@@ -287,6 +346,8 @@ def _evaluate_expression(node, names, read, functions=None):
                     raise ValueError("invalid or duplicate named argument in formula function")
                 keywords[_column_name(parameter)] = evaluate(argument.value)
             return _masked_result(function(*values, **keywords))
+        if name in _PROBABILITY_ARGS:
+            return _probability(name, node, names, evaluate)
         if name in ("pmin", "pmax"):
             remove = False
             if node.keywords:

@@ -47,7 +47,9 @@ def _verify(case, reference):
         expected_events = np.sum(np.atleast_2d(result.expected), axis=1) if result.expected.ndim == 2 else result.expected
         assert result.df == np.sum(expected_events > 0) - 1
     for field in ("observed", "expected", "variance", "statistic", "pvalue"):
-        if field == "pvalue" and case["id"] == "administrative_no_events":
+        if field == "expected" and case["id"] == "normal_reference":
+            assert expected[field] is None and np.isposinf(result.expected)
+        elif field == "pvalue" and case["id"] == "administrative_no_events":
             assert expected[field] is None and np.isnan(result.pvalue)
         else:
             np.testing.assert_allclose(getattr(result, field), expected[field], atol=5e-12, rtol=2e-11)
@@ -135,3 +137,19 @@ def test_formula_na_and_nan_inputs(condition, selected):
     for x in (data["x"], np.ma.array(np.array(data["x"], dtype=float), mask=[True, True] + [False] * 8)):
         fit = survdiff_formula("Surv(t,event) ~ group", {**data, "x": x}, subset=condition)
         np.testing.assert_array_equal(fit.used_rows, selected)
+
+
+@pytest.mark.parametrize("expression", [
+    "pweibull(t)", "pexp(t, shape=2)", "pnorm(t, lower.tail=individual)",
+    "plnorm(t, log.p=1)", "plogis(t, scale='bad')",
+])
+def test_invalid_reference_distribution(expression):
+    with pytest.raises(ValueError):
+        survdiff_formula(f"Surv(t, event) ~ offset({expression})", EXPECTED["data"])
+
+
+def test_extreme_log_survival_keeps_information():
+    data = dict(t=[1., 2., 40., 60.], event=[1, 0, 1, 1], arm=["a", "b", "a", "b"])
+    fit = survdiff_formula("Surv(t, event) ~ arm", data,
+                           subset="pnorm(t, lower.tail=FALSE, log.p=TRUE) > -900")
+    np.testing.assert_array_equal(fit.used_rows, [0, 1, 2])

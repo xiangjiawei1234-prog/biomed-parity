@@ -39,6 +39,7 @@ compare <- function(case) {
         fit <- suppressWarnings(do.call(survdiff, arguments))
         stopifnot(is.nan(fit$pvalue), sum(fit$obs) == 0)
     } else fit <- do.call(survdiff, arguments)
+    if (case$id == "normal_reference") stopifnot(fit$exp == Inf, is.finite(fit$chisq))
     omitted <- as.integer(names(fit$na.action))
     result <- list(observed = unname(fit$obs), expected = unname(fit$exp), variance = unname(fit$var),
                    statistic = fit$chisq, pvalue = fit$pvalue, used_rows = I(setdiff(rows, omitted) - 1L),
