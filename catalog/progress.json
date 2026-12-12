@@ -223,10 +223,11 @@
       "covered": [
         "单个和多个已知核的 ML 与 REML，含固定相对尺度、BLUP、模型协方差和零方差边界",
         "相关中心截距和斜率、交叉实验室效应、残差精度权重及已知均值偏移",
+        "固定对比、潜在均值及新观测区间，含联合预测误差及已知相对尺度的 t 区间",
         "statsmodels 多核候选、glimix-core 单核候选及 REML 似然归一差异"
       ],
       "evidence": ["docs/methods/lmekin.md", "validation/lmekin/expected.json", "validation/lmekin/candidate-results.json"],
-      "remaining": ["大型稀疏核、公式适配、置信区间和小样本推断"]
+      "remaining": ["大型稀疏核、公式适配、估计相对尺度时的小样本推断"]
     },
     "rms-clinical-modeling": {
       "status": "native_validated",

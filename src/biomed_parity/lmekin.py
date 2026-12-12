@@ -8,9 +8,20 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 from scipy.linalg import cho_factor, cho_solve, qr
 from scipy.optimize import minimize
+from scipy.special import ndtri, stdtrit
 
 from ._covariance_kernels import _kernel_components
 from ._survival_inputs import _numeric_vector
+
+
+@dataclass(frozen=True)
+class GaussianPrediction:
+    """Point estimates and pointwise Gaussian intervals."""
+
+    estimate: NDArray[np.float64]
+    standard_error: NDArray[np.float64]
+    lower: NDArray[np.float64]
+    upper: NDArray[np.float64]
 
 
 @dataclass(frozen=True)
@@ -28,6 +39,58 @@ class GaussianKernelFit:
     conditional_mean: NDArray[np.float64]
     log_likelihood: float
     method: str
+    prediction_error_covariance: NDArray[np.float64] | None = None
+    known_ratio_df: int | None = None
+
+    def predict(self, covariates: ArrayLike, random_design: ArrayLike | None = None, *,
+                offset: ArrayLike = 0., observation_precision: ArrayLike | None = None,
+                confidence_level: float = .95, interval: Literal["normal", "t"] = "normal") -> GaussianPrediction:
+        """Predict fixed contrasts or latent means at the fitted variance components.
+
+        Supply a random design for BLUPs and observation_precision for future
+        independent measurement noise relative to the fitted residual variance.
+        Exact t intervals require all kernel ratios to be supplied at fitting.
+        """
+        if not 0 < confidence_level < 1:
+            raise ValueError("confidence_level must be between zero and one")
+        fixed = np.atleast_2d(np.asarray(covariates))
+        if (fixed.ndim != 2 or not len(fixed) or fixed.shape[1] != len(self.coefficients)
+                or fixed.dtype.kind not in "buif" or not np.isfinite(fixed).all()):
+            raise ValueError("covariates must have one finite column per fixed effect")
+        design, coefficients, covariance = fixed, self.coefficients, self.covariance
+        if random_design is not None:
+            random = np.atleast_2d(np.asarray(random_design))
+            if (random.shape != (len(fixed), len(self.random_effects)) or random.dtype.kind not in "buif"
+                    or not np.isfinite(random).all()):
+                raise ValueError("random_design must match the prediction rows and fitted random effects")
+            if self.prediction_error_covariance is None:
+                raise ValueError("the model lacks joint prediction error covariance")
+            design = np.column_stack((fixed, random))
+            coefficients = np.r_[self.coefficients, self.random_effects]
+            covariance = self.prediction_error_covariance
+        shift = _numeric_vector(np.atleast_1d(offset), "offset")
+        if shift.size not in (1, len(fixed)):
+            raise ValueError("offset must be scalar or aligned to the prediction rows")
+        estimate = shift + np.einsum("ij,j->i", design, coefficients)
+        variance = np.einsum("ni,ij,nj->n", design, covariance, design)
+        if observation_precision is not None:
+            precision = _numeric_vector(np.atleast_1d(observation_precision), "observation_precision")
+            if precision.size not in (1, len(fixed)) or np.any(precision <= 0):
+                raise ValueError("observation_precision must be positive and scalar or aligned to the rows")
+            variance += self.residual_variance / precision
+        se = np.sqrt(np.maximum(0., variance))
+        tail = (1 - confidence_level) / 2
+        if interval == "t":
+            if self.known_ratio_df is None:
+                raise ValueError("t intervals require all kernel ratios to be fixed")
+            if self.method == "ML":
+                se *= np.sqrt(len(self.marginal_mean) / self.known_ratio_df)
+            radius = -stdtrit(self.known_ratio_df, tail) * se
+        elif interval == "normal":
+            radius = -ndtri(tail) * se
+        else:
+            raise ValueError("interval must be normal or t")
+        return GaussianPrediction(estimate, se, estimate - radius, estimate + radius)
 
 
 def lmekin(
@@ -120,9 +183,18 @@ def lmekin(
             effect = np.einsum("ij,nj,n->i", prior, random, solved_residual)
             mean = offset + np.einsum("ni,i->n", fixed, coefficients)
             conditional = mean + np.einsum("ni,i->n", random, effect)
+            # Block inverse of the mixed-model equations in observation space.
+            # This form also handles singular kernels and zero components.
+            cross = np.einsum("ni,ij->nj", random, prior)
+            adjustment = np.einsum("ni,nj->ij", weighted_fixed, cross)
+            fixed_random = -np.einsum("ij,jk->ik", fixed_inverse, adjustment)
+            random_error = prior - np.einsum("ni,nj->ij", cross, cho_solve(factor, cross))
+            random_error -= np.einsum("ki,kj->ij", adjustment, fixed_random)
+            joint = np.block([[fixed_inverse, fixed_random], [fixed_random.T, random_error]])
             return GaussianKernelFit(coefficients, residual_variance * fixed_inverse, selected,
                                      residual_variance * selected, residual_variance, effect,
-                                     residual_variance * prior, mean, conditional, -float(objective), method)
+                                     residual_variance * prior, mean, conditional, -float(objective), method,
+                                     residual_variance * joint, None if len(active) else n - width)
 
         precision = cho_solve(factor, identity)
         if method == "REML":

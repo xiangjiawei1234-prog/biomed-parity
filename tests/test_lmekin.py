@@ -14,7 +14,7 @@ EXPECTED = json.loads((REFERENCE / "expected.json").read_text())
 CASES = ("ml", "reml", "fixed", "crossed", "weighted_offset")
 
 
-def _fit(reference, case, *, hold_ratios=False):
+def _fit(reference, case, *, hold_ratios=False, method=None):
     data = reference["data"]
     n = len(data["x"])
     x = np.column_stack((np.ones(n), data["x"], data["z"]))
@@ -30,7 +30,7 @@ def _fit(reference, case, *, hold_ratios=False):
         ratio = np.atleast_1d(entry["variance"]) / entry["residual"]
     weighted = case == "weighted_offset"
     return lmekin(data["y_crossed" if crossed else "y"], x, z, reference["kernels"]["crossed" if crossed else "site"],
-                  method="ML" if case == "ml" else "REML", kernel_ratios=ratio,
+                  method=method or ("ML" if case == "ml" else "REML"), kernel_ratios=ratio,
                   weights=data["weights"] if weighted else None, offset=data["known_offset"] if weighted else None)
 
 
@@ -44,6 +44,19 @@ def _compare(reference, case):
     np.testing.assert_allclose(common.coefficients, entry["beta"], atol=1e-10, rtol=0)
     np.testing.assert_allclose(common.covariance, entry["fixed_covariance"], atol=1e-10, rtol=0)
     np.testing.assert_allclose(common.random_effects, entry["random"], atol=1e-10, rtol=0)
+    prediction = entry["prediction"]
+    for target in ("fixed", "conditional", "observation"):
+        random = None if target == "fixed" else prediction["z"]
+        precision = prediction["precision"] if target == "observation" else None
+        result = common.predict(prediction["x"], random, offset=prediction["offset"],
+                                observation_precision=precision, confidence_level=.9)
+        actual = np.column_stack((result.estimate, result.standard_error, result.lower, result.upper))
+        np.testing.assert_allclose(actual, prediction[target], atol=1e-10, rtol=0)
+    if case == "fixed":
+        for model in (native, _fit(reference, case, method="ML")):
+            result = model.predict(prediction["x"], offset=prediction["offset"], interval="t", confidence_level=.9)
+            actual = np.column_stack((result.estimate, result.standard_error, result.lower, result.upper))
+            np.testing.assert_allclose(actual, prediction["t"], atol=1e-10, rtol=0)
     if case == "weighted_offset":
         np.testing.assert_allclose(common.conditional_mean, entry["conditional"], atol=1e-10, rtol=0)
 
@@ -59,6 +72,9 @@ def test_gaussian_kernel_model_reaches_zero_variance_boundary():
     result = lmekin([-1, 1, -1, 1, -1, 1], x, z, np.eye(3), method="REML")
     np.testing.assert_array_equal(result.kernel_scales, [0.])
     np.testing.assert_array_equal(result.random_effects, [0., 0., 0.])
+    np.testing.assert_allclose(result.predict(x, z).standard_error, np.sqrt(.2))
+    with pytest.raises(ValueError, match="ratios to be fixed"):
+        result.predict(x, interval="t")
     np.testing.assert_allclose(result.residual_variance, 6 / 5, rtol=0, atol=1e-15)
 
 
@@ -80,6 +96,7 @@ def test_gaussian_kernel_model_matches_live_lmekin(explicit):
     run = subprocess.run(["Rscript", "--vanilla", str(REFERENCE / "oracle.R"), *arguments], check=True,
                          capture_output=True, text=True, env=dict(os.environ, R_LIBS_USER=paths))
     reference = json.loads(run.stdout)
-    assert reference["cases"]["weighted_raw"] == reference["cases"]["offset_raw"] == reference["cases"]["ml"]
+    ml = {key: value for key, value in reference["cases"]["ml"].items() if key != "prediction"}
+    assert reference["cases"]["weighted_raw"] == reference["cases"]["offset_raw"] == ml
     for case in CASES if explicit else CASES[:3]:
         _compare(reference, case)

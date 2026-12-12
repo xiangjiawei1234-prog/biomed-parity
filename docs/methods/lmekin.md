@@ -16,4 +16,16 @@ fit = lmekin(
 
 statsmodels 0.14.6 使用 `MixedLM` 与 `VCSpec`，将每个核分解成独立随机系数的设计列。四个实测场景的固定系数最大绝对差约 `1.51e-6`，固定协方差差异最大约 `5.64e-5`。glimix-core 3.1.14 的单核 ML 与 REML 对照均通过。REML 的目标值需要扣除 `log(det(X.T @ X)) / 2` 才能按 R 使用的固定设计口径比较。 [Statsmodels 方差分量](https://www.statsmodels.org/stable/examples/notebooks/generated/variance_components.html) · [glimix-core](https://pypi.org/project/glimix-core/3.1.14/) · [本机结果](../../validation/lmekin/candidate-results.json)
 
-CRAN `lmekin` 2.2-22 在本地案例中接受病例权重和偏移表达式，拟合结果逐字段等于普通模型。Python 按残差精度和均值处理它们，并与通过变量变换构造的独立 R 模型对照。大型稀疏核、公式及小样本推断仍待系统验证。 [R 对照与复核步骤](../../validation/lmekin/README.md)
+CRAN `lmekin` 2.2-22 在本地案例中接受病例权重和偏移表达式，拟合结果逐字段等于普通模型。Python 按残差精度和均值处理它们，并与通过变量变换构造的独立 R 模型对照。 [R 对照与复核步骤](../../validation/lmekin/README.md)
+
+## 均值和新观测的逐点区间
+
+```python
+population = fit.predict(new_fixed)
+latent = fit.predict(new_fixed, new_random, offset=new_offset)
+future = fit.predict(new_fixed, new_random, offset=new_offset, observation_precision=1.)
+```
+
+仅提供固定设计可估计总体均值或固定效应对比。随机设计的列与训练时一一对应，传入后按已拟合的随机效应预测。`prediction_error_covariance` 按固定、随机效应排列，包含两者的交叉误差。预测新观测时，额外加入残差方差除以新行相对精度。各结果均含 `estimate`、`standard_error`、`lower` 和 `upper`。
+
+默认使用 95% 逐点正态区间，方差分量取拟合值。如果所有核的相对尺度均事先给定，可指定 `interval="t"`，采用样本量减固定设计秩的自由度，ML 残差方差同步作自由度校正。估计核尺度时的小样本校正仍待验证。独立 R 对照用混合模型方程计算三种目标的误差，用白化后的 `lm` 核对固定对比的 t 区间。 [R 对照脚本](../../validation/lmekin/oracle.R)
