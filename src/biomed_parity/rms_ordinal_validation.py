@@ -1,10 +1,11 @@
-"""Bootstrap validation of cumulative probability models on exact outcomes."""
+"""Bootstrap validation of cumulative probability models on exact or censored outcomes."""
 
 from dataclasses import dataclass, replace
 
 import numpy as np
 from scipy.stats import kendalltau, rankdata
 
+from .ordinal_censoring import encode_censored_ordinal
 from .calibration import LogisticValidationResult, _gini_difference, _validation_resamples, _validation_summary
 from .rms_fastbw import BackwardElimination, _term_indices, fast_backward
 from .rms_ordinal import _finite_array, _link, fit_ordinal
@@ -37,11 +38,64 @@ def _ordinal_metrics(y, lp, fit, slope):
     return np.array([rho, dxy, r2, slope, _gini_difference(lp), np.mean(np.abs(probability - .5))])
 
 
-def validate_ordinal(x, y, *, family="logistic", levels=None, terms=None, rule="aic", type="residual",
+def _right_dxy(lower, upper, lp):
+    exact = lower == upper
+    if not np.all(exact | np.isposinf(upper)):
+        return np.nan
+    # Sweep backwards, inserting censored records before deaths at equal
+    # times. A Fenwick tree counts predictions below each observed score.
+    _, codes = np.unique(lp, return_inverse=True)
+    tree = [0] * (int(codes.max()) + 2)
+
+    def prefix(i):
+        total = 0
+        while i:
+            total += tree[i]
+            i -= i & -i
+        return total
+
+    order = np.lexsort((exact, -lower))
+    edges = np.r_[0, np.flatnonzero(np.diff(lower[order]) != 0) + 1, len(order)]
+    pairs = signed = 0
+    for start, end in zip(edges[:-1], edges[1:], strict=True):
+        group = order[start:end]
+        first = np.searchsorted(exact[group], True)
+        for block, events in ((group[:first], False), (group[first:], True)):
+            if events:
+                later = int(start + first)
+                pairs += len(block) * later
+                for code in codes[block]:
+                    rank = int(code)
+                    signed += later - prefix(rank + 1) - prefix(rank)
+            for code in codes[block]:
+                rank = int(code) + 1
+                while rank < len(tree):
+                    tree[rank] += 1
+                    rank += rank & -rank
+    return signed / pairs if pairs else np.nan
+
+
+def _censored_metrics(bounds, lp, fit, slope, null):
+    lower, upper = bounds
+    exact = lower == upper
+    median = np.median(lower[exact]) if exact.any() else np.median(fit.levels)
+    middle = np.argmin(np.abs(np.asarray(fit.levels[1:]) - median))
+    probability = np.exp(_link(lp + fit.intercepts[middle], fit.family)[0])
+    n = len(lp)
+    r2 = np.expm1(2 * (null - fit.log_likelihood) / n) / np.expm1(2 * null / n)
+    return np.array([_right_dxy(lower, upper, lp), r2, slope, _gini_difference(lp),
+                     np.mean(np.abs(probability - .5))])
+
+
+def validate_ordinal(x, y, *, upper=None, family="logistic", levels=None, terms=None,
+                     censoring_convention="rms_8.2-1", rule="aic", type="residual",
                      sls=.05, aics=0., force=(), cluster=None, bootstrap_indices=None,
                      n_resamples=None, seed=None, confidence=.95):
-    """Validate an exact ordinal response, optionally repeating grouped backward selection.
+    """Validate an ordinal response, optionally repeating grouped backward selection.
 
+    With upper supplied, y and upper give the observation bounds. Use
+    censoring_convention="open" for strict one-sided endpoints instead of
+    the mixed-censoring coding in rms 8.2-1.
     Predictor columns omit the intercept. Terms reference zero-based slope
     columns. When cluster is supplied, draws index its sorted unique labels.
     """
@@ -50,35 +104,61 @@ def validate_ordinal(x, y, *, family="logistic", levels=None, terms=None, rule="
         raise ValueError("x must be a nonempty slope matrix with at least two rows")
     if confidence is not None and not 0 < confidence < 1:
         raise ValueError("confidence must be between zero and one")
-    _, y = _encode_labels(y, levels, len(x), "y")
+    if censoring_convention not in ("rms_8.2-1", "open"):
+        raise ValueError("unknown censoring_convention")
+    if upper is None:
+        _, y = _encode_labels(y, levels, len(x), "y")
+    else:
+        y, upper = np.asarray(y, dtype=float), np.asarray(upper, dtype=float)
+        if y.shape != (len(x),) or upper.shape != y.shape or levels is not None:
+            raise ValueError("censored outcomes need two aligned vectors and automatic levels")
     groups = {} if terms is None else _term_indices(terms, x.shape[1])
     draws = _validation_resamples(len(y), cluster, bootstrap_indices, n_resamples, seed)
 
+    def response(rows):
+        if upper is None:
+            return y[rows], {}, None
+        bounds = y[rows], upper[rows]
+        encoded = encode_censored_ordinal(*bounds)
+        mixed = np.any(~((bounds[0] == bounds[1]) | np.isposinf(bounds[1])))
+        options = {"censoring_convention": censoring_convention if mixed else "open"}
+        null = fit_ordinal(None, encoded, family=family, full_covariance=False, **options).log_likelihood
+        return encoded, options, null
+
+    def metrics(rows, lp, model, slope, null):
+        if upper is None:
+            return _ordinal_metrics(y[rows], lp, model, slope)
+        return _censored_metrics((y[rows], upper[rows]), lp, model, slope, null)
+
+    all_rows = slice(None)
+    full_response = response(all_rows)
+
     def train(rows):
-        outcome = y[rows]
-        model = fit_ordinal(x[rows], outcome, family=family, full_covariance=False)
+        outcome, options, null = full_response if rows is all_rows else response(rows)
+        model = fit_ordinal(x[rows], outcome, family=family, full_covariance=False, **options)
         selection = None
         design = x
         if groups:
             selection = fast_backward(model.coefficients, model.slope_covariance, groups, rule=rule,
                                       type=type, sls=sls, aics=aics, force=force)
             design = x[:, selection.kept_indices]
-            model = fit_ordinal(design[rows], outcome, family=family, full_covariance=False)
+            model = fit_ordinal(design[rows], outcome, family=family, full_covariance=False, **options)
         lp = np.einsum("ni,i->n", design, model.coefficients)
-        return selection, lp, _ordinal_metrics(outcome, lp[rows], model, 1.)
+        return selection, lp, metrics(rows, lp[rows], model, 1., null)
 
-    original_selection, _, original = train(slice(None))
+    original_selection, _, original = train(all_rows)
     training, test, kept, failures = [], [], [], []
     for i, sample in enumerate(draws):
         try:
             selected, lp, apparent = train(sample)
+            outcome, options, null = full_response
             if np.ptp(lp):
-                refit = fit_ordinal(lp[:, None], y, family=family, full_covariance=False)
+                refit = fit_ordinal(lp[:, None], outcome, family=family, full_covariance=False, **options)
                 slope = refit.coefficients[0]
-                evaluated = _ordinal_metrics(y, slope * lp, refit, slope)
+                evaluated = metrics(all_rows, slope * lp, refit, slope, null)
             else:
-                refit = fit_ordinal(None, y, family=family, full_covariance=False)
-                evaluated = _ordinal_metrics(y, lp, refit, np.nan)
+                refit = fit_ordinal(None, outcome, family=family, full_covariance=False, **options)
+                evaluated = metrics(all_rows, lp, refit, np.nan, null)
         except (ValueError, ArithmeticError, np.linalg.LinAlgError):
             failures.append(i)
             continue
@@ -87,5 +167,6 @@ def validate_ordinal(x, y, *, family="logistic", levels=None, terms=None, rule="
         if groups:
             kept.append([term in selected.kept_terms for term in groups])
     scores = _validation_summary(original, training, test, confidence, failures)
-    scores = replace(scores, metric_names=("rho", "Dxy", "R2", "Slope", "g", "pdm"))
+    names = ("rho", "Dxy", "R2", "Slope", "g", "pdm")
+    scores = replace(scores, metric_names=names if upper is None else names[1:])
     return OrdinalValidation(scores, tuple(groups), original_selection, np.asarray(kept) if groups else None)

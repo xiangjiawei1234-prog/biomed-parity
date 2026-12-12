@@ -58,3 +58,39 @@ def test_ordinal_order_and_degenerate_draw():
     result = validate_ordinal(DATA["x"], y, levels=labels, bootstrap_indices=draws)
     assert result.validation.failed_replicates == (0,)
     np.testing.assert_allclose(result.validation.original, np.asarray(DATA["cases"][0]["scores"])[:, 0], atol=1e-8)
+
+
+def _check_censored(data):
+    for case in data["cases"]:
+        result = validate_ordinal(data["x"], case["lo"], upper=case["hi"],
+                                  bootstrap_indices=case["indices"], confidence=.90)
+        scores = result.validation
+        assert scores.metric_names == ("Dxy", "R2", "Slope", "g", "pdm")
+        assert not scores.failed_replicates
+        actual = np.column_stack((scores.original, scores.training, scores.test, scores.optimism, scores.corrected,
+                                  scores.lower, scores.upper, scores.counts))
+        expected = [[np.nan if x == "NA" else float(x) for x in row] for row in case["scores"]]
+        np.testing.assert_allclose(actual, expected, atol=1e-8, rtol=0)
+
+
+def test_censored_ordinal_validation():
+    _check_censored(json.loads((REFERENCE / "censoring-expected.json").read_text()))
+
+
+@pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="live R parity is opt-in")
+def test_censored_ordinal_validation_live_r():
+    result = subprocess.run(["Rscript", "--vanilla", str(REFERENCE / "censoring.R")], check=True,
+                            text=True, capture_output=True)
+    _check_censored(json.loads(result.stdout))
+
+
+def test_censored_rank_sweep_includes_same_time_censoring_and_prediction_ties():
+    from biomed_parity.rms_ordinal_validation import _right_dxy
+
+    rng = np.random.default_rng(192)
+    lower = rng.integers(1, 30, 200).astype(float)
+    upper = np.where(rng.random(len(lower)) < .4, np.inf, lower)
+    scores = rng.integers(0, 8, len(lower))
+    comparable = (upper[:, None] < lower) | ((upper[:, None] == lower) & np.isinf(upper))
+    expected = np.sign(scores - scores[:, None])[comparable].mean()
+    assert _right_dxy(lower, upper, scores) == pytest.approx(expected)
