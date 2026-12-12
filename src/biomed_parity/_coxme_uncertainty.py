@@ -118,6 +118,10 @@ def _curve_intervals(fit, grid, codes, left, design, log_baseline, log_hazard, l
             coefficient_variance = np.maximum(0., np.einsum("ni,ij,nj->n", gradient, covariance, gradient))
             with np.errstate(divide="ignore"):
                 log_relative_se[row, positive] = .5 * np.logaddexp(log_noise, np.log(coefficient_variance))
+    return _curve_limits(log_hazard, log_relative_se, level)
+
+
+def _curve_limits(log_hazard, log_relative_se, level):
     critical = -ndtri((1 - level) / 2)
     with np.errstate(over="ignore", under="ignore"):
         radius = np.exp(log_relative_se + np.log(critical))

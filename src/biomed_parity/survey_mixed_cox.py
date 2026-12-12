@@ -10,6 +10,7 @@ from numpy.typing import ArrayLike, NDArray
 from scipy.special import ndtri
 
 from ._cox import _RiskSets
+from ._survey_mixed_curves import _TaylorCurves
 from ._survey_taylor import _design_codes, _design_df, _recursive_variance
 from ._survival_inputs import _encode_labels, _event_vector, _numeric_vector
 from .coxme_covariance import CoxCovarianceFit, coxme_covariance, coxme_covariance_design
@@ -32,6 +33,7 @@ class SurveyMixedCoxFit:
     replicate_estimates: NDArray[np.float64] | None = None
     variance_center: NDArray[np.float64] | None = None
 
+    _taylor_curves: _TaylorCurves | None = field(default=None, repr=False, kw_only=True)
     _prediction_replicates: tuple[tuple[CoxCovarianceFit, ...], float, NDArray[np.float64], bool] | None = field(
         default=None, repr=False, kw_only=True,
     )
@@ -41,21 +43,23 @@ class SurveyMixedCoxFit:
         return self.fit.coefficients
 
     def predict_survival(self, times, covariates, *, confidence_level=.95, **profiles):
-        """Conditional survival with pointwise replicate-weight uncertainty."""
+        """Conditional survival with pointwise design uncertainty."""
         return self._predict("predict_survival", times, covariates, confidence_level, profiles)
 
     def predict_marginal_survival(self, times, covariates, *, confidence_level=.95, **profiles):
-        """Population survival with pointwise replicate-weight uncertainty."""
+        """Population survival with pointwise design uncertainty."""
         return self._predict("predict_marginal_survival", times, covariates, confidence_level, profiles)
 
     def _predict(self, method, times, covariates, level, profiles):
-        full = getattr(self.fit, method)(times, covariates, **profiles)
         if level is None:
-            return full
+            return getattr(self.fit, method)(times, covariates, **profiles)
         if not 0 < level < 1:
             raise ValueError("confidence_level must be between zero and one")
+        if self._taylor_curves is not None:
+            return self._taylor_curves.predict(self.fit, method, times, covariates, level, **profiles)
         if self._prediction_replicates is None:
-            raise ValueError("design intervals require svycoxme_replicates with keep_fits=True")
+            raise ValueError("use svycoxme with keep_prediction_data=True or svycoxme_replicates with keep_fits=True")
+        full = getattr(self.fit, method)(times, covariates, **profiles)
         fits, scale, rscales, mse = self._prediction_replicates
         predictions = []
         for fit in fits:
@@ -129,7 +133,10 @@ class _SurveyMixedCoxData:
         self.offset = None if offset is None else _numeric_vector(offset, "offset")
         if self.offset is not None and self.offset.shape != (count,):
             raise ValueError("offset must match the survey design")
-        self.model_strata = None if model_strata is None else _encode_labels(model_strata, None, count, "model_strata")[1]
+        self.model_strata = None
+        if model_strata is not None:
+            _encode_labels(model_strata, None, count, "model_strata")
+            self.model_strata = np.asarray(model_strata, dtype=object)
 
     def fit(self, rows, weights):
         start = None if self.start is None else self.start[rows]
@@ -152,7 +159,7 @@ class _SurveyMixedCoxData:
         labels = tuple(self.labels[index] for index in active)
         return replace(result, cluster_ids=labels), group
 
-    def influence(self, rows, weights, result, group):
+    def influence(self, rows, weights, result, group, *, retain=False):
         fixed = self.covariates[rows]
         random = (np.eye(len(result.cluster_ids))[group] if self.random_design is None else self.random_design[rows])
         design = np.column_stack((fixed, random))
@@ -163,11 +170,19 @@ class _SurveyMixedCoxData:
         time, event = self.time[rows], self.event[rows]
         linearized = np.empty_like(fixed, dtype=float)
         width = fixed.shape[1]
+        if retain:
+            scores = np.empty_like(design, dtype=float)
+            risks = []
         for stratum in np.unique(strata):
             risk_set = _RiskSets.build(time, event, design, weights, np.flatnonzero(strata == stratum),
                                        entry=start, offset=offset)
-            score = risk_set.evaluate(coefficient, self.ties, linearize=True)[:, :width]
-            linearized[risk_set.order] = np.einsum("ni,ij->nj", score, result.covariance)
+            score = risk_set.evaluate(coefficient, self.ties, linearize=True)
+            if retain:
+                risks.append(risk_set)
+                scores[risk_set.order] = score
+            linearized[risk_set.order] = np.einsum("ni,ij->nj", score[:, :width], result.covariance)
+        if retain:
+            return linearized, scores, tuple(risks)
         return linearized
 
 
@@ -193,6 +208,7 @@ def svycoxme(
     pps: Literal["brewer"] | None = None,
     subset: ArrayLike | None = None,
     rescale: bool = True,
+    keep_prediction_data: bool = False,
     ultimate_cluster: bool = False,
     lonely_psu: str = "fail",
     ties: str = "efron",
@@ -204,7 +220,8 @@ def svycoxme(
     original rows. Set ``cluster=None`` to supply an explicit random design
     whose columns determine the order of the covariance kernels.
     ``pps="brewer"`` uses per-unit sampling fractions in ``fpc`` for
-    the Brewer approximation to PPS variance.
+    the Brewer approximation to PPS variance. Set keep_prediction_data=True
+    for Taylor survival intervals conditional on the fitted kernel scales.
     """
     weights = _numeric_vector(weights, "weights")
     if np.any(weights < 0):
@@ -232,11 +249,22 @@ def svycoxme(
     result, group = data.fit(rows, model_weight)
     width = len(result.coefficients)
     influence = np.zeros((count, width))
-    influence[rows] = data.influence(rows, model_weight, result, group)
+    curves = None
+    if keep_prediction_data:
+        influence[rows], scores, risks = data.influence(rows, model_weight, result, group, retain=True)
+        if rescale:
+            # The domain mean sampling weight changes with each perturbation.
+            scores -= (weights[rows] / weights[rows].sum())[:, None] * scores.sum(axis=0)
+        joint = np.einsum("ni,ij->nj", scores, result.joint_covariance)
+        sampling = (domain, design_clusters, design_strata, fractions, ultimate_cluster, lonely_psu)
+        curves = _TaylorCurves(risks, ties, joint, rows, sampling, pps == "brewer")
+    else:
+        influence[rows] = data.influence(rows, model_weight, result, group)
     covariance = _recursive_variance(influence, domain, design_clusters, design_strata, fractions,
                                      ultimate_cluster, lonely_psu, brewer_pps=pps == "brewer")
     degrees = _design_df(design_clusters, design_strata, domain)
-    return SurveyMixedCoxFit(result, covariance, degrees, degrees - width + 1, domain, linearized=influence)
+    return SurveyMixedCoxFit(result, covariance, degrees, degrees - width + 1, domain, linearized=influence,
+                             _taylor_curves=curves)
 
 
 def svycoxme_replicates(

@@ -123,7 +123,7 @@ def crossed_survey_fits():
     psu = np.column_stack((site_code, metadata["patient"]))
     fpc = np.column_stack((7 / np.asarray(metadata["psu_total"]), 18 / np.asarray(metadata["person_total"])))
     taylor = svycoxme(*args, weight, psu=psu, strata=metadata["sample_stratum"], fpc=fpc,
-                       subset=metadata["in_domain"], **options)
+                       subset=metadata["in_domain"], keep_prediction_data=True, **options)
     repweights = np.asarray(CROSSED["factors"]) * weight[:, None]
     design = svrepdesign(repweights, weight, type="other", combined_weights=True, mse=True,
                          scale=CROSSED["scale"], rscales=CROSSED["rscales"])
@@ -139,6 +139,7 @@ def _check_crossed(fit, reference, method):
     if method == "taylor":
         assert fit.design_df == expected["design_df"]
         np.testing.assert_array_equal(fit.included, reference["design"]["in_domain"])
+        _check_curves(fit, expected["prediction"])
         np.testing.assert_allclose(fit.linearized, expected["linearized"], atol=1e-8, rtol=0)
         np.testing.assert_allclose(fit.fit.covariance, expected["naive_covariance"], atol=1e-8, rtol=0)
         np.testing.assert_allclose(fit.fit.random_effects, expected["random"], atol=1e-8, rtol=0)
@@ -327,3 +328,29 @@ def test_replicate_curve_omitted_cluster(fits):
     marginal = fit.predict_marginal_survival([0, 2], [[.2, .4]], random_variance=.65)
     assert marginal.survival_se[0, 0] == 0 < marginal.survival_se[0, 1]
     assert marginal.lower[0, 1] < marginal.survival[0, 1] < marginal.upper[0, 1]
+
+
+@pytest.mark.parametrize("rescale", [False, True])
+def test_taylor_curve_efron_weight_derivatives(rescale):
+    data = EXPECTED["data"]
+    x = np.column_stack((data["x"], data["z"]))
+    sample = np.asarray(data["sample_weight"])
+    units = np.arange(len(x)) % 7
+
+    def predict(weights, retain):
+        model = svycoxme(data["stop"], data["event"], x, data["site"], weights,
+                         start=data["start"], case_weights=data["analytic_weight"], kernel_scales=[.8],
+                         rescale=rescale, psu=units, offset=data["known_offset"], model_strata=data["cohort"],
+                         ties="efron", keep_prediction_data=retain)
+        return model.predict_survival([5, 0, 2, 5], x[:2], cluster=data["site"][:2], strata=["north", "south"],
+                                      entry=[1, .4], confidence_level=.90 if retain else None)
+
+    predicted = predict(sample, True)
+    gradients = []
+    for unit in np.unique(units):
+        step = 1e-4 * (units == unit)
+        above = predict(sample * (1 + step), False)
+        below = predict(sample * (1 - step), False)
+        gradients.append((above.cumulative_hazard - below.cumulative_hazard) / 2e-4)
+    expected = np.std(gradients, axis=0, ddof=1) * np.sqrt(len(gradients))
+    np.testing.assert_allclose(predicted.cumulative_hazard_se, expected, atol=1e-7, rtol=0)

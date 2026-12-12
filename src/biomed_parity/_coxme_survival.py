@@ -130,7 +130,7 @@ def _interval_log_hazard(after, before):
     return increment
 
 
-def _predict_survival(fit, times, covariates, cluster, random_design, strata, offset, entry, level):
+def _predict_survival(fit, times, covariates, cluster, random_design, strata, offset, entry, level, *, interval_fn=_curve_intervals):
     if cluster is not None and random_design is not None:
         raise ValueError("cluster and random_design are alternative descriptions of the random contributions")
     grid, x, eta, codes, left = _profiles(fit, times, covariates, strata, offset, entry)
@@ -159,7 +159,7 @@ def _predict_survival(fit, times, covariates, cluster, random_design, strata, of
         z = np.zeros((size, len(fit.random_effects)))
         if random_codes is not None:
             z[np.arange(size), random_codes] = 1.
-    intervals = _curve_intervals(fit, grid, codes, left, np.column_stack((x, z)),
+    intervals = interval_fn(fit, grid, codes, left, np.column_stack((x, z)),
                                  log_baseline, log_hazard, level)
     return CoxCovariancePrediction(grid, survival, cumulative, eta, *intervals)
 
@@ -281,7 +281,7 @@ def _marginal_curve(log_before, log_increment, variance, order, intervals):
 
 
 def _predict_marginal_survival(fit, times, covariates, variance, cluster, random_design, strata, offset, entry,
-                               order, level):
+                               order, level, *, interval_fn=_curve_intervals):
     if sum(value is not None for value in (variance, cluster, random_design)) != 1:
         raise ValueError("provide exactly one of random_variance, cluster or random_design")
     if not isinstance(order, Integral) or isinstance(order, (bool, np.bool_)) or order < 1:
@@ -325,5 +325,5 @@ def _predict_marginal_survival(fit, times, covariates, variance, cluster, random
     if level is None:
         return CoxCovariancePrediction(grid, survival, cumulative, eta)
     design = np.column_stack((x, np.zeros((size, len(fit.random_effects)))))
-    intervals = _curve_intervals(fit, grid, codes, left, design, log_baseline, log_hazard, level, (post, pre))
+    intervals = interval_fn(fit, grid, codes, left, design, log_baseline, log_hazard, level, (post, pre))
     return CoxCovariancePrediction(grid, survival, cumulative, eta, *intervals)

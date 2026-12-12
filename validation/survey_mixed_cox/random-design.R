@@ -101,6 +101,31 @@ replicate$prediction <- list(rows = profiles, times = times, entry = entry,
                              conditional = summarize_curve("conditional", TRUE),
                              marginal = summarize_curve("marginal", TRUE),
                              mean_centered = summarize_curve("conditional", FALSE))
+# Differentiate an independent R refit at fixed covariance scales for
+# every in-domain sampling weight. Use the original two-stage design.
+domain_weights <- data$sample_weight * data$in_domain
+domain_curves <- function(weights) {
+    curves(weights / mean(weights[data$in_domain]))
+}
+base_curves <- domain_curves(domain_weights)
+delta <- 1e-4
+gradient <- t(vapply(which(data$in_domain), function(j) {
+    step <- numeric(nrow(data))
+    step[j] <- delta * domain_weights[j]
+    (unlist(domain_curves(domain_weights + step)) - unlist(domain_curves(domain_weights - step))) / (2 * delta)
+}, numeric(2 * length(times) * length(profiles))))
+V <- survey::svyrecvar(gradient, domain$cluster, domain$strata, domain$fpc)
+se <- matrix(sqrt(diag(V)), nrow = length(profiles))
+taylor$prediction <- list(rows = profiles, times = times, entry = entry)
+for (type in names(base_curves)) {
+    C <- base_curves[[type]]
+    cols <- seq_along(times) + if (type == "conditional") 0 else length(times)
+    hazard_se <- se[, cols]
+    radius <- ifelse(C > 0, qnorm(.95) * hazard_se / C, 0)
+    taylor$prediction[[type]] <- list(cumulative_hazard = C, survival_se = exp(-C) * hazard_se,
+                                     cumulative_hazard_se = hazard_se,
+                                     lower = exp(-C * exp(radius)), upper = exp(-C * exp(-radius)))
+}
 columns <- c("patient", "sample_stratum", "psu_total", "person_total", "sample_weight", "in_domain")
 cat(jsonlite::toJSON(list(R = as.character(getRversion()), survey = as.character(packageVersion("survey")),
     svycoxme = as.character(packageVersion("svycoxme")), design = as.list(data[columns]), kernel_scales = variance,

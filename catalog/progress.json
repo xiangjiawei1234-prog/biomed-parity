@@ -403,6 +403,7 @@
       "covered": [
         "高斯混合 Cox 的多阶段 Taylor 抽样协方差、域、有限总体修正与附加病例权重",
         "两种重复权重归一化、合并及非合并权重、零权重剔除和逐列重拟合",
+        "多阶段 Taylor 条件与边际生存区间，含联合得分、分层基线、抽样权重归一化及入组时间",
         "重复权重下条件及边际生存的逐点区间，含全样本中心和复制均值中心",
         "分层基线和相关簇随机截距的独立 R 残差与方差对照",
         "已知对数风险偏移量进入 Taylor 影响量及重复权重重拟合",
@@ -412,7 +413,7 @@
         "Brewer PPS 近似，含逐单位边际纳入概率、PSU 内再抽样、首阶段和完整递归方差"
       ],
       "evidence": ["docs/methods/survey-mixed-cox.md", "validation/survey_mixed_cox/README.md", "validation/survey_mixed_cox/expected.json", "validation/survey_mixed_cox/expected-random-design.json", "validation/survey_mixed_cox/expected-two-phase.json", "validation/survey_mixed_cox/expected-pps.json"],
-      "remaining": ["其他 PPS 近似法、更复杂的两相抽样及缺失记录规则", "Taylor 线性化、两相及 PPS 抽样下的条件与边际预测区间"]
+      "remaining": ["其他 PPS 近似法、更复杂的两相抽样及缺失记录规则", "两相及精确 PPS 抽样下的条件与边际预测区间"]
     },
     "mice-multiple-imputation": {
       "status": "native_validated",

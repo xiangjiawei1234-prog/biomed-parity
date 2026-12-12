@@ -19,13 +19,29 @@ Taylor 与重复权重入口都支持 `offset=`，按原设计行传入已知对
 
 两个入口都可用 `cluster=None` 和 `random_design=` 指定随机斜率或交叉效应。`random_effect_ids` 标记设计列，`covariance_kernels` 按设计列排列。亚总体与重复权重只筛选设计行，保留完整核矩阵以维持各随机效应间的相关性。 [显式随机设计](coxme-covariance.md#相关斜率与交叉效应) · [复杂抽样对照](../../validation/survey_mixed_cox/random-design.R)
 
+## Taylor 生存区间
+
+向 `svycoxme` 传入 `keep_prediction_data=True`，再调用 `result.predict_survival` 或 `result.predict_marginal_survival`。参数与下文重复权重示例相同。模型有分层时，在 `strata` 中传入原始模型分层标签。保存的风险集和联合得分会增加内存开销。
+
+对每条记录的抽样权重取对数并求导。权重归一化时同时计入分母变化。预测使用固定系数与随机效应的联合信息逆矩阵、直接基线跳跃导数和入组前后共用风险的影响量。抽样方差按原始多阶段设计递归汇总。生存标准误由累计风险标准误乘以生存概率得到，区间使用累计风险对数上的正态近似。计算时固定核尺度，因此未包含其估计误差。返回的固定系数协方差仍按 `svycoxme` 的得分残差口径计算。
+
+[R 参考](../../validation/survey_mixed_cox/random-design.R) 对亚总体内每行抽样权重分别向上和向下扰动，重新归一化和拟合，再用 `svyrecvar` 汇总数值导数。另以 Efron 并列事件检验额外病例权重和不同基线分层的整簇数值导数。
+
 ## 重复权重
 
 已有发布权重表时，先用 `svrepdesign` 构建设计，再调用 `svycoxme_replicates(stop, event, design_matrix, hospital, replicate_design)`。每列重复权重都重拟合模型并排除权重为零的行。结果保留 `replicate_estimates` 和方差中心 `variance_center`。
 
 R 1.0.0 的重复权重入口默认将全样本权重归一到和为 1。指定 `rescale=None` 时归一到均值为 1。合并权重的各列共用第一列的均值归一化，非合并权重先乘全样本权重。混合模型的方差参数和固定系数会随这一归一化变化。Python 另接受 `rescale=False` 使用原始权重。 [抽样重复权重方法](survey-replicates.md) · [R 参考及源代码核验](../../validation/survey_mixed_cox/README.md)
 
-### 重复权重生存区间
+### Taylor 生存区间
+
+向 `svycoxme` 传入 `keep_prediction_data=True`，再调用 `result.predict_survival` 或 `result.predict_marginal_survival`。参数与下文重复权重示例相同。模型有分层时，在 `strata` 中传入原始模型分层标签。保存的风险集和联合得分会增加内存开销。
+
+对每条记录的抽样权重取对数并求导。权重归一化时同时计入分母变化。预测使用固定系数与随机效应的联合信息逆矩阵、直接基线跳跃导数和入组前后共用风险的影响量。抽样方差按原始多阶段设计递归汇总。生存标准误由累计风险标准误乘以生存概率得到，区间使用累计风险对数上的正态近似。计算时固定核尺度，因此未包含其估计误差。返回的固定系数协方差仍按 `svycoxme` 的得分残差口径计算。
+
+[R 参考](../../validation/survey_mixed_cox/random-design.R) 对亚总体内每行抽样权重分别向上和向下扰动，重新归一化和拟合，再用 `svyrecvar` 汇总数值导数。另以 Efron 并列事件检验额外病例权重和不同基线分层的整簇数值导数。
+
+## 重复权重生存区间
 
 ```python
 fit = svycoxme_replicates(
@@ -40,7 +56,7 @@ population = fit.predict_marginal_survival(
 
 `keep_fits=True` 保留每个成功的复制拟合，会增加内存用量。每次复制都重新预测，含其基线、固定系数、随机效应和自由估计的核尺度。指定 `random_variance` 时所有复制都使用这个给定值。结果的 `survival_se` 和 `cumulative_hazard_se` 分别来自生存率与累计风险的复制方差。方差按设计使用全样本或有效复制均值作中心，`lower` 和 `upper` 采用累计风险对数上的正态近似，默认 95%。只需点估计时可省略保留选项并指定 `confidence_level=None`。
 
-若模型按簇标签拟合且复制删除了目标簇，无法直接获得该簇的条件预测。显式随机设计应在所有复制中使用同一组列。无重复权重的模型暂不提供这种区间。调用内层 `fit.fit` 的预测方法得到的是模型方差口径。[R 复制方差对照](../../validation/survey_mixed_cox/random-design.R)
+若模型按簇标签拟合且复制删除了目标簇，无法直接获得该簇的条件预测。显式随机设计应在所有复制中使用同一组列。调用内层 `fit.fit` 的预测方法得到的是模型方差口径。[R 复制方差对照](../../validation/survey_mixed_cox/random-design.R)
 
 ## 两相抽样
 
