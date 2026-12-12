@@ -3,6 +3,15 @@
   "package_version": "8.2.1",
   "results": {
     "additive-spline-ols": {
+      "pages": [
+        [2, 1, 0],
+        [2, 1, 0],
+        [2, 1]
+      ],
+      "separate": [
+        [4, 3, 2, 1],
+        [4, 3, 2]
+      ],
       "axes": [
         {
           "predictor": "age",
@@ -41,6 +50,15 @@
       "linear_confidence": null
     },
     "factor-interaction-logistic": {
+      "pages": [
+        [2, 1, 0.3],
+        [2, 1, 0],
+        [2, 1]
+      ],
+      "separate": [
+        [4, 3, 2.3, 1.3],
+        [4, 3, 2]
+      ],
       "axes": [
         {
           "predictor": "age",
@@ -79,6 +97,15 @@
       "linear_confidence": null
     },
     "automatic-spline-ols": {
+      "pages": [
+        [2, 1, 0],
+        [2, 1, 0],
+        [2, 1]
+      ],
+      "separate": [
+        [4, 3, 2, 1],
+        [4, 3, 2]
+      ],
       "axes": [
         {
           "predictor": "age",
@@ -203,6 +230,15 @@
       }
     },
     "automatic-factor-interaction": {
+      "pages": [
+        [2, 1, 0.3],
+        [2, 1, 0],
+        [2, 1]
+      ],
+      "separate": [
+        [4, 3, 2.3, 1.3],
+        [4, 3, 2]
+      ],
       "axes": [
         {
           "predictor": "age",

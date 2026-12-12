@@ -41,6 +41,18 @@ figure, axes = plot_nomogram(scale, predictor_labels={"age": "Age", "arm": "Arm"
 figure.savefig("nomogram.pdf", bbox_inches="tight")
 ```
 
+## 分页绘图
+
+```python
+from biomed_parity.nomogram_plot import plot_nomogram_pages
+
+pages = plot_nomogram_pages(score, naxes=5, total_sep_page=True)
+for index, (figure, ax) in enumerate(pages, 1):
+    figure.savefig(f"nomogram-{index}.pdf", bbox_inches="tight")
+```
+
+`naxes` 至少为 2，包含页首的分值轴。预测项跨页时重复分值轴。相同预测变量的后续交互行默认占 0.7 行，可用 `ia_space` 调整。`total_sep_page=True` 让总分另起一页。各页沿用完整图的分值换算和水平范围。[R 绘图坐标核对](../../validation/nomogram/oracle.R)
+
 ## 模型置信区间
 
 向 `nomogram` 传入系数 `covariance=` 即可计算正态区间，`confidence_levels` 默认取 70% 和 90%。预测变量轴的区间以各刻度所在的完整设计行计算标准误，再换算为分值。线性轴的 `confidence_linear="representative"` 按最多十组的预测分布取组内均值与标准误中位数，`"all"` 保留逐行模型值。结果提供各级区间上下限，绘图可用 `show_confidence=False` 隐藏区间。R 对照涵盖 OLS 的代表性分组和 logistic 的逐行区间。分页、重采样区间和其他 `plot.nomogram` 图形选项仍待扩展。 [R 参考脚本](../../validation/nomogram/oracle.R)

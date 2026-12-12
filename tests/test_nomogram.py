@@ -9,7 +9,7 @@ from scipy.special import expit
 
 from biomed_parity.calibration import _logistic_fit
 from biomed_parity.nomogram import NomogramTerm, _pretty_ticks, nomogram
-from biomed_parity.nomogram_plot import plot_nomogram
+from biomed_parity.nomogram_plot import _page_layout, plot_nomogram, plot_nomogram_pages
 from biomed_parity.rms_prediction import datadist
 from biomed_parity.splines import fit_restricted_cubic_spline
 
@@ -84,6 +84,10 @@ def _compare_confidence(native, reference):
 
 def _compare(case, reference):
     result, design, beta = _fit(case)
+    for count, separate, key in ((3, False, "pages"), (5, True, "separate")):
+        pages = _page_layout(result, count, separate)
+        for page, expected in zip(pages, reference[key], strict=True):
+            np.testing.assert_allclose([y for _, y in page], expected, atol=1e-13)
     assert len(result.predictor_axes) == len(reference["axes"])
     for native, expected in zip(result.predictor_axes, reference["axes"], strict=True):
         assert native.predictor == expected["predictor"]
@@ -227,3 +231,22 @@ def test_nomogram_plot_draws_confidence_bounds_on_the_correct_scale():
         assert any("70%, 90%" in artist.get_text() for artist in ax.texts)
     finally:
         plt.close(figure)
+
+
+def test_paginated_nomogram_preserves_scale_and_headers():
+    pytest.importorskip("matplotlib").use("Agg")
+    from matplotlib import pyplot as plt
+
+    model, _, _ = _fit(CASES[-1])
+    pages = plot_nomogram_pages(model, naxes=3)
+    try:
+        assert len(pages) == 3
+        for figure, ax in pages:
+            figure.canvas.draw()
+            np.testing.assert_allclose(ax.get_xlim(), pages[0][1].get_xlim())
+        labels = [[t.get_text() for t in ax.texts if t.get_ha() == "right"] for _, ax in pages]
+        assert labels == [["Points", "age (arm=control)", "age (arm=therapy)"],
+                          ["Points", "z", "Total Points"], ["Linear Predictor", "outcome"]]
+    finally:
+        for figure, _ in pages:
+            plt.close(figure)

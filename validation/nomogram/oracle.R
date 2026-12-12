@@ -16,6 +16,25 @@ dd <- datadist(data[c("age", "arm", "z")])
 options(datadist = dd)
 knots <- c(-4, -1, 1.5, 4)
 
+page_layout <- function(axes, count, separate) {
+    draw <- getS3method("plot", "nomogram")
+    scope <- new.env(parent = environment(draw))
+    environment(draw) <- scope
+    pages <- list()
+    scope$plot <- function(...) {
+        pages[[length(pages) + 1L]] <<- numeric()
+        graphics::plot(...)
+    }
+    scope$text <- function(x, y, ...) {
+        if (length(x) == 1 && x < 0) pages[[length(pages)]] <<- c(pages[[length(pages)]], y)
+        graphics::text(x, y, ...)
+    }
+    grDevices::pdf(NULL)
+    on.exit(grDevices::dev.off())
+    draw(axes, naxes = count, total.sep.page = separate)
+    lapply(pages, I)
+}
+
 evaluate <- function(case) {
     additive <- case$model == "ols"
     fit <- if (additive) {
@@ -48,7 +67,8 @@ evaluate <- function(case) {
              effects = I(axis$Xbeta), points = I(axis$points),
              confidence = summarize_confidence(axis$points, axis$se.fit * info$sc))
     })
-    list(axes = unname(details), scale = info$sc, zero = info$Intercept,
+    list(pages = page_layout(axes, 3, FALSE), separate = page_layout(axes, 5, TRUE),
+         axes = unname(details), scale = info$sc, zero = info$Intercept,
          score_ticks = I(pretty(c(0, case$max_points), n = info$nint)),
          lp_points = I(axes$lp$x), lp_ticks = I(axes$lp$x.real), total_ticks = I(axes$total.points$x),
          outcome_label = I(axes$outcome$x.real),
