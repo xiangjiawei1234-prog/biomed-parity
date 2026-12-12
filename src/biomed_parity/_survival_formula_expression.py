@@ -17,11 +17,11 @@ _COLUMN_TERM = re.compile(_COLUMN)
 _EXPRESSION_TOKEN = re.compile(
     rf'''(?P<string>"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')'''
     rf"|(?P<number>\d+(?:\.\d*)?(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?)"
-    rf"|(?P<name>{_COLUMN})|(?P<operator>%in%|%ia%|!=|[|&!^%])"
+    rf"|(?P<name>{_COLUMN})|(?P<operator>%in%|%ia%|!=|//|[|&!^%:])"
 )
 _PRINTED_TOKEN = re.compile(
     r'''(?P<string>"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|variable_\d+|\b(?:and|or|not)\b|'''
-    r"(?P<compact> (?:\*\*|/|@|%) )|(?P<keyword>(?<![!=<>])=(?!=))"
+    r"(?P<compact> (?:\*\*|//|/|@|%) )|(?P<keyword>(?<![!=<>])=(?!=))"
 )
 _CONSTANTS = {
     "TRUE": True, "FALSE": False, "Inf": np.inf, "NaN": np.nan,
@@ -29,7 +29,7 @@ _CONSTANTS = {
     "NA_real_": np.nan, "NA_character_": np.ma.array("", mask=True),
     "NULL": np.empty(0, dtype=bool),
 }
-_OPERATORS = {"&": " and ", "|": " or ", "!": " not ", "^": "**", "%ia%": " @ ", "%in%": " % "}
+_OPERATORS = {"&": " and ", "|": " or ", "!": " not ", "^": "**", "%ia%": " @ ", "%in%": " % ", ":": " // "}
 _ARITHMETIC = {
     ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
     ast.Div: operator.truediv, ast.Pow: operator.pow,
@@ -51,10 +51,11 @@ def _column_name(term):
     return term.strip("`")
 
 
-def _membership_precedence(text):
-    # Python's % shares precedence with multiplication. Group the original
-    # special-operator terms before Python parses the translated expression.
+def _special_precedence(text, operator):
+    # R sequences bind more tightly than membership, both above multiplication.
     weak = {"*", "/", "<", ">", "<=", ">=", "==", "!=", "not", "and", "or", ",", "="}
+    if operator == "//":
+        weak.update(("%", "@"))
     tokens = (token.string for token in tokenize.generate_tokens(StringIO(text).readline)
               if token.string.strip() and token.type != tokenize.COMMENT)
 
@@ -65,7 +66,7 @@ def _membership_precedence(text):
         def finish_term():
             if term:
                 expression = " ".join(term)
-                output.append(f"({expression})" if "%" in term else expression)
+                output.append(f"({expression})" if operator in term else expression)
                 term.clear()
 
         for token in tokens:
@@ -80,7 +81,7 @@ def _membership_precedence(text):
                 operand = False
             else:
                 term.append(token)
-                operand = token not in ("+", "-", "**", "%", "@")
+                operand = token not in ("+", "-", "**", "%", "@", "//")
         finish_term()
         return " ".join(output)
 
@@ -89,30 +90,31 @@ def _membership_precedence(text):
 
 def _compile_expression(text):
     names = {}
-    membership = False
+    operators_used = set()
 
     def translate(token):
-        nonlocal membership
         original = token[0]
         if token.lastgroup == "name":
             alias = f"variable_{len(names)}"
             names[alias] = original
             return alias
         if token.lastgroup == "operator":
-            if original == "%":
+            if original in ("%", "//"):
                 raise ValueError("unsupported special operator in formula expression")
-            membership |= original == "%in%"
+            operators_used.add(original)
             return _OPERATORS.get(original, original)
         return original
 
     translated = _EXPRESSION_TOKEN.sub(translate, text).strip()
     try:
-        if membership:
-            translated = _membership_precedence(translated)
+        for special in (":", "%in%"):
+            if special in operators_used:
+                translated = _special_precedence(translated, _OPERATORS[special].strip())
         tree = ast.parse(translated, mode="eval").body
     except (SyntaxError, ValueError, tokenize.TokenError) as error:
         raise ValueError(f"invalid expression {text!r}; use column names or supported formula transformations") from error
-    operators = {"and": "&", "or": "|", "not": "!", " ** ": "^", " / ": "/", " @ ": " %ia% ", " % ": " %in% "}
+    operators = {"and": "&", "or": "|", "not": "!", " ** ": "^", " / ": "/", " // ": ":",
+                 " @ ": " %ia% ", " % ": " %in% "}
 
     def display(token):
         if token.lastgroup == "string":
@@ -207,6 +209,14 @@ def _evaluate_expression(node, names, read, functions=None):
                                  evaluate(node.left).astype(float), evaluate(node.right).astype(float))
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod):
         return _membership(evaluate(node.left), evaluate(node.right))
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.FloorDiv):
+        bounds = [evaluate(node.left), evaluate(node.right)]
+        if any(value.size != 1 or value.dtype.kind not in "buif" or np.ma.is_masked(value)
+               or not np.isfinite(value.item()) for value in bounds):
+            raise ValueError("sequence endpoints must be finite numeric scalars")
+        start, stop = (float(value.item()) for value in bounds)
+        count = int(abs(stop - start) + 1e-7) + 1
+        return _masked_result(start + (1 if stop >= start else -1) * np.arange(count))
     if isinstance(node, ast.Compare) and len(node.ops) == 1 and type(node.ops[0]) in _COMPARISONS:
         return _apply_expression(_COMPARISONS[type(node.ops[0])], evaluate(node.left), evaluate(node.comparators[0]))
     if isinstance(node, ast.UnaryOp) and type(node.op) in (ast.Not, ast.UAdd, ast.USub):

@@ -36,5 +36,8 @@
   {"id":"membership_group_missing", "formula":"Surv(t, event) ~ I(block %in% c(2, NA)) + strata(hospital)", "rho":0.5},
   {"id":"membership_character_subset", "formula":"Surv(t, event) ~ arm", "subset_expression":"eligible & block %in% c('2', NA_character_)"},
   {"id":"membership_precedence_subset", "formula":"Surv(t, event) ~ arm", "subset_expression":"!hospital %in% c('South') & 2 * block %in% c(2) == 2"},
-  {"id":"membership_nested_logical_subset", "formula":"Surv(t, event) ~ arm + strata(hospital)", "subset_expression":"ifelse(eligible, (block %in% NULL) | block %in% c(10, NA), !event %in% 1)"}
+  {"id":"membership_nested_logical_subset", "formula":"Surv(t, event) ~ arm + strata(hospital)", "subset_expression":"ifelse(eligible, (block %in% NULL) | block %in% c(10, NA), !event %in% 1)"},
+  {"id":"ascending_sequence_subset", "formula":"Surv(t, event) ~ arm", "subset_expression":"individual %in% 3:9"},
+  {"id":"descending_sequence_subset", "formula":"Surv(t, event) ~ arm + strata(hospital)", "subset_expression":"!individual %in% c(9:5, 2)"},
+  {"id":"sequence_cut_strata", "formula":"Surv(t, event) ~ arm + strata(cut(individual, breaks=3 * 0:4, include.lowest=TRUE))"}
 ]
