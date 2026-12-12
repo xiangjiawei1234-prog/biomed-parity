@@ -2,7 +2,7 @@
 
 ## 功能与接口
 
-`validate_logistic(x, y, *, weights=None, bootstrap_indices=None, n_resamples=None, seed=None, emax_limits=(0, 1), confidence=0.95)` 用普通 bootstrap 量化未惩罚二元 logistic 回归的内部验证偏差。默认行为对应 `rms::validate` 对 `lrm` 模型使用 `method="boot"` 与 `bw=FALSE` 的路径。传入 `weights` 可进行病例加权验证。 [rms::validate.lrm](https://search.r-project.org/CRAN/refmans/rms/html/validate.lrm.html) [Bootstrap 验证方法](https://hbiostat.org/rmsc/validate)
+`validate_logistic(x, y, *, weights=None, cluster=None, weight_type="case", bootstrap_indices=None, n_resamples=None, seed=None, emax_limits=(0, 1), confidence=0.95)` 用普通 bootstrap 量化未惩罚二元 logistic 回归的内部验证偏差。默认行为对应 `rms::validate` 对 `lrm` 模型使用 `method="boot"` 与 `bw=FALSE` 的路径。传入 `weights` 可进行病例加权验证。 [rms::validate.lrm](https://search.r-project.org/CRAN/refmans/rms/html/validate.lrm.html) [Bootstrap 验证方法](https://hbiostat.org/rmsc/validate)
 
 ```python
 from biomed_parity.calibration import validate_logistic
@@ -58,3 +58,5 @@ R_LIBS_USER="$PWD/.r-lib" .venv/bin/python validation/calibration/verify.py
 ## 兼容范围
 
 普通 bootstrap 要求可识别的二元模型。预测变量完全或准完全分离、正权重样本缺少一类结局、样本设计矩阵奇异或校准重拟合失败时，Python 记录失败索引并跳过该次重采样。原模型无法拟合或所有重采样均失败时，抛出明确异常。惩罚、固定偏置项、按簇或按组采样、逐步筛选、序数模型、交叉验证、.632 bootstrap、外部验证和绘图属于后续范围。固定偏置项需要单独定义校准斜率的估计目标和似然指标的基准模型。 [statsmodels Logit](https://www.statsmodels.org/stable/generated/statsmodels.discrete.discrete_model.Logit.html) [scikit-learn 校准](https://scikit-learn.org/stable/modules/calibration.html)
+
+权重类型与整群抽样行号的解释见[病例权重与整群重抽样](rms-backward-validation.md#病例权重与整群重抽样)。

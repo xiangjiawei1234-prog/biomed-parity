@@ -8,9 +8,10 @@ from numpy.typing import ArrayLike, NDArray
 
 from .calibration import (
     LogisticValidationResult,
+    _frequency_mode,
     _logistic_fit,
     _performance,
-    _resamples,
+    _validation_resamples,
     _validation_inputs,
     _validation_summary,
 )
@@ -33,6 +34,9 @@ def validate_logistic_backward(
     y: ArrayLike,
     terms: Mapping[str, Sequence[int]],
     *,
+    weights: ArrayLike | None = None,
+    cluster: ArrayLike | None = None,
+    weight_type: str = "case",
     rule: str = "aic",
     type: str = "residual",
     sls: float = 0.05,
@@ -49,36 +53,44 @@ def validate_logistic_backward(
     ``terms`` maps names to zero-based slope columns in ``x``. The design
     excludes the intercept, and unassigned columns stay in every model.
     The apparent fit and every bootstrap fit perform selection separately.
+    Case weights follow rows through selection, refitting, and scoring.
+    Integer frequency weights count same-row copies in Gini denominators.
+    With cluster, bootstrap_indices addresses sorted cluster labels.
     ``bootstrap_kept`` follows the order of the successful resamples.
     """
-    x, y, _, grid = _validation_inputs(x, y, None, emax_limits, confidence)
+    x, y, weights, grid = _validation_inputs(x, y, weights, emax_limits, confidence)
     if not isinstance(terms, Mapping) or not terms:
         raise ValueError("terms must provide at least one named group of slope columns")
     groups = {name: columns + 1 for name, columns in _term_indices(terms, x.shape[1]).items()}
-    indices = _resamples(len(y), bootstrap_indices, n_resamples, seed)
+    frequency = _frequency_mode(weight_type, weights)
+    indices = _validation_resamples(len(y), cluster, bootstrap_indices, n_resamples, seed)
     selection_options = dict(rule=rule, type=type, sls=sls, aics=aics, force=force)
 
     def select_and_refit(rows):
         outcome = y[rows]
         if outcome.min() == outcome.max():
             raise np.linalg.LinAlgError("the sample must contain both response classes")
-        full = fit_penalized_logistic(x[rows], outcome)
+        sampled = None if weights is None else weights[rows]
+        full = fit_penalized_logistic(x[rows], outcome, weights=sampled)
         selection = fast_backward(full.coefficients, full.covariance, groups, **selection_options)
         columns = selection.kept_indices[selection.kept_indices > 0] - 1
         design = x[:, columns]
-        coefficients = _logistic_fit(design[rows], outcome)
+        coefficients = _logistic_fit(design[rows], outcome, sampled)
         lp = coefficients[0] + np.einsum("ij,j->i", design, coefficients[1:])
         return selection, lp, not len(columns)
 
     original_selection, original_lp, null_model = select_and_refit(slice(None))
-    original = _performance(y, original_lp, grid, apparent=True, null_model=null_model)
+    original = _performance(y, original_lp, grid, apparent=True, null_model=null_model, weights=weights,
+                            frequency=frequency)
     training, test, kept, failures = [], [], [], []
     for i, rows in enumerate(indices):
         try:
             selection, lp, null_model = select_and_refit(rows)
-            train = _performance(y[rows], lp[rows], grid, apparent=True, null_model=null_model)
-            held_out = _performance(y, lp, grid, apparent=False, null_model=null_model)
-        except ValueError:
+            train = _performance(y[rows], lp[rows], grid, apparent=True, null_model=null_model,
+                                 weights=None if weights is None else weights[rows], frequency=frequency)
+            held_out = _performance(y, lp, grid, apparent=False, null_model=null_model, weights=weights,
+                            frequency=frequency)
+        except (ValueError, np.linalg.LinAlgError):
             failures.append(i)
             continue
         training.append(train)

@@ -20,7 +20,8 @@ def _verify(case):
     options = {key: spec[key] for key in ("rule", "type", "sls", "aics", "force", "emax_limits", "confidence")
                if key in spec}
     result = validate_logistic_backward(case["x"], case["y"], case["terms"],
-                                       bootstrap_indices=case["bootstrap_indices"], **options)
+                                       bootstrap_indices=case["bootstrap_indices"], weights=case.get("weights"),
+                                       cluster=case.get("cluster"), weight_type="frequency", **options)
     assert result.term_names == tuple(case["terms"])
     assert result.original_selection.kept_terms == tuple(case["original_kept"])
     np.testing.assert_array_equal(result.bootstrap_kept, case["bootstrap_kept"])
@@ -75,3 +76,22 @@ def test_all_null_draws_contribute_only_defined_metrics():
         assert np.isnan(getattr(scores, field)[undefined]).all()
     np.testing.assert_array_equal(scores.counts, [3, 3, 0, 0, 0, 3, 3, 3, 3, 3, 3])
     assert scores.failed_replicates == ()
+
+
+@pytest.mark.parametrize("weight_type", ["case", "frequency"])
+def test_weighted_cluster_draws_use_whole_units(weight_type):
+    case = CASES[-1]
+    cluster = np.asarray(case["cluster"])
+    w = np.asarray(case["weights"], dtype=float)
+    if weight_type == "case":
+        w = w * .75
+    options = dict(cluster=cluster, weights=w, seed=839, n_resamples=6, weight_type=weight_type)
+    ordinary = validate_logistic(case["x"], case["y"], **options)
+    selected = validate_logistic_backward(case["x"], case["y"], case["terms"], aics=-1e9, **options)
+    for key in ("original", "training", "test", "corrected", "lower", "upper"):
+        np.testing.assert_allclose(getattr(ordinary, key), getattr(selected.validation, key), atol=1e-12, rtol=0)
+    assert not ordinary.failed_replicates
+    with pytest.raises(ValueError, match="integer counts"):
+        validate_logistic(case["x"], case["y"], weights=w + .1, weight_type="frequency")
+    with pytest.raises(ValueError, match="two clusters"):
+        validate_logistic(case["x"], case["y"], cluster=np.ones_like(w))

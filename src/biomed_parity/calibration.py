@@ -13,6 +13,7 @@ from scipy.stats import rankdata
 from ._logistic import _deviance, _fit_coefficients
 from ._lowess import _lowess
 from .rms_logistic import _case_weights
+from ._survival_inputs import _encode_labels
 
 _METRICS = ("Dxy", "R2", "Intercept", "Slope", "Emax", "D", "U", "Q", "B", "g", "gp")
 
@@ -94,7 +95,7 @@ def _weighted_rank_statistics(y, score, weights):
     return auc, g, gp
 
 
-def _performance(y, lp, emax_grid, *, apparent, weights=None, null_model=False):
+def _performance(y, lp, emax_grid, *, apparent, weights=None, null_model=False, frequency=False):
     if weights is None:
         n = len(y)
         correction = 1.0
@@ -151,6 +152,11 @@ def _performance(y, lp, emax_grid, *, apparent, weights=None, null_model=False):
         g, gp = _gini_difference(calibrated), _gini_difference(expit(calibrated))
     else:
         auc, g, gp = _weighted_rank_statistics(y, calibrated, weights)
+        if frequency:
+            # Copies of the same row are distinct people with zero pairwise gap.
+            ratio = (1 - np.dot(weights, weights)) / (1 - correction)
+            g *= ratio
+            gp *= ratio
     lr = null_deviance - deviance
     r2 = np.expm1(-lr / n) / np.expm1(-null_deviance / n)
     discrimination = (lr - correction) / n
@@ -174,6 +180,26 @@ def _resamples(n, supplied, count, seed):
     if indices.dtype.kind not in "iu" or np.any(indices < 0) or np.any(indices >= n):
         raise ValueError("bootstrap_indices must contain zero-based integer row indices")
     return indices
+
+
+def _frequency_mode(weight_type, weights):
+    if weight_type not in ("case", "frequency"):
+        raise ValueError("weight_type must be case or frequency")
+    if weight_type == "frequency" and weights is not None and np.any(weights != np.floor(weights)):
+        raise ValueError("frequency weights must be integer counts")
+    return weight_type == "frequency"
+
+
+def _validation_resamples(n, cluster, supplied, count, seed):
+    if cluster is None:
+        return _resamples(n, supplied, count, seed)
+    labels, code = _encode_labels(cluster, None, n, "cluster")
+    if len(labels) < 2:
+        raise ValueError("cluster bootstrap requires at least two clusters")
+    indices = _resamples(len(labels), supplied, count, seed)
+    order = np.argsort(code, kind="stable")
+    members = np.split(order, np.cumsum(np.bincount(code))[:-1])
+    return (np.concatenate([members[i] for i in sample]) for sample in indices)
 
 
 def _intervals(training, test, corrected, confidence):
@@ -255,6 +281,8 @@ def validate_logistic(
     y: ArrayLike,
     *,
     weights: ArrayLike | None = None,
+    cluster: ArrayLike | None = None,
+    weight_type: Literal["case", "frequency"] = "case",
     bootstrap_indices: ArrayLike | None = None,
     n_resamples: int | None = None,
     seed: int | np.random.Generator | None = None,
@@ -268,13 +296,16 @@ def validate_logistic(
     replicate is fitted on its sampled rows and evaluated on both that
     sample and on the original data. Case weights travel with every sampled
     row and are used for all fits and metrics. Draws still sample row indices
-    uniformly. Failed fits are counted separately.
+    uniformly unless cluster is given. Integer frequency weights count
+    same-row copies in Gini denominators. Each cluster draw samples whole
+    clusters, with indices into the sorted labels. Failed fits are counted separately.
     """
     x, y, weights, emax_grid = _validation_inputs(x, y, weights, emax_limits, confidence)
-    indices = _resamples(len(y), bootstrap_indices, n_resamples, seed)
+    frequency = _frequency_mode(weight_type, weights)
+    indices = _validation_resamples(len(y), cluster, bootstrap_indices, n_resamples, seed)
     original_coefficients = _logistic_fit(x, y, weights)
     original_lp = original_coefficients[0] + x @ original_coefficients[1:]
-    original = _performance(y, original_lp, emax_grid, apparent=True, weights=weights)
+    original = _performance(y, original_lp, emax_grid, apparent=True, weights=weights, frequency=frequency)
     training = []
     test = []
     failures = []
@@ -284,8 +315,8 @@ def validate_logistic(
             coefficients = _logistic_fit(x[selection], y[selection], draw_weights)
             lp = coefficients[0] + x @ coefficients[1:]
             train_metrics = _performance(y[selection], lp[selection], emax_grid,
-                                         apparent=True, weights=draw_weights)
-            test_metrics = _performance(y, lp, emax_grid, apparent=False, weights=weights)
+                                         apparent=True, weights=draw_weights, frequency=frequency)
+            test_metrics = _performance(y, lp, emax_grid, apparent=False, weights=weights, frequency=frequency)
         except np.linalg.LinAlgError:
             failures.append(i)
             continue
