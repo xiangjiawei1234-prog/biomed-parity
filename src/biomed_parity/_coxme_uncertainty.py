@@ -86,7 +86,7 @@ def _event_moments(risk, log_risk, ties):
         yield risk.order[risk.starts[index]], log_jump, log_variance, mean
 
 
-def _curve_intervals(fit, grid, codes, left, design, log_baseline, log_hazard, level):
+def _curve_intervals(fit, grid, codes, left, design, log_baseline, log_hazard, level, sensitivities=None):
     if not np.isfinite(level) or not 0 < level < 1:
         raise ValueError("confidence_level must be between 0 and 1")
     covariance = fit.joint_covariance
@@ -101,11 +101,23 @@ def _curve_intervals(fit, grid, codes, left, design, log_baseline, log_hazard, l
             positive = stops > start
             log_variance, mean = base._moments.interval_statistics(base.log_cumulative_hazard, start, stops[positive])
             gradient = design[row] - mean
+            log_noise = log_variance - 2 * log_baseline[row, positive]
+            if sensitivities is not None:
+                post, pre = (weights[row, positive] for weights in sensitivities)
+                gradient *= post[:, None]
+                with np.errstate(divide="ignore"):
+                    log_noise += 2 * np.log(post)
+                if start:
+                    # Entry and follow-up share the same pre-entry baseline jumps.
+                    prior_mean = base._moments.cumulative_risk_mean[start - 1]
+                    gradient += pre[:, None] * (design[row] - prior_mean)
+                    prior_noise = (base._moments.log_cumulative_variance[start - 1]
+                                   - 2 * base.log_cumulative_hazard[start - 1])
+                    with np.errstate(divide="ignore"):
+                        log_noise = np.logaddexp(log_noise, prior_noise + 2 * np.log(np.abs(pre)))
             coefficient_variance = np.maximum(0., np.einsum("ni,ij,nj->n", gradient, covariance, gradient))
             with np.errstate(divide="ignore"):
-                log_relative_se[row, positive] = .5 * np.logaddexp(
-                    log_variance - 2 * log_baseline[row, positive], np.log(coefficient_variance),
-                )
+                log_relative_se[row, positive] = .5 * np.logaddexp(log_noise, np.log(coefficient_variance))
     critical = -ndtri((1 - level) / 2)
     with np.errstate(over="ignore", under="ignore"):
         radius = np.exp(log_relative_se + np.log(critical))

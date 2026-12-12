@@ -236,12 +236,57 @@ def _marginal_log_survival(log_risk, variance, order):
     return output.reshape(log_risk.shape)
 
 
-def _predict_marginal_survival(fit, times, covariates, variance, cluster, random_design, strata, offset, entry, order):
+def _marginal_curve(log_before, log_increment, variance, order, intervals):
+    """Log cumulative hazard and elasticities for two disjoint baseline intervals."""
+    log_total = np.logaddexp(log_before, log_increment)
+    absolute = _marginal_log_survival(log_total, variance, order)
+    prior = _marginal_log_survival(log_before, variance, order)
+    if not np.isfinite(prior).all():
+        raise ArithmeticError("marginal survival at entry is outside numerical precision")
+    active = np.isfinite(log_increment)
+    difference = np.maximum(0., prior - absolute)
+    with np.errstate(divide="ignore"):
+        log_hazard = np.where(active, np.log(difference), -np.inf)
+    close = active & (difference < 1e-9 * np.maximum(1., -prior))
+    if not intervals and not close.any():
+        return log_hazard, None, None
+    # Exponential tilting of N(0,v) shifts the normal mean by v. This
+    # computes the conditional mean multiplier among survivors.
+    v = variance[:, None]
+    mean = v / 2 + _marginal_log_survival(log_total + v, variance, order) - absolute
+    previous = v / 2 + _marginal_log_survival(log_before + v, variance, order) - prior
+    # Use a local integral only if the mean multiplier is nearly constant.
+    close &= np.abs(mean - previous) < 1e-6
+    midpoint = log_increment + np.logaddexp(mean, previous) - np.log(2.)
+    log_hazard[close] = midpoint[close]
+    if not intervals:
+        return log_hazard, None, None
+    post = np.zeros_like(log_total)
+    pre = np.zeros_like(log_total)
+    valid = active & np.isfinite(log_hazard)
+    post[valid] = np.exp(log_increment[valid] + mean[valid] - log_hazard[valid])
+    shared = valid & np.isfinite(log_before)
+    if shared.any():
+        # The derivative of a survivor-weighted mean is minus its variance.
+        with np.errstate(divide="ignore"):
+            log_drop = previous + np.log(-np.expm1(np.minimum(mean - previous, 0.)))
+        if np.any(close & shared):
+            second = 2 * v + _marginal_log_survival(log_before + 2 * v, variance, order) - prior
+            with np.errstate(divide="ignore"):
+                log_var = second + np.log(-np.expm1(np.minimum(2 * previous - second, 0.)))
+            log_drop[close] = (log_increment + log_var)[close]
+        scale = (log_before + log_drop)[shared] - log_hazard[shared]
+        pre[shared] = -np.exp(scale)
+    return log_hazard, post, pre
+
+
+def _predict_marginal_survival(fit, times, covariates, variance, cluster, random_design, strata, offset, entry,
+                               order, level):
     if sum(value is not None for value in (variance, cluster, random_design)) != 1:
         raise ValueError("provide exactly one of random_variance, cluster or random_design")
     if not isinstance(order, Integral) or isinstance(order, (bool, np.bool_)) or order < 1:
         raise ValueError("quadrature_order must be a positive integer")
-    grid, _, eta, codes, left = _profiles(fit, times, covariates, strata, offset, entry)
+    grid, x, eta, codes, left = _profiles(fit, times, covariates, strata, offset, entry)
     size = len(eta)
     if cluster is not None:
         indices = _profile_codes(cluster, fit.cluster_ids, size, "cluster")
@@ -254,30 +299,31 @@ def _predict_marginal_survival(fit, times, covariates, variance, cluster, random
     if not np.isfinite(variance).all() or np.any(variance < 0):
         raise ValueError("random variances must be finite and nonnegative")
 
-    cumulative = np.empty((size, len(grid)))
+    log_baseline = np.empty((size, len(grid)))
+    log_hazard = np.empty_like(log_baseline)
+    if level is not None:
+        post, pre = np.ones_like(log_hazard), np.zeros_like(log_hazard)
     for code in np.unique(codes):
         base = fit.baseline[code]
-        fixed = (codes == code) & (variance == 0)
-        random = (codes == code) & (variance > 0)
-        if fixed.any():
-            hazard = base._at(grid) if left is None else base._between(grid, left[fixed])
-            with np.errstate(over="ignore", under="ignore"):
-                cumulative[fixed] = np.exp(hazard + eta[fixed, None])
+        rows = codes == code
+        log_baseline[rows] = base._at(grid) if left is None else base._between(grid, left[rows])
+        fixed = rows & (variance == 0)
+        random = rows & (variance > 0)
+        log_hazard[fixed] = log_baseline[fixed] + eta[fixed, None]
         if random.any():
-            hazard = base._at(grid)
-            absolute = _marginal_log_survival(hazard + eta[random, None], variance[random], order)
-            if left is None:
-                cumulative[random] = -absolute
-            else:
-                prior = base._at(left[random])[:, None]
-                at_entry = _marginal_log_survival(prior + eta[random, None], variance[random], order)
-                conditional = np.zeros_like(absolute)
-                after = hazard > prior
-                entry_log_survival = np.broadcast_to(at_entry, absolute.shape)[after]
-                if not np.isfinite(entry_log_survival).all():
-                    raise ArithmeticError("marginal survival at entry is outside numerical precision")
-                conditional[after] = np.maximum(0., entry_log_survival - absolute[after])
-                cumulative[random] = conditional
-    with np.errstate(under="ignore"):
+            before = -np.inf if left is None else base._at(left[random])[:, None]
+            shift = eta[random, None]
+            curve, after_weight, before_weight = _marginal_curve(
+                before + shift, log_baseline[random] + shift, variance[random], order, level is not None,
+            )
+            log_hazard[random] = curve
+            if level is not None:
+                post[random], pre[random] = after_weight, before_weight
+    with np.errstate(over="ignore", under="ignore"):
+        cumulative = np.exp(log_hazard)
         survival = np.exp(-cumulative)
-    return CoxCovariancePrediction(grid, survival, cumulative, eta)
+    if level is None:
+        return CoxCovariancePrediction(grid, survival, cumulative, eta)
+    design = np.column_stack((x, np.zeros((size, len(fit.random_effects)))))
+    intervals = _curve_intervals(fit, grid, codes, left, design, log_baseline, log_hazard, level, (post, pre))
+    return CoxCovariancePrediction(grid, survival, cumulative, eta, *intervals)

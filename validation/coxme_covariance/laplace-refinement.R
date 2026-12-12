@@ -109,10 +109,54 @@ evaluate <- function(entry_model) {
         event_rows <- curve$n.event > 0
         list(times = I(curve$time[event_rows]), hazard = I(curve$cumhaz[event_rows]))
     }))
+    # Differentiate the entire ratio numerically, including recalculated risk
+    # denominators and separate baseline noise before and after entry.
+    marginal_intervals <- lapply(seq_len(nrow(profile)), function(i) {
+        risk_sets <- sets[[profile$stratum[i]]]
+        event_times <- vapply(risk_sets, function(s) stop[s$deaths[1]], 1.)
+        risk_moments <- function(par) {
+            wrisk <- weight * exp(x * par[1] + drop(z %*% par[-1]) + offset)
+            vapply(risk_sets, function(s) {
+                d <- s$deaths
+                frac <- if (ties == "efron") (seq_along(d) - 1) / length(d) else 0
+                inv <- 1 / (sum(wrisk[s$risk]) - frac * sum(wrisk[d]))
+                sum(weight[d]) * c(mean(inv), mean(inv^2))
+            }, numeric(2))
+        }
+        moments <- risk_moments(fit$par)
+        before <- event_times <= profile$entry[i]
+        curve <- function(param) {
+            par <- param[seq_along(fit$par)]
+            jumps <- risk_moments(par)[1, ]
+            initial <- if (any(before)) sum(jumps[before]) + param[length(par) + 1] else 0
+            eta <- par[1] * profile$x[i] + profile$offset[i]
+            logS <- function(h) log(integrate(function(b) dnorm(b) * exp(-h * exp(eta + sqrt(v[i]) * b)),
+                                              -13, 13, rel.tol = 1e-12)$value)
+            vapply(times, function(t) {
+                after <- !before & event_times <= t
+                if (!any(after)) return(0.)
+                logS(initial) - logS(initial + sum(jumps[after]) + param[length(par) + 2])
+            }, 1.)
+        }
+        center <- c(fit$par, 0, 0)
+        grad <- vapply(seq_along(center), function(k) {
+            delta <- numeric(length(center))
+            delta[k] <- 1e-5
+            (curve(center + delta) - curve(center - delta)) / 2e-5
+        }, numeric(length(times)))
+        G <- grad[, seq_along(fit$par), drop = FALSE]
+        beforevar <- sum(moments[2, before])
+        aftervar <- vapply(times, function(t) sum(moments[2, !before & event_times <= t]), 1.)
+        se <- sqrt(rowSums((G %*% joint) * G) + grad[, ncol(grad) - 1]^2 * beforevar +
+                   grad[, ncol(grad)]^2 * aftervar)
+        C <- curve(center)
+        r <- ifelse(C > 0, qnorm(.95) * se / C, 0)
+        list(hazard_se = se, survival_se = se * exp(-C), lower = exp(-C * exp(r)), upper = exp(-C * exp(-r)))
+    })
     prediction <- list(times = times, profiles = as.list(profile), z = unname(profile_z), eta = profile_eta,
                        cumulative = unname(cumulative), survival = unname(exp(-cumulative)), baseline = baseline,
                        marginal = unname(marginal), variance = v, joint_covariance = unname(joint),
-                       intervals = unname(intervals))
+                       intervals = unname(intervals), marginal_intervals = marginal_intervals)
     package <- NULL
     if (!entry_model && requireNamespace("coxme", quietly = TRUE)) {
         input <- data.frame(time = stop, event = event, x = x, site = factor(group))

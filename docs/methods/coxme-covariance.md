@@ -76,12 +76,14 @@ print(prediction.survival)
 ```python
 prediction = fit.predict_marginal_survival(
     [1, 2, 5], new_covariates,
-    random_variance=new_site_variance, strata=new_cohorts,
+    random_variance=new_site_variance, strata=new_cohorts, confidence_level=.90,
     offset=new_log_risk, entry=new_entry,
 )
 ```
 
-给定入组时间 \(L\) 时，对人群生存计算 \(S(t)/S(L)\)。该比值反映了存活到入组时随机风险的分布变化。结果的 `cumulative_hazard` 为生存曲线的负对数，`linear_predictor` 为积分前的固定效应与偏移。结果以拟合参数和基线为给定值，区间估计仍待验证。
+给定入组时间 \(L\) 时，对人群生存计算 \(S(t)/S(L)\)。该比值反映了存活到入组时随机风险的分布变化。结果的 `cumulative_hazard` 为生存曲线的负对数，`linear_predictor` 为积分前的固定效应与偏移。指定 `confidence_level` 后，结果还包括累计风险和生存率的标准误，以及双对数变换下的逐点生存区间。计算固定随机效应方差，未传播方差分量的估计误差。
+
+分子和分母共用入组前的基线风险。实现将基线跳跃分成入组前（含入组时刻）和入组后两段，分别计算生存比对两段的导数，再合并固定效应与随机效应的联合估计误差。通过高斯指数倾斜计算存活者的平均风险倍数。入组后增量极小时采用局部积分，避免相减丢失有效数字。R 对照独立扰动两段基线和拟合系数，每次重新计算风险集和正态积分。
 
 积分在对数尺度定位众数，平缓部分使用 Gauss–Hermite 求积，高方差导致生存项陡降时使用分段自适应积分。两组 R 对照同时核对了条件于入组的曲线，以及从簇、显式随机设计和直接方差得到的预测。另有十个独立 R 数值积分，涵盖普通概率、极端风险和很高的随机效应方差。 [对数正态积分的众数变换](https://math.au.dk/en/forskning/publikationer/instituttets-serier/arkiv/thiele/publication/publication/994) · [R 参考脚本](../../validation/coxme_covariance/laplace-refinement.R)
 

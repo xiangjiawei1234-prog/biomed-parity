@@ -163,6 +163,7 @@ Cox 快照 `da604d6` 完成 2,831 项实时对照，跳过 24 项绘图测试。
 | [混合 Cox 的显式随机设计](methods/coxme-covariance.md#相关斜率与交叉效应) | coxme 2.2-22 `coxmeMlist` | 相关中心随机截距及斜率、交叉实验室效应和核重排。两套环境各通过 22 项常规与复杂抽样混合 Cox 检查，含实时 R |
 | [混合 Cox 的拉普拉斯积分误差](methods/coxme-covariance.md#拉普拉斯积分误差) | coxme 2.2-22 `refine.n` 与独立 R 一维积分 | 两种采样及标准误，覆盖 Breslow、加权 Efron、左进入、分层和偏移。两套环境各通过 94 项 Cox 与目录检查，含实时 R |
 | [混合 Cox 的新数据条件生存](methods/coxme-covariance.md#新数据的条件生存) | survival 3.8-6 `coxph`、`survfit` | 两组，包括估计的分层基线、相关随机效应、偏移和给定入组后的条件曲线，另核对无事件层和极端风险分母。两套环境各通过 98 项 Cox 与目录检查 |
+| [混合 Cox 边际生存区间](methods/coxme-covariance.md#边际生存) | R 正态积分和中心差分 | 48 个时点组合，核对累计风险和生存标准误、90% 逐点上下限。另测入组前后风险增量相差约 22 个数量级的情形。两套环境各通过 76 项混合模型和目录检查，含实时 R |
 | [混合 Cox 的边际生存](methods/coxme-covariance.md#边际生存) | R `integrate`、survival 3.8-6 基线 | 两组包括延迟入组与零方差，另以十组独立积分核对对数生存，含低至约 `-4859` 的对数概率与最高 `1e5` 的随机效应方差。两套环境各通过 101 项 Cox 与目录检查 |
 | [混合 Cox 条件生存区间](methods/coxme-covariance.md#条件生存的逐点区间) | survival 3.8-6 `coxsurv.fit` 与独立 R 惩罚信息矩阵 | 两组、48 个档案时点，含相关截距、加权 Efron、分层、偏移和入组。标准误最大绝对差约 `3.5e-8`，区间端点最大差约 `1.3e-8`。两套环境各通过 104 项 Cox 与目录检查 |
 | [高斯混合模型的已知协方差核](methods/lmekin.md) | coxme 2.2-22 `lmekin`，含隔离空矩阵构建 | 两套环境各通过 9 项检查，覆盖 ML、REML、固定相对尺度、权重、偏移、零方差和不可辨识分量。另实测两个 Python 候选 |

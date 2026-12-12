@@ -95,7 +95,12 @@ def _check_marginal(case):
         random = {"random_design": reference["z"]}
     else:
         random = {"cluster": profile["group"]}
-    predicted = fit.predict_marginal_survival(times, x, entry=profile["entry"], **options, **random)
+    predicted = fit.predict_marginal_survival(times, x, entry=profile["entry"], confidence_level=.90,
+                                              **options, **random)
+    for name in ("hazard_se", "survival_se", "lower", "upper"):
+        actual = getattr(predicted, "cumulative_hazard_se" if name == "hazard_se" else name)
+        np.testing.assert_allclose(actual, [row[name] for row in reference["marginal_intervals"]],
+                                   atol=1.5e-7 if name == "hazard_se" else 5e-8, rtol=0)
     np.testing.assert_allclose(predicted.survival, reference["marginal"], atol=5e-8, rtol=0)
     np.testing.assert_allclose(predicted.cumulative_hazard, -np.log(reference["marginal"]), atol=2e-7, rtol=0)
     np.testing.assert_allclose(predicted.survival, fit.predict_marginal_survival(
@@ -105,9 +110,13 @@ def _check_marginal(case):
     at_entry = fit.predict_marginal_survival(profile["entry"], x, **options, **random).survival.diagonal()
     np.testing.assert_allclose(predicted.survival, np.minimum(1, absolute / at_entry[:, None]),
                                atol=2e-15, rtol=0)
+    options["confidence_level"] = .90
+    absolute_ci = fit.predict_marginal_survival(times, x, **options, **random)
+    np.testing.assert_allclose(absolute_ci.survival_se[0], predicted.survival_se[0])
     no_random = fit.predict_marginal_survival(times, x, random_variance=0, entry=profile["entry"], **options)
     fixed = fit.predict_survival(times, x, entry=profile["entry"], **options)
-    np.testing.assert_array_equal(no_random.survival, fixed.survival)
+    for name in ("survival", "cumulative_hazard_se", "survival_se", "lower", "upper"):
+        np.testing.assert_array_equal(getattr(no_random, name), getattr(fixed, name))
 
 
 def _check_marginal_probes(probes):
@@ -222,6 +231,11 @@ def test_conditional_interval_preserves_small_hazard_after_large_early_jump():
     np.testing.assert_array_equal(result.cumulative_hazard, [[0, 1, 1]])
     np.testing.assert_array_equal(result.cumulative_hazard_se, [[0, 1, 1]])
     np.testing.assert_allclose(result.survival_se, np.exp(-1) * np.array([[0, 1, 1]]))
+
+    marginal = fit.predict_marginal_survival([1, 2, 3], [[0]], entry=1, random_variance=1, confidence_level=.95)
+    assert 0 < marginal.cumulative_hazard[0, 1] < 1e-18
+    assert 1.3 < marginal.cumulative_hazard_se[0, 1] / marginal.cumulative_hazard[0, 1] < 1.42
+    np.testing.assert_array_equal(marginal.survival, [[1, 1, 1]])
 
 
 def test_censor_only_stratum_predicts_survival_one():

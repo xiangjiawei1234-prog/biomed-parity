@@ -138,16 +138,19 @@ class CoxCovarianceFit:
         offset: ArrayLike = 0.,
         entry: ArrayLike | None = None,
         quadrature_order: int = 192,
+        confidence_level: float | None = None,
     ) -> CoxCovariancePrediction:
         """Integrate the prior Gaussian random contribution for each profile.
 
         A cluster label or random design row determines a marginal variance
         from the fitted covariance; a new random contribution can instead
         specify its variance directly. Entry uses the ratio of marginal
-        survival at each time to marginal survival at entry.
+        survival at each time to marginal survival at entry. Pointwise
+        intervals keep the supplied or fitted random variance fixed.
         """
         return _predict_marginal_survival(
             self, times, covariates, random_variance, cluster, random_design, strata, offset, entry, quadrature_order,
+            confidence_level,
         )
 
 
