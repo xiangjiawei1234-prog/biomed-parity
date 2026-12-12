@@ -44,5 +44,12 @@
   {"id":"match_na_real", "formula":"Surv(t, event) ~ arm", "subset_expression":"ifelse(individual == 3, NaN, block) %in% c(10, NA_real_)"},
   {"id":"match_char_nan", "formula":"Surv(t, event) ~ arm", "subset_expression":"ifelse(individual == 3, NaN, block) %in% c('NaN', '2')"},
   {"id":"classify_nan", "formula":"Surv(t, event) ~ is.nan(ifelse(individual == 3, NaN, block + 1))"},
-  {"id":"finite_subset", "formula":"Surv(t, event) ~ arm", "subset_expression":"is.finite(block / (individual - 3)) & !is.infinite(t)"}
+  {"id":"finite_subset", "formula":"Surv(t, event) ~ arm", "subset_expression":"is.finite(block / (individual - 3)) & !is.infinite(t)"},
+  {"id":"administrative_followup", "formula":"Surv(pmin(t, 60), event == 1 & t <= 60) ~ arm + strata(hospital)"},
+  {"id":"parallel_ignore_missing", "formula":"Surv(pmax(0.1, pmin(t, 90, na.rm=TRUE)), event) ~ arm"},
+  {"id":"parallel_recycle", "formula":"Surv(t, event) ~ arm", "subset_expression":"pmax(block, c(2, 3), na.rm=TRUE) >= 3"},
+  {"id":"parallel_nan", "formula":"Surv(t, event) ~ arm", "subset_expression":"is.nan(pmax(NaN, block)) | individual <= 5"},
+  {"id":"logistic_group", "formula":"Surv(t, event) ~ I(plogis(qlogis(probability)) > 0.45)"},
+  {"id":"backtransform_time", "formula":"Surv(expm1(log1p(t)), event) ~ arm + strata(trunc(individual / 6))"},
+  {"id":"administrative_no_events", "formula":"Surv(pmin(t, 3), event == 1 & t <= 3) ~ arm + strata(hospital)"}
 ]

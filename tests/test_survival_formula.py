@@ -47,7 +47,10 @@ def _verify(case, reference):
         expected_events = np.sum(np.atleast_2d(result.expected), axis=1) if result.expected.ndim == 2 else result.expected
         assert result.df == np.sum(expected_events > 0) - 1
     for field in ("observed", "expected", "variance", "statistic", "pvalue"):
-        np.testing.assert_allclose(getattr(result, field), expected[field], atol=5e-12, rtol=2e-11)
+        if field == "pvalue" and case["id"] == "administrative_no_events":
+            assert expected[field] is None and np.isnan(result.pvalue)
+        else:
+            np.testing.assert_allclose(getattr(result, field), expected[field], atol=5e-12, rtol=2e-11)
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case["id"])

@@ -35,7 +35,10 @@ compare <- function(case) {
     } else if (isTRUE(case$subset)) which(d$eligible) else i
     arguments <- list(formula = as.formula(case$formula), data = d, subset = rows, na.action = na.omit)
     if (!is.null(case$rho)) arguments$rho <- case$rho
-    fit <- do.call(survdiff, arguments)
+    if (case$id == "administrative_no_events") {
+        fit <- suppressWarnings(do.call(survdiff, arguments))
+        stopifnot(is.nan(fit$pvalue), sum(fit$obs) == 0)
+    } else fit <- do.call(survdiff, arguments)
     omitted <- as.integer(names(fit$na.action))
     result <- list(observed = unname(fit$obs), expected = unname(fit$exp), variance = unname(fit$var),
                    statistic = fit$chisq, pvalue = fit$pvalue, used_rows = I(setdiff(rows, omitted) - 1L),

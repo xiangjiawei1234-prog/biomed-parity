@@ -10,6 +10,7 @@ import re
 import tokenize
 
 import numpy as np
+from scipy.special import expit, logit
 
 
 _COLUMN = r"(?:`[^`]+`|(?:[^\W\d]|\.)[\w.]*)"
@@ -41,7 +42,8 @@ _COMPARISONS = {
 _FUNCTIONS = {
     "I": lambda x: x, "log": np.log, "log1p": np.log1p, "log10": np.log10,
     "log2": np.log2, "exp": np.exp, "sqrt": np.sqrt, "abs": np.abs, "round": np.round,
-    "floor": np.floor, "ceiling": np.ceil, "sign": np.sign,
+    "floor": np.floor, "ceiling": np.ceil, "sign": np.sign, "trunc": np.trunc,
+    "expm1": np.expm1, "plogis": expit, "qlogis": logit,
 }
 
 
@@ -222,6 +224,29 @@ def _membership(left, right):
     return _masked_result(np.where(np.ma.getmaskarray(left), missing_match, matched))
 
 
+def _parallel_extreme(name, values, remove):
+    if not values or any(v.dtype.kind not in "biuf" or v.ndim > 1 for v in values):
+        raise ValueError(f"{name} requires numeric vectors")
+    if not any(v.size == 0 for v in values):
+        length = max(v.size for v in values)
+    else:
+        length = 0
+    op = np.minimum if name == "pmin" else np.maximum
+    result = np.resize(values[0].data, length)
+    missing = np.resize(np.ma.getmaskarray(values[0]), length)
+    for value in values[1:]:
+        other = np.resize(value.data, length)
+        absent = np.resize(np.ma.getmaskarray(value), length)
+        # R keeps the last missing value if the entire row is missing.
+        take = missing if remove else absent
+        keep = absent if remove else missing
+        result = np.where(take, other, np.where(keep, result, op(result, other)))
+        missing = (missing & absent) if remove else (missing | absent)
+    if all(v.ndim == 0 for v in values):
+        return _masked_result(result[0], missing[0])
+    return _masked_result(result, missing)
+
+
 def _evaluate_expression(node, names, read, functions=None):
     def evaluate(child):
         return _evaluate_expression(child, names, read, functions)
@@ -262,6 +287,16 @@ def _evaluate_expression(node, names, read, functions=None):
                     raise ValueError("invalid or duplicate named argument in formula function")
                 keywords[_column_name(parameter)] = evaluate(argument.value)
             return _masked_result(function(*values, **keywords))
+        if name in ("pmin", "pmax"):
+            remove = False
+            if node.keywords:
+                if len(node.keywords) != 1 or names.get(node.keywords[0].arg) != "na.rm":
+                    raise ValueError(f"{name} only accepts na.rm as a named argument")
+                flag = evaluate(node.keywords[0].value)
+                if flag.ndim or flag.dtype.kind != "b" or np.ma.is_masked(flag):
+                    raise ValueError("na.rm must be TRUE or FALSE")
+                remove = bool(flag)
+            return _parallel_extreme(name, [evaluate(arg) for arg in node.args], remove)
         if name == "cut":
             return _cut(node, names, read, functions)[0]
         if name == "c" and not node.keywords:
