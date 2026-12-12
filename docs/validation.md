@@ -142,6 +142,7 @@ Cox 快照 `da604d6` 完成 2,831 项实时对照，跳过 24 项绘图测试。
 | [有序簇模型公式](methods/rms-ordinal-mixed.md#公式接口) | rms 8.2-1 的 `orm`、R Gauss–Hermite 积分 | 普通随机截距和负第二尺度两组，核对遗漏行、带偏移的拟合和两类预测。两套环境各通过 112 项有序回归、公式和目录检查 |
 | [惩罚网格及连续优化](methods/rms-penalty.md) 与 [连续选择](methods/rms-penalty-optimization.md) | rms 8.2-1、独立 R 优化 | 7 组 38 个网格点与 6 组连续案例，含权重、偏移量、目标自由度和 Gray 协方差 |
 | [按变量组快速向后筛选](methods/rms-fastbw.md) | rms 8.2-1、R `lm.fit` | 8 组及 22 个筛选步骤，含 9 次 OLS 直接重拟合 |
+| [偏移量与逻辑回归验证](methods/logistic-validation.md#已知偏移量) | rms 8.2-1 `fastbw` 和 R `glm.fit` | 八次加权重抽样，核对筛选与不筛选的 11 项指标，另测偏移平移和全部斜率移除。两套环境各通过 99 项相关检查，含实时 R |
 | [重采样内的变量筛选](methods/rms-backward-validation.md) | rms 8.2-1 | 56 次重抽样，含不等簇、频数权重与仅截距模型，核对保留组、11 项指标和区间。两套环境各通过 96 项相关检查，含实时 R |
 | [标量及多参数合并](methods/mi-pooling.md) | mice 3.19.0，mitml 0.4-5 | 11 组标量推断、8 组总协方差及 D1/D2、4 组 D3/D4 嵌套似然 |
 | [链式插补](methods/chained-imputation.md) | mice 3.19.0、nnet 7.3-20、MASS 7.3-65 | 3 组确定性链逐值对照、5 组原条件模型分布及 6 组多分类概率 |

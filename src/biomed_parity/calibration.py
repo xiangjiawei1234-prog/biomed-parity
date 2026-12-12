@@ -12,7 +12,7 @@ from scipy.stats import rankdata
 
 from ._logistic import _deviance, _fit_coefficients
 from ._lowess import _lowess
-from .rms_logistic import _case_weights
+from .rms_logistic import _case_weights, fit_penalized_logistic
 from ._survival_inputs import _encode_labels
 
 _METRICS = ("Dxy", "R2", "Intercept", "Slope", "Emax", "D", "U", "Q", "B", "g", "gp")
@@ -276,12 +276,31 @@ def _validation_summary(original, training, test, confidence, failures):
     )
 
 
+def _validation_offset(offset, y):
+    if offset is None:
+        return None
+    values = _finite_array(offset, "offset")
+    if values.shape not in ((), (1,), y.shape):
+        raise ValueError("offset must be scalar or have one value per outcome")
+    # A constant shift is absorbed by the unpenalized intercept.
+    return None if values.size == 1 or np.all(values == values[0]) else values
+
+
+def _validation_predictor(x, y, rows, weights, offset):
+    if offset is None:
+        coefficients = _logistic_fit(x[rows], y[rows], weights)
+        return coefficients[0] + np.einsum("ij,j->i", x, coefficients[1:])
+    fit = fit_penalized_logistic(x[rows], y[rows], weights=weights, offset=offset[rows])
+    return fit.coefficients[0] + np.einsum("ij,j->i", x, fit.coefficients[1:]) + offset
+
+
 def validate_logistic(
     x: ArrayLike,
     y: ArrayLike,
     *,
     weights: ArrayLike | None = None,
     cluster: ArrayLike | None = None,
+    offset: ArrayLike | None = None,
     weight_type: Literal["case", "frequency"] = "case",
     bootstrap_indices: ArrayLike | None = None,
     n_resamples: int | None = None,
@@ -296,28 +315,29 @@ def validate_logistic(
     replicate is fitted on its sampled rows and evaluated on both that
     sample and on the original data. Case weights travel with every sampled
     row and are used for all fits and metrics. Draws still sample row indices
-    uniformly unless cluster is given. Integer frequency weights count
+    uniformly unless cluster is given. Nonconstant logit offsets remain in
+    every prediction and require estimating calibration even in training.
+    Integer frequency weights count
     same-row copies in Gini denominators. Each cluster draw samples whole
     clusters, with indices into the sorted labels. Failed fits are counted separately.
     """
     x, y, weights, emax_grid = _validation_inputs(x, y, weights, emax_limits, confidence)
+    offset = _validation_offset(offset, y)
     frequency = _frequency_mode(weight_type, weights)
     indices = _validation_resamples(len(y), cluster, bootstrap_indices, n_resamples, seed)
-    original_coefficients = _logistic_fit(x, y, weights)
-    original_lp = original_coefficients[0] + x @ original_coefficients[1:]
-    original = _performance(y, original_lp, emax_grid, apparent=True, weights=weights, frequency=frequency)
+    original_lp = _validation_predictor(x, y, slice(None), weights, offset)
+    original = _performance(y, original_lp, emax_grid, apparent=offset is None, weights=weights, frequency=frequency)
     training = []
     test = []
     failures = []
     for i, selection in enumerate(indices):
         try:
             draw_weights = weights[selection] if weights is not None else None
-            coefficients = _logistic_fit(x[selection], y[selection], draw_weights)
-            lp = coefficients[0] + x @ coefficients[1:]
+            lp = _validation_predictor(x, y, selection, draw_weights, offset)
             train_metrics = _performance(y[selection], lp[selection], emax_grid,
-                                         apparent=True, weights=draw_weights, frequency=frequency)
+                                         apparent=offset is None, weights=draw_weights, frequency=frequency)
             test_metrics = _performance(y, lp, emax_grid, apparent=False, weights=weights, frequency=frequency)
-        except np.linalg.LinAlgError:
+        except (ValueError, np.linalg.LinAlgError):
             failures.append(i)
             continue
         training.append(train_metrics)

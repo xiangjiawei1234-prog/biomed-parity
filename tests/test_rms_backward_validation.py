@@ -95,3 +95,38 @@ def test_weighted_cluster_draws_use_whole_units(weight_type):
         validate_logistic(case["x"], case["y"], weights=w + .1, weight_type="frequency")
     with pytest.raises(ValueError, match="two clusters"):
         validate_logistic(case["x"], case["y"], cluster=np.ones_like(w))
+
+
+def _check_offsets(case):
+    args = (case["x"], case["y"])
+    options = dict(weights=case["weights"], offset=case["offset"], bootstrap_indices=case["indices"])
+    ordinary = validate_logistic(*args, **options)
+    backward = validate_logistic_backward(*args, {"age": [0], "aux": [1], "noise": [2]}, **options)
+    np.testing.assert_array_equal(backward.bootstrap_kept, case["backward"]["kept"])
+    for name, result in (("ordinary", ordinary), ("backward", backward.validation)):
+        for field in ("original", "training", "test"):
+            np.testing.assert_allclose(getattr(result, field), case[name][field], atol=1e-8, rtol=0)
+
+
+def test_weighted_offsets():
+    _check_offsets(json.loads((REFERENCE / "offset-expected.json").read_text()))
+
+
+@pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="live R comparison is opt-in")
+def test_weighted_offsets_live_r():
+    result = subprocess.run(["Rscript", "--vanilla", str(REFERENCE / "offset.R")],
+                            check=True, text=True, capture_output=True)
+    _check_offsets(json.loads(result.stdout))
+
+
+def test_offset_survives_removal_of_all_terms_and_constant_shift():
+    case = json.loads((REFERENCE / "offset-expected.json").read_text())
+    args = (case["x"], case["y"], {"age": [0], "aux": [1], "noise": [2]})
+    options = dict(weights=case["weights"], bootstrap_indices=case["indices"], aics=1e9)
+    result = validate_logistic_backward(*args, offset=case["offset"], **options)
+    shifted = validate_logistic_backward(*args, offset=np.asarray(case["offset"]) + 3, **options)
+    assert not result.bootstrap_kept.any()
+    assert np.all(result.validation.counts == len(case["indices"]))
+    np.testing.assert_allclose(result.validation.corrected, shifted.validation.corrected, atol=1e-10, rtol=0)
+    with pytest.raises(ValueError, match="offset"):
+        validate_logistic_backward(*args, offset=[1, 2], **options)

@@ -30,3 +30,5 @@ print(result.validation.corrected)
 ```sh
 R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 .venv/bin/python -m pytest -q -W error tests/test_rms_backward_validation.py
 ```
+
+已知风险贡献可用 `offset` 传入。详见[偏移量与重新校准](logistic-validation.md#已知偏移量)。
