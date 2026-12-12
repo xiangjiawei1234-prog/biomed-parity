@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from biomed_parity._coxme_profile import _profile_intervals
 from biomed_parity.coxme_covariance import coxme_covariance, coxme_covariance_design
 
 
@@ -169,3 +170,67 @@ def test_random_covariance_design_preserves_effect_order():
 @pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="set BIOMED_R_PARITY=1")
 def test_crossed_random_design_matches_live_coxme(random_design_fit):
     _check_random_design(random_design_fit, _live_reference("random-design.R", str(REFERENCE / "expected.json")))
+
+
+@pytest.fixture(scope="module")
+def scale_profiles():
+    data = EXPECTED["data"]
+    kernel = np.asarray(EXPECTED["kernel"])
+    design = np.column_stack((data["x"], data["z"]))
+    args = (data["time"], data["event"], design, data["center"])
+    return {
+        "single": coxme_covariance(*args, kernel, ties="breslow", profile_level=.90),
+        "multiple": coxme_covariance(*args, [kernel, np.eye(len(kernel))], ties="breslow", profile_level=.90),
+    }
+
+
+def _check_profiles(scale_profiles, reference):
+    for name, fit in scale_profiles.items():
+        profile = fit.kernel_profile
+        np.testing.assert_array_equal(profile.indices, np.arange(len(fit.kernel_scales)))
+        assert profile.confidence_level == .90
+        np.testing.assert_allclose(np.column_stack((profile.lower, profile.upper)), reference[name],
+                                   atol=1e-5, rtol=0)
+
+
+def test_kernel_profile_matches_coxme_refits(scale_profiles):
+    _check_profiles(scale_profiles, json.loads((REFERENCE / "profile-expected.json").read_text()))
+
+
+@pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="set BIOMED_R_PARITY=1")
+def test_kernel_profile_matches_live_coxme(scale_profiles):
+    _check_profiles(scale_profiles, _live_reference("profile.R", str(REFERENCE / "expected.json")))
+
+
+def test_profile_preserves_units_and_skips_fixed_scales(scale_profiles):
+    data = EXPECTED["data"]
+    kernel = np.asarray(EXPECTED["kernel"])
+    design = np.column_stack((data["x"], data["z"]))
+    _, group = np.unique(data["center"], return_inverse=True)
+    args = (data["time"], data["event"], design, np.eye(len(kernel))[group], [np.eye(len(kernel)), 5 * kernel])
+    fit = coxme_covariance_design(*args, kernel_scales=[0, None], profile_level=.9, ties="breslow")
+    np.testing.assert_array_equal(fit.kernel_profile.indices, [1])
+    for endpoint in ("lower", "upper"):
+        np.testing.assert_allclose(getattr(fit.kernel_profile, endpoint) * 5,
+                                   getattr(scale_profiles["single"].kernel_profile, endpoint), atol=1e-6)
+    with pytest.raises(ValueError, match="profile_level"):
+        coxme_covariance_design(*args, profile_level=1.)
+    with pytest.raises(ValueError, match="estimated"):
+        coxme_covariance_design(*args, kernel_scales=[1, 0], profile_level=.90)
+
+
+def test_profile_correlated_nuisance_and_flat_limits():
+    covariance = np.array([[1., .2, .5], [.2, 2., -.1], [.5, -.1, 3.]])
+    precision = np.linalg.inv(covariance)
+    center = np.array([-.1, .7, -.9])
+
+    def loss(scales):
+        return .5 * np.einsum("i,ij,j", scales - center, precision, scales - center) + 12.
+
+    result = _profile_intervals(loss, center, -12., np.ones(3), np.ones(3, dtype=bool), .95)
+    radius = 1.95996398454 * np.sqrt(covariance.diagonal())
+    np.testing.assert_allclose(np.log(result.lower), center - radius, atol=1e-7)
+    np.testing.assert_allclose(np.log(result.upper), center + radius, atol=1e-7)
+    flat = _profile_intervals(lambda x: 0., np.zeros(1), 0., np.ones(1), np.array([True]), .95)
+    np.testing.assert_array_equal(flat.lower, [0.])
+    np.testing.assert_array_equal(flat.upper, [np.inf])

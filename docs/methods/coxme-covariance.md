@@ -27,6 +27,14 @@ fit = coxme_covariance(
 
 `fit.likelihood_test("integrated")` 按积分似然与零模型比较，自由度为固定系数和待估核尺度的数量之和。`fit.likelihood_test("penalized")` 遵循 R 摘要的命名，使用代入随机效应众数的部分似然和惩罚模型有效自由度。两者均返回卡方统计量、自由度、上尾概率和相对零模型的 AIC、BIC 改善量。BIC 使用事件数，重复事件权重不改变这一计数。方差分量落在边界时，R 摘要使用的卡方近似需要单独评估。 [R 摘要对照](../../validation/coxme_covariance/oracle.R)
 
+## 方差尺度区间
+
+在 `coxme_covariance` 或 `coxme_covariance_design` 中传入 `profile_level=.90` 可计算 90% 轮廓似然区间。`fit.kernel_profile.indices` 给出待估核在输入中的零起始位置，`lower` 和 `upper` 沿用原始核的尺度。固定尺度不会得到区间。省略参数时跳过额外拟合。
+
+每次固定一个尺度，重新求解其余自由尺度、固定系数及随机效应众数。从最优点向两侧搜索积分对数似然下降半个一自由度卡方临界值的位置。使用拉普拉斯近似，未加入随机模拟校正。该方法计算各尺度的单独区间，依赖常规大样本近似。接近边界时覆盖率可能偏离名义水平。
+
+搜索使用核对角均值乘以尺度的自然对数，范围为 `[-16, 10]`。到达边界仍未穿越阈值时，下限记为零或上限记为正无穷。这表示在计算范围内未找到相应端点，不能据此判定方差为零。多峰时应另查似然曲线。R 参考对每个候选值用 [coxme 的 vfixed](https://stat.ethz.ch/CRAN/web/packages/coxme/refman/coxme.html#coxme) 复拟合，双核情形另用一维搜索估计另一个分量。[参考脚本](../../validation/coxme_covariance/profile.R)
+
 ## 相关斜率与交叉效应
 
 `coxme_covariance_design` 接收任意数值随机设计矩阵。可在同一行编码中心截距、随该行暴露变化的中心斜率和实验室效应。每个核的行列对应 `random_design` 的列，`random_effect_ids` 提供同顺序的标签。核可分别作用于不同列块，缩放后的核之和须为正定。 [显式随机设计基准](../../validation/coxme_covariance/random-design.R)

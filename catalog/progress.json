@@ -106,6 +106,7 @@
         "显式随机设计与多个协方差核，含相关中心截距及斜率、交叉实验室效应和列顺序",
         "固定系数和协方差、随机效应众数、线性预测、积分和惩罚部分似然",
         "固定效应线性对比与风险比区间、有效自由度、两种整体似然检验及信息准则改善量",
+        "单核和多核方差尺度的轮廓似然区间，逐点重估其余自由尺度",
         "固定拟合参数处的拉普拉斯误差估计，支持直接重采样、控制变量和蒙特卡洛标准误",
         "分层基线累计风险与新数据条件生存，含入组时间、偏移及显式随机设计",
         "给定核尺度的条件生存标准误及逐点区间，含基线与固定、随机效应联合误差",
@@ -117,11 +118,12 @@
         "validation/coxme_covariance/expected.json",
         "validation/coxme_covariance/expected-random-design.json",
         "validation/coxme_covariance/laplace-expected.json",
+        "validation/coxme_covariance/profile-expected.json",
         "validation/coxme_covariance/candidate-results.json"
       ],
       "remaining": [
         "大规模稀疏设计与稀疏协方差核、不同的交叉或多层参数约束",
-        "方差成分推断及核尺度不确定性"
+        "方差分量边界检验及预测中核尺度不确定性的传播"
       ]
     },
     "riskregression-competing-score": {

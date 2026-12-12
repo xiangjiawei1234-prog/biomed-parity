@@ -25,3 +25,5 @@ OPENBLAS_NUM_THREADS=1 uv run --isolated --no-project --python 3.12 \
 ```
 
 [Python 方法说明](../../docs/methods/coxme-covariance.md) · [CRAN coxme 软件包](https://cran.r-project.org/web/packages/coxme/index.html)
+
+[方差尺度区间脚本](profile.R) 读取 `expected.json`，对每个候选尺度调用固定方差的 `coxme`。双核模型用 `optimize` 单独估计另一尺度，以减少接近零时停止条件对端点的影响。[90% 区间](profile-expected.json) 的单核结果约为 [1.12835, 3.55942]，双核两个上限约为 2.50521 和 2.42881，两个下限在搜索范围内均未穿越阈值。

@@ -1,18 +1,18 @@
 """Gaussian mixed-effects Cox regression with cluster covariance kernels."""
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 from scipy.linalg import cho_factor, cho_solve
-from scipy.optimize import minimize, minimize_scalar
 from scipy.special import chdtrc, ndtr, ndtri
 
 from ._covariance_kernels import _kernel_components
 from ._cox import _RiskSets
 from ._coxme_laplace import CoxLaplaceRefinement, _check_refinement, _refine_laplace
+from ._coxme_profile import CoxKernelProfile, _optimize_scales, _profile_intervals
 from ._coxme_survival import (
     CoxCovarianceBaseline, CoxCovariancePrediction, _fit_baseline, _predict_marginal_survival, _predict_survival,
 )
@@ -61,6 +61,7 @@ class CoxCovarianceFit:
     integrated_df: int | None = None
     effective_df: float | None = None
     event_count: int | None = None
+    kernel_profile: CoxKernelProfile | None = None
 
     def contrast(self, contrasts: ArrayLike | None = None, *, confidence_level: float = .95) -> CoxFixedContrast:
         """Fixed log hazard contrasts and pointwise hazard ratio intervals."""
@@ -206,6 +207,7 @@ def coxme_covariance(
     weights: ArrayLike | None = None,
     offset: ArrayLike | None = None,
     ties: Literal["breslow", "efron"] = "efron",
+    profile_level: float | None = None,
     refine_samples: int = 0,
     refine_method: Literal["direct", "control"] = "control",
     refine_df: float = 4.,
@@ -219,6 +221,7 @@ def coxme_covariance(
     ``start`` supplies the open entry times of counting-process records.
     Fixed covariates exclude the intercept. Case weights must be positive.
     ``offset`` contains fixed contributions to the log risks.
+    ``profile_level`` requests profile likelihood intervals for estimated kernel scales.
     ``refine_samples`` optionally estimates Laplace error after fitting.
     """
     time = _numeric_vector(time, "time")
@@ -228,7 +231,7 @@ def coxme_covariance(
         raise ValueError("a covariance-kernel Cox model needs at least two observed clusters")
     return _fit_covariance_design(time, event, covariates, np.eye(count)[group], labels, covariance_kernels,
                                   kernel_scales, start, strata, weights, offset, ties,
-                                  refine_samples, refine_method, refine_df, random_state)
+                                  refine_samples, refine_method, refine_df, random_state, profile_level)
 
 
 def coxme_covariance_design(
@@ -245,6 +248,7 @@ def coxme_covariance_design(
     weights: ArrayLike | None = None,
     offset: ArrayLike | None = None,
     ties: Literal["breslow", "efron"] = "efron",
+    profile_level: float | None = None,
     refine_samples: int = 0,
     refine_method: Literal["direct", "control"] = "control",
     refine_df: float = 4.,
@@ -256,6 +260,7 @@ def coxme_covariance_design(
     correspond to the rows and columns of each covariance kernel and can
     encode random slopes and crossed effects. ``random_effect_ids`` labels
     the columns in their supplied order. Fixed covariates omit the intercept.
+    ``profile_level`` requests profile likelihood intervals for estimated kernel scales.
     """
     time = _numeric_vector(time, "time")
     random_design = np.asarray(random_design)
@@ -267,12 +272,12 @@ def coxme_covariance_design(
     labels, _ = _encode_labels(labels, labels, count, "random_effect_ids")
     return _fit_covariance_design(time, event, covariates, random_design, labels, covariance_kernels,
                                   kernel_scales, start, strata, weights, offset, ties,
-                                  refine_samples, refine_method, refine_df, random_state)
+                                  refine_samples, refine_method, refine_df, random_state, profile_level)
 
 
 def _fit_covariance_design(time, event, covariates, random_design, labels, covariance_kernels,
                            kernel_scales, start, strata, weights, offset, ties,
-                           refine_samples, refine_method, refine_df, random_state):
+                           refine_samples, refine_method, refine_df, random_state, profile_level):
     _check_refinement(refine_samples, refine_method, refine_df)
     if ties not in ("breslow", "efron"):
         raise ValueError("ties must be breslow or efron")
@@ -292,6 +297,11 @@ def _fit_covariance_design(time, event, covariates, random_design, labels, covar
     if np.linalg.matrix_rank(np.column_stack((x, np.ones(n)))) != dimension + 1:
         raise ValueError("fixed covariates must have full rank and omit the intercept")
     kernels, scales, estimate = _kernel_components(covariance_kernels, count, kernel_scales)
+    if profile_level is not None:
+        if not 0 < profile_level < 1:
+            raise ValueError("profile_level must be between zero and one")
+        if not estimate.any():
+            raise ValueError("profile_level requires at least one estimated kernel scale")
     combined = np.einsum("g,gij->ij", scales, kernels)
     try:
         cho_factor(combined, lower=True)
@@ -341,18 +351,10 @@ def _fit_covariance_design(time, event, covariates, random_design, labels, covar
                                     float(effective_df), int(event.sum()))
         return -integrated
 
-    parameters = np.zeros(estimate.sum())
-    bounds = (-16., 10.)
-    if len(parameters) == 1:
-        result = minimize_scalar(lambda value: profile([value]), bounds=bounds, method="bounded",
-                                 options={"xatol": 1e-7})
-        if not result.success:
-            raise ArithmeticError("the Cox kernel scale did not converge")
-        parameters = [result.x]
-    elif len(parameters) > 1:
-        result = minimize(profile, parameters, jac="3-point", method="L-BFGS-B", bounds=[bounds] * len(parameters),
-                          options={"ftol": 1e-13, "gtol": 1e-7, "maxiter": 150})
-        if not result.success:
-            raise ArithmeticError("the Cox kernel scales did not converge")
-        parameters = result.x
-    return profile(parameters, return_fit=True)
+    parameters = _optimize_scales(profile, np.zeros(estimate.sum()))
+    fit = profile(parameters, return_fit=True)
+    if profile_level is None:
+        return fit
+    intervals = _profile_intervals(profile, parameters, fit.integrated_log_likelihood,
+                                   average_variance, estimate, profile_level)
+    return replace(fit, kernel_profile=intervals)
