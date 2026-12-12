@@ -20,6 +20,22 @@ if fit.converged:
 
 [cmprsk 手册](https://cran.r-project.org/web/packages/cmprsk/refman/cmprsk.html#crr) · [R 方差计算](https://github.com/cran/cmprsk/blob/master/src/crr.f) · [Python 版本要求](https://pypi.org/project/pycmprsk/) · [本地 R 对照](../../validation/fine_gray/oracle.R)
 
+### 公式与因子水平
+
+```python
+from biomed_parity.fine_gray_formula import fine_gray_formula
+
+model = fine_gray_formula(
+    "Hist(time, status) ~ age * arm + log1p(marker)", data,
+    cause=2, cengroup="site", factor_levels={"arm": ["standard", "low", "high"]},
+)
+incidence = model.predict(new_data, times=[1, 3, 5])
+```
+
+`model.columns` 和 `model.fit.coefficients` 按同一顺序排列。新数据只需提供预测变量，因子沿用训练编码。公式支持固定主效应、含主效应的交互和数值变换。`.` 排除响应及指定的删失组列。先执行 `subset`，再按公式涉及的列删除缺失行，`model.included` 记录原数据零基行号。用 `na_action="raise"` 拒绝缺失值。当前仅支持双参数响应，未实现左截断。
+
+[R 的 FGR 公式](https://search.r-project.org/CRAN/refmans/riskRegression/html/FGR.html) · [FGR 与 model.matrix 加 crr 对照](../../validation/fine_gray/formula.R)
+
 ## 给定时点的累计发生率与方差
 
 `cmprsk_timepoints(curve_times, estimates, variances, times)` 接收一条阶梯曲线。曲线时间允许重复，以分别保存跃点前后的值。返回排序并去重的查询时间、右连续估计和方差。在曲线的时点范围之外返回 `NaN`，并省略输入中的 `NaN` 时间。无穷查询时间抛出 `ValueError`。

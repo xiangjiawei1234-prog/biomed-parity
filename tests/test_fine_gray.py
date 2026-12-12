@@ -80,3 +80,36 @@ def test_fine_gray_large_cohort():
     result = fine_gray(np.minimum(target, censor), (target < censor).astype(int), x)
     assert result.converged and abs(result.coefficients[0] - .6) < .03
     assert 0 < result.covariance[0, 0] < .001
+
+
+def _check_formula(reference):
+    from biomed_parity.fine_gray_formula import fine_gray_formula
+
+    options = dict(subset=reference["selected"], factor_levels={"arm": reference["levels"]}, cause=2)
+    data = reference["data"]
+    result = fine_gray_formula("Hist(time, status) ~ age * arm + log1p(marker)", data, cengroup="site", **options)
+    np.testing.assert_array_equal(result.included, reference["included"])
+    np.testing.assert_allclose(result.fit.coefficients, reference["coefficients"], atol=2e-10, rtol=0)
+    np.testing.assert_allclose(result.fit.covariance, reference["covariance"], atol=2e-10, rtol=0)
+    np.testing.assert_allclose(result.predict(reference["new"]), reference["prediction"], atol=2e-10, rtol=0)
+    direct = fine_gray_formula("Hist(time, status) ~ age + arm + marker", data, **options)
+    np.testing.assert_allclose(direct.fit.coefficients, reference["direct"], atol=2e-10, rtol=0)
+    dot = fine_gray_formula("Hist(time,status) ~ .", data, cengroup="site", **options)
+    assert dot.columns == direct.columns == ("age", "arm=low", "arm=high", "marker")
+    with pytest.raises(ValueError, match="missing"):
+        fine_gray_formula("Hist(time,status) ~ age", data, na_action="raise")
+    with pytest.raises(ValueError, match="Hist"):
+        fine_gray_formula("Hist(entry,time,status) ~ age", data)
+    with pytest.raises(ValueError):
+        result.predict({**reference["new"], "arm": ["unseen"] * 3})
+
+
+def test_fine_gray_formula():
+    _check_formula(json.loads((REFERENCE / "formula-expected.json").read_text()))
+
+
+@pytest.mark.skipif(os.getenv("BIOMED_R_PARITY") != "1", reason="set BIOMED_R_PARITY=1")
+def test_fine_gray_formula_live_r():
+    result = subprocess.run(["Rscript", "--vanilla", str(REFERENCE / "formula.R")], check=True,
+                            capture_output=True, text=True)
+    _check_formula(json.loads(result.stdout))
