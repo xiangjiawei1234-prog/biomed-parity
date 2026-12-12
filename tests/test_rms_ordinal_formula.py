@@ -6,7 +6,7 @@ import subprocess
 import numpy as np
 import pytest
 
-from biomed_parity.rms_ordinal_formula import fit_ordinal_formula
+from biomed_parity.rms_ordinal_formula import OrdinalBasis, fit_ordinal_formula
 
 
 REFERENCE = Path(__file__).resolve().parents[1] / "validation" / "rms_ordinal"
@@ -14,6 +14,13 @@ MIXED_REFERENCE = REFERENCE.with_name("rms_ordinal_mixed")
 EXPECTED = json.loads((REFERENCE / "formula-expected.json").read_text())
 CENSORED = json.loads((REFERENCE / "formula-censoring-expected.json").read_text())
 CLUSTERED = json.loads((MIXED_REFERENCE / "formula-expected.json").read_text())
+TRANSFORMS = {
+    "age_basis": OrdinalBasis(lambda x: np.ma.column_stack((x, np.maximum(x - .3, 0))),
+                              ("age_line", "age_hinge"), (1,)),
+    "marker_basis": OrdinalBasis(lambda x: np.ma.column_stack((x, x**2)),
+                                 ("marker_line", "marker_curve"), (1,)),
+    "active_basis": lambda x: x == "active",
+}
 
 
 def _check(case, reference):
@@ -23,7 +30,7 @@ def _check(case, reference):
     result = fit_ordinal_formula(
         case["formula"], data, subset=np.arange(case["size"]), family=case["family"],
         levels=reference["outcome_levels"], factor_levels={"arm": reference["arm_levels"], "grade": reference["grade_levels"]},
-        **weights,
+        transforms=TRANSFORMS if case["id"].startswith("general_basis_") else None, **weights,
     )
     expected = case["result"]
     assert result.columns == tuple(expected["columns"])
@@ -53,6 +60,20 @@ def test_ordinal_formula_matches_live_r():
     reference = json.loads(result.stdout)
     for case in reference["cases"]:
         _check(case, reference)
+
+
+def test_custom_basis_is_evaluated_once_and_checked_on_new_data():
+    calls = []
+
+    def basis(x):
+        calls.append(len(x))
+        return x if len(x) > 1 else np.ma.column_stack((x, x))
+
+    result = fit_ordinal_formula("y ~ gTrans(age, basis)", EXPECTED["data"], transforms={"basis": basis})
+    assert calls == [len(EXPECTED["data"]["age"])]
+    assert result.columns == ("age",)
+    with pytest.raises(ValueError, match="different number of columns"):
+        result.design_matrix({"age": [0.]})
 
 
 def _numbers(values):

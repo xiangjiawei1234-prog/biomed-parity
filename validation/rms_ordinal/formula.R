@@ -19,6 +19,18 @@ d$exposure[9] <- NA
 d$precision[19] <- NA
 new <- d[c(6, 31, 214, 61, 12), setdiff(names(d), "y")]
 
+age_basis <- function(x) {
+    result <- cbind(age_line = x, age_hinge = pmax(x - .3, 0))
+    attr(result, "nonlinear") <- 2L
+    result
+}
+marker_basis <- function(x) {
+    result <- cbind(marker_line = x, marker_curve = x^2)
+    attr(result, "nonlinear") <- 2L
+    result
+}
+active_basis <- function(x) x == "active"
+
 cases <- list(
     list(id = "spline_treatment_interaction", formula = "y ~ rcs(age,4) * arm + marker", size = 186L, family = "logistic"),
     list(id = "scored_linear_spline", formula = "y ~ scored(grade) + lsp(age,c(-.7,.8)) + arm", size = 203L, family = "probit"),
@@ -33,7 +45,12 @@ cases <- list(
     list(id = "restricted_treatment", formula = "y ~ rcs(age,4) + arm + rcs(age,4) %ia% arm",
          size = 214L, family = "logistic"),
     list(id = "restricted_linear", formula = "y ~ rcs(age,4) + rcs(marker,4) + age %ia% marker",
-         size = 208L, family = "logistic")
+         size = 208L, family = "logistic"),
+    list(id = "general_basis_fixed", formula = "y ~ gTrans(age, age_basis) + gTrans(arm, parms=active_basis) + marker",
+         size = 212L, family = "probit"),
+    list(id = "general_basis_restricted",
+         formula = "y ~ gTrans(age, age_basis) + gTrans(marker, marker_basis) + gTrans(marker, marker_basis) %ia% gTrans(age, age_basis)",
+         size = 212L, family = "logistic")
 )
 # Give the escaped numeric expression a distinct signal from marker.
 d[["serum level"]] <- d[["serum level"]] * exp(rnorm(n, sd = .16))
@@ -67,6 +84,7 @@ evaluate <- function(case) {
         fitted <- predict(raw, newdata = new, type = "fitted.ind")
     }
     spline <- unname(raw$Design$parms$age)
+    if (!is.numeric(spline)) spline <- numeric()
     case$result <- list(columns = I(colnames(raw$x)), used = I(used - 1L), x = unname(raw$x),
                         prediction_x = unname(nx), coefficients = I(unname(fit$coefficients)),
                         covariance = unname(vcov(fit, intercepts = "all")), probabilities = unname(fitted),

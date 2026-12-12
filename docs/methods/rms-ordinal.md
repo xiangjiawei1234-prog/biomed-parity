@@ -38,7 +38,27 @@ print(fit.predict_proba(new_observations))
 
 `rcs(age, 4) %ia% rcs(marker, 4)` 保留至少一侧为线性分量的五列交互。两变量都须在公式中有主效应。用 `age %ia% marker` 可在保留各自样条主效应时只加入两者的线性交互。R 对照覆盖两侧样条、样条与因子，以及只加入线性交互，并核对操作数反序后的列顺序。 [rms 变换手册](https://search.r-project.org/CRAN/refmans/rms/help/rcs.html)
 
-rms 8.2-1 的 `orm` 拟合使用公式偏移。在本地对照中，`predict.orm` 新数据概率与省略新行偏移的手算一致。Python 在预测时应用新行偏移，按 R 拟合系数和链接函数直接核对。自定义 R 变换待对照。 [R 公式对照](../../validation/rms_ordinal/formula.R)
+rms 8.2-1 的 `orm` 拟合使用公式偏移。在本地对照中，`predict.orm` 新数据概率与省略新行偏移的手算一致。Python 在预测时应用新行偏移，按 R 拟合系数和链接函数直接核对。 [R 公式对照](../../validation/rms_ordinal/formula.R)
+
+### 自定义变换
+
+`gTrans` 使用 `transforms` 注册的 Python 函数。输入是带缺失掩码的一列，输出为行数相同的数值向量或矩阵。用 `OrdinalBasis` 指定列名和从零开始的非线性列号。例如下例将标志物超过阈值的部分记作第二列，在受限交互中将该列视为非线性项。 [rms 变换说明](https://search.r-project.org/CRAN/refmans/rms/html/rms.trans.html)
+
+```python
+import numpy as np
+from biomed_parity.rms_ordinal_formula import OrdinalBasis, fit_ordinal_formula
+
+def threshold(x):
+    return np.ma.column_stack((x, np.maximum(x - 0.3, 0)))
+
+model = fit_ordinal_formula(
+    "y ~ gTrans(marker, threshold) + age", data,
+    transforms={"threshold": OrdinalBasis(threshold, ("marker", "excess"), nonlinear=(1,))},
+)
+probabilities = model.predict_proba(new_data)
+```
+
+拟合对象保存变换函数，预测时复用。若阈值依赖训练数据，应预先计算并保存在函数中。使用 `np.ma.column_stack` 可保留输入缺失掩码。R 对照覆盖逻辑指示变量、分段线性变换、二次项与双侧自定义受限交互。
 
 ## 删失或只观察到区间的结局
 

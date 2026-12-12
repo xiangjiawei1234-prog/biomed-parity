@@ -1,9 +1,9 @@
 """Formula design and missing-row handling for rms-style ordinal regression."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from itertools import product
-from numbers import Real
+from numbers import Integral, Real
 import re
 from typing import Literal
 
@@ -23,6 +23,7 @@ from .survival_formula import _model_terms, _numeric, _row_indices, _split
 _TRANSFORM = re.compile(r"(asis|catg|factor|scored|pol|lsp|rcs)\s*\((.*)\)", re.DOTALL)
 _SPECIAL = re.compile(r"(offset|cluster|mix_re)\s*\((.*)\)", re.DOTALL)
 _CENSORED = re.compile(r"(?:rms::)?Ocens\s*\((.*)\)", re.DOTALL)
+_GENERAL = re.compile(r"(?:rms::)?gTrans\s*\((.*)\)", re.DOTALL)
 
 
 class _Columns:
@@ -41,6 +42,13 @@ class _Columns:
         self.rows = _row_indices(subset, self.total)
         self.raw = {}
         self.categories = {}
+        self.bases = {}
+
+    def basis_matrix(self, basis, source):
+        key = id(basis), source
+        if key not in self.bases:
+            self.bases[key] = _basis_matrix(basis, self.expression(source))
+        return self.bases[key]
 
     def read(self, name):
         if name not in self.raw:
@@ -92,6 +100,35 @@ def _source_name(expression):
 
 
 @dataclass(frozen=True)
+class OrdinalBasis:
+    """Custom basis with optional column labels and zero-based nonlinear columns."""
+
+    transform: Callable[[np.ma.MaskedArray], ArrayLike]
+    columns: tuple[str, ...] = ()
+    nonlinear: tuple[int, ...] = ()
+
+    def __post_init__(self):
+        if not callable(self.transform):
+            raise ValueError("an ordinal basis requires a callable transform")
+        if isinstance(self.columns, str) or not all(isinstance(name, str) for name in self.columns):
+            raise ValueError("ordinal basis column labels must be a sequence of strings")
+        if not all(isinstance(index, Integral) and not isinstance(index, (bool, np.bool_)) and index >= 0
+                   for index in self.nonlinear):
+            raise ValueError("ordinal basis nonlinear columns must be zero-based indices")
+        object.__setattr__(self, "columns", tuple(self.columns))
+        object.__setattr__(self, "nonlinear", tuple(self.nonlinear))
+
+
+def _basis_matrix(basis, values):
+    matrix = np.ma.asarray(basis.transform(values))
+    if matrix.ndim == 1:
+        matrix = matrix[:, None]
+    if matrix.ndim != 2 or len(matrix) != len(values) or not matrix.shape[1] or matrix.dtype.kind not in "biuf":
+        raise ValueError("gTrans must return a numeric vector or matrix aligned to the input rows")
+    return matrix.astype(float).filled(np.nan)
+
+
+@dataclass(frozen=True)
 class _Term:
     expression: str
     columns: tuple[str, ...]
@@ -99,15 +136,23 @@ class _Term:
     levels: tuple = ()
     knots: tuple[float, ...] = ()
     spline: RestrictedCubicSpline | None = None
+    basis: OrdinalBasis | None = None
 
     @property
     def nonlinear(self):
         if self.spline is not None:
             return self.spline.nonlinear_columns
+        if self.basis is not None:
+            return tuple(i in self.basis.nonlinear for i in range(len(self.columns)))
         nonlinear = self.kind in ("lsp", "pol", "scored")
         return tuple(nonlinear and i > 0 for i in range(len(self.columns)))
 
     def matrix(self, data):
+        if self.basis is not None:
+            matrix = data.basis_matrix(self.basis, self.expression)
+            if matrix.shape[1] != len(self.columns):
+                raise ValueError("gTrans returned a different number of columns than its fitted design")
+            return matrix
         value = data.expression(self.expression)
         if self.kind in ("factor", "scored"):
             missing = np.ma.getmaskarray(value)
@@ -133,7 +178,31 @@ class _Term:
         return number[:, None]
 
 
-def _fit_term(expression, data, factor_levels, ordered):
+def _general_term(arguments, data, transforms):
+    if len(arguments) != 2:
+        raise ValueError("gTrans requires an input column and the name of a registered transform")
+    source, key = arguments
+    key = re.sub(r"^parms\s*=\s*", "", key).strip("`")
+    basis = transforms.get(key)
+    if basis is None:
+        raise ValueError(f"gTrans has no registered transform {key!r}")
+    if not isinstance(basis, OrdinalBasis):
+        basis = OrdinalBasis(basis)
+    name = _source_name(source)
+    if not basis.columns:
+        count = data.basis_matrix(basis, source).shape[1]
+        columns = ("",) * count
+    else:
+        columns = basis.columns
+    columns = tuple(label or name + "'" * i for i, label in enumerate(columns))
+    if max(basis.nonlinear, default=-1) >= len(columns):
+        raise ValueError("ordinal basis nonlinear index exceeds the number of columns")
+    return _Term(source, columns, "gTrans", basis=basis)
+
+
+def _fit_term(expression, data, factor_levels, ordered, transforms):
+    if general := _GENERAL.fullmatch(expression):
+        return _general_term(_split(general[1], ","), data, transforms)
     special = _TRANSFORM.fullmatch(expression)
     kind, arguments = (special[1], _split(special[2], ",")) if special else ("numeric", [expression])
     if len(arguments) != 1 and (len(arguments) != 2 or kind not in ("rcs", "pol", "lsp")):
@@ -220,11 +289,11 @@ def _restricted_operands(term):
     return parts[0], parts[2]
 
 
-def _compile_design(groups, offsets, rows, factor_levels, ordered):
+def _compile_design(groups, offsets, rows, factor_levels, ordered, transforms):
     main = [term[0] for term in groups if len(term) == 1 and _restricted_operands(term[0]) is None]
     index = {term: i for i, term in enumerate(main)}
     main_terms = set(main)
-    encoders = [_fit_term(part, rows, factor_levels, ordered) for part in main]
+    encoders = [_fit_term(part, rows, factor_levels, ordered, transforms) for part in main]
     sources = {_source_name(term.expression) for term in encoders}
     blocks, categorical = [], []
     for group in groups:
@@ -236,7 +305,7 @@ def _compile_design(groups, offsets, rows, factor_levels, ordered):
         else:
             for operand in restricted:
                 if operand not in index:
-                    term = _fit_term(operand, rows, factor_levels, ordered)
+                    term = _fit_term(operand, rows, factor_levels, ordered, transforms)
                     if _source_name(term.expression) not in sources:
                         raise ValueError("each %ia% predictor must also occur as a main effect")
                     index[operand] = len(encoders)
@@ -336,13 +405,14 @@ def fit_ordinal_formula(
     factor_levels: Mapping | None = None,
     ordered: tuple[str, ...] = (),
     y_precision: int = 7,
+    transforms: Mapping[str, OrdinalBasis | Callable] | None = None,
     **fit_options,
 ) -> OrdinalFormulaFit:
     """Fit an ordinal response formula, preserving training design metadata.
 
     Formulas use threshold intercepts, treatment or scored factors, numeric
-    expressions, spline transformations, hierarchical and %ia% interactions,
-    and offsets.
+    expressions, spline transformations, registered gTrans bases, hierarchical
+    and %ia% interactions, and offsets.
     Subsets use zero-based row indices or a Boolean mask. Ocens(lower, upper)
     supplies censored outcomes, with a fitted support grid for numeric bounds.
     The cluster and mix_re terms select the clustered ordinal likelihood.
@@ -370,7 +440,11 @@ def fit_ordinal_formula(
         factor_levels = {}
     if not isinstance(factor_levels, Mapping):
         raise ValueError("factor_levels must map columns to their level orders")
-    design, categorical = _compile_design(groups, offsets, rows, factor_levels, ordered)
+    if transforms is None:
+        transforms = {}
+    if not isinstance(transforms, Mapping):
+        raise ValueError("transforms must map names to ordinal bases")
+    design, categorical = _compile_design(groups, offsets, rows, factor_levels, ordered, transforms)
     matrix, offset = design.encode(rows)
     missing = np.ma.getmaskarray(lower) | np.isnan(matrix).any(axis=1) | np.isnan(offset)
     if upper is not None:
