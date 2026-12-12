@@ -92,6 +92,7 @@
         "原生 Fine–Gray 固定效应拟合、分组删失校正协方差、逐时点残差与累积发生率预测，含 20 万行性能检查",
         "Hist 公式、因子参考水平、交互、子集与新数据预测",
         "cov2 与 tf 时变效应，含无固定项、分组删失修正、并列事件和 FGR 时变预测",
+        "分段时变效应的风险矩合并、跨时段稳健协方差与指定时点批量预测，含 20 万行验收",
         "cmprsk_timepoints",
         "cmprsk_residuals_by_time"
       ],
@@ -103,7 +104,7 @@
         "validation/fine_gray/varying-expected.json"
       ],
       "remaining": [
-        "更复杂的删失机制及高维时变效应性能"
+        "更复杂的删失机制及高维连续时变效应性能"
       ]
     },
     "coxme-mixed-cox": {

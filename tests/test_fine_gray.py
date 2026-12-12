@@ -120,10 +120,14 @@ def test_fine_gray_formula_live_r():
     _check_formula(json.loads(result.stdout))
 
 
+def _piecewise(t):
+    return np.column_stack((t >= .5, np.where((t < .25) | (t >= 1), -1, 1)))
+
+
 def _check_varying(cases):
-    for case in cases:
+    for i, case in enumerate(cases):
         fit = fine_gray(case["time"], case["status"], case["x"], cengroup=case["group"],
-                        cov2=case["z"], tf=lambda t: np.column_stack((t, np.log1p(t))))
+                        cov2=case["z"], tf=_piecewise if i >= 3 else lambda t: np.column_stack((t, np.log1p(t))))
         assert fit.converged
         for name in ("coefficients", "covariance", "information", "residuals", "jumps", "loglik"):
             np.testing.assert_allclose(getattr(fit, name), case[name], atol=2e-11, rtol=0)
@@ -158,3 +162,33 @@ def test_constant_time_function_recovers_proportional_model():
         fine_gray(*args, **options, tf=lambda t: np.c_[t, t])
     with pytest.raises(ValueError, match="columns"):
         fit.predict(x)
+
+
+def test_piecewise_sweep_matches_event_loop_with_many_predictors(monkeypatch):
+    from biomed_parity.fine_gray import _VaryingRisk
+
+    rng = np.random.default_rng(1023)
+    n = 850
+    x = rng.normal(size=(n, 12))
+    t = np.round(rng.exponential(size=n), 2)
+    event = rng.integers(0, 3, n)
+    args = dict(cov2=x[:, -2:], tf=_piecewise, cengroup=rng.integers(0, 4, n))
+    original_init = _VaryingRisk.__init__
+
+    def event_loop(self, *args, **kwargs):
+        original_init(self, *args, **kwargs)
+        assert self.patterns is not None
+        self.patterns = None
+
+    accelerated = fine_gray(t, event, x, **args)
+    monkeypatch.setattr(_VaryingRisk, "__init__", event_loop)
+    reference = fine_gray(t, event, x, **args)
+    assert accelerated.converged and reference.converged
+    for name in ("coefficients", "covariance", "information", "residuals", "jumps", "loglik"):
+        np.testing.assert_allclose(getattr(accelerated, name), getattr(reference, name), atol=1e-10, rtol=0)
+
+    horizons = [1., -.1, .5, .25, .5, 999.]
+    expected = reference.predict(x[:30], cov2=x[:30, -2:])
+    positions = np.searchsorted(reference.event_times, horizons, side="right")
+    actual = accelerated.predict(x[:30], horizons, cov2=x[:30, -2:])
+    np.testing.assert_allclose(actual, np.c_[np.zeros(30), expected][:, positions], atol=1e-13, rtol=0)

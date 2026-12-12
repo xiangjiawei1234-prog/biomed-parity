@@ -9,19 +9,26 @@ import numpy as np
 from biomed_parity.fine_gray import fine_gray
 
 
-def example(n):
+def example(n, varying=False):
     rng = np.random.default_rng(57183)
     x = rng.normal(size=(n, 3))
     group = rng.integers(1, 4, size=n)
     times = np.column_stack((rng.exponential(np.exp(-.4 * x[:, 0] + .2 * x[:, 1])),
                              rng.exponential(1.5, size=n), rng.exponential(3 / group)))
+    options = {}
+    if varying:
+        options = dict(cov2=x[:, 1:], tf=lambda t: np.column_stack((t >= .5, np.where(t < 1, 1, -1))))
     start = perf_counter()
-    fit = fine_gray(times.min(axis=1), times.argmin(axis=1) + 1, x, cengroup=group, cencode=3)
+    fit = fine_gray(times.min(axis=1), times.argmin(axis=1) + 1, x, cengroup=group, cencode=3, **options)
     elapsed = perf_counter() - start
     assert fit.converged and np.isfinite(fit.covariance).all()
+    start = perf_counter()
+    result = fit.predict(x, [.25, .5, 1.], cov2=x[:, 1:] if varying else None)
+    duration = perf_counter() - start
+    assert result.shape == (n, 3) and np.isfinite(result).all() and np.all(np.diff(result) >= 0)
     peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (2**20 if sys.platform == "darwin" else 1024)
-    print(n, len(fit.event_times), fit.iterations, round(elapsed, 3), round(peak, 1))
+    print(n, len(fit.event_times), fit.iterations, round(elapsed, 3), round(duration, 3), round(peak, 1))
 
 
 if __name__ == "__main__":
-    example(int(sys.argv[1]) if len(sys.argv) > 1 else 100_000)
+    example(int(sys.argv[1]) if len(sys.argv) > 1 else 100_000, "--varying" in sys.argv[2:])

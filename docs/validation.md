@@ -175,9 +175,9 @@ Cox 快照 `da604d6` 完成 2,831 项实时对照，跳过 24 项绘图测试。
 | [混合 Cox 的显式随机设计](methods/coxme-covariance.md#相关斜率与交叉效应) | coxme 2.2-22 `coxmeMlist` | 相关中心随机截距及斜率、交叉实验室效应和核重排。两套环境各通过 22 项常规与复杂抽样混合 Cox 检查，含实时 R |
 | [混合 Cox 的拉普拉斯积分误差](methods/coxme-covariance.md#拉普拉斯积分误差) | coxme 2.2-22 `refine.n` 与独立 R 一维积分 | 两种采样及标准误，覆盖 Breslow、加权 Efron、左进入、分层和偏移。两套环境各通过 94 项 Cox 与目录检查，含实时 R |
 | [混合 Cox 的新数据条件生存](methods/coxme-covariance.md#新数据的条件生存) | survival 3.8-6 `coxph`、`survfit` | 两组，包括估计的分层基线、相关随机效应、偏移和给定入组后的条件曲线，另核对无事件层和极端风险分母。两套环境各通过 98 项 Cox 与目录检查 |
-| [Fine–Gray 时变效应](methods/competing-risks.md#时变效应) | cmprsk 2.2-12 和 riskRegression 2026.03.11 | 三组时变模型及 FGR 公式预测，含无固定项、分组删失、并列和常数时间函数。两套环境各通过 88 项相关检查，含实时 R |
+| [Fine–Gray 时变效应](methods/competing-risks.md#时变效应) | cmprsk 2.2-12 和 riskRegression 2026.03.11 | 五组时变模型及 FGR 公式预测，含无固定项、分组删失、并列和分段函数。另测 14 个系数与逐时点算法一致。两套环境各通过 101 项相关检查，含实时 R。单线程 20 万行、三列固定项与两列分段时变项，拟合含方差 1.217 秒，三时点全队列预测 0.053 秒，峰值 423.1 MiB |
 | [Fine–Gray 公式](methods/competing-risks.md#公式与因子水平) | riskRegression 2026.03.11 `FGR`、cmprsk 2.2-12 | 主效应、因子交互、分组删失和新数据，含子集与缺失。两套环境各通过 85 项相关检查，含实时 R |
-| [原生 Fine–Gray](methods/competing-risks.md#finegray-回归) | cmprsk 2.2-12 `crr` 和 `predict.crr` | 五组普通、分组、并列、无删失及浮点近邻事件。两套环境各通过 14 项相关检查，含实时 R。[性能脚本](../validation/fine_gray/benchmark.py) 在主环境单线程运行，三列、三组、20 万行、87,277 个事件时点，拟合及方差共 0.636 秒，进程峰值约 261 MiB |
+| [原生 Fine–Gray](methods/competing-risks.md#finegray-回归) | cmprsk 2.2-12 `crr` 和 `predict.crr` | 五组普通、分组、并列、无删失及浮点近邻事件。两套环境各通过 14 项相关检查，含实时 R。[性能脚本](../validation/fine_gray/benchmark.py) 在主环境单线程运行，三列、三组、20 万行、87,277 个事件时点，拟合及方差共 0.435 秒，三时点全队列预测 0.008 秒，进程峰值约 247 MiB |
 | [混合 Cox 方差尺度区间](methods/coxme-covariance.md#方差尺度区间) | coxme 2.2-22 固定尺度复拟合、R `optimize` 与 `uniroot` | 单核与双核 90% 区间，含固定尺度排除、核单位变换和三参数二次型。两套环境各通过 80 项混合模型与目录检查，含实时 R |
 | [混合 Cox 边际生存区间](methods/coxme-covariance.md#边际生存) | R 正态积分和中心差分 | 48 个时点组合，核对累计风险和生存标准误、90% 逐点上下限。另测入组前后风险增量相差约 22 个数量级的情形。两套环境各通过 76 项混合模型和目录检查，含实时 R |
 | [混合 Cox 的边际生存](methods/coxme-covariance.md#边际生存) | R `integrate`、survival 3.8-6 基线 | 两组包括延迟入组与零方差，另以十组独立积分核对对数生存，含低至约 `-4859` 的对数概率与最高 `1e5` 的随机效应方差。两套环境各通过 101 项 Cox 与目录检查 |

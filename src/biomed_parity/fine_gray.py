@@ -1,5 +1,6 @@
 """Fine–Gray subdistribution hazards with grouped censoring distributions."""
 
+from copy import copy
 from dataclasses import dataclass
 from numbers import Integral
 
@@ -39,6 +40,22 @@ class FineGrayFit:
         indices = np.searchsorted(self.event_times, grid, side="right")
         if width:
             result = np.empty((len(x), len(grid)))
+            patterns = _time_patterns(self.time_functions)
+            if patterns is not None and len(grid) * len(patterns[0]) < len(self.event_times):
+                # Integrate each distinct basis once, then combine only at
+                # requested horizons, including repeated and unsorted times.
+                values, codes = patterns
+                result.fill(-np.inf)
+                for i, basis in enumerate(values):
+                    positions = np.flatnonzero(codes == i)
+                    upto = np.searchsorted(positions, indices)
+                    hazard = np.r_[-np.inf, np.logaddexp.accumulate(self.log_jumps[positions])]
+                    eta = _time_predictor(x, self.coefficients, basis[None, :])
+                    np.logaddexp(result, eta + hazard[upto], out=result)
+                with np.errstate(over="ignore"):
+                    np.exp(result, out=result)
+                    np.expm1(-result, out=result)
+                return -result
             size = max(1, 1_000_000 // len(self.event_times))
             for start in range(0, len(x), size):
                 block = x[start:start + size]
@@ -131,13 +148,21 @@ class _SubdistributionRisk:
         means = self.moments(weighted) / denominator[:, None]
         residuals = self.deaths[self.events] - count[:, None] * means
         jumps = count / denominator
-        information = -np.einsum("n,ni,nj->ij", count, means, means)
-        for k in range(len(beta)):
-            second = self.moments(weighted * self.x[:, k, None])
-            information[k] += np.einsum("n,ni->i", jumps, second)
+        # Exchange the event and person sums. Each covariate outer product
+        # is constant across this block, so only its integrated weight varies.
+        increments = np.zeros(len(self.times))
+        increments[self.events] = jumps
+        exposure = np.cumsum(increments)[self.index]
+        for _, competitors, survival, _, _ in self.strata:
+            indices = self.index[competitors]
+            future = survival * increments
+            after = _reverse(future)[indices] - future[indices]
+            exposure[competitors] += after / survival[indices]
+        information = np.einsum("ni,nj->ij", weighted * exposure[:, None], self.x)
+        information -= np.einsum("ni,nj->ij", count[:, None] * means, means)
         return value, residuals, information, np.log(count) - log_denominator, risk, means, jumps
 
-    def sandwich(self, information, risk, means, jumps):
+    def _scores(self, risk, means, jumps):
         # Integrate the compensator on each side of a competing event.
         p = self.x.shape[1]
         mean = np.zeros((len(self.times), p))
@@ -167,8 +192,22 @@ class _SubdistributionRisk:
             q = (prior[:, 1:] * tail[:, :1] - prior[:, :1] * tail[:, 1:]) / np.maximum(at_risk[:, None], 1.)
             compensator = np.cumsum(q * (censored / np.maximum(at_risk, 1.))[:, None], axis=0)
             scores[rows] += self.censor[rows, None] * q[row[rows]] - compensator[row[rows]]
+        return scores
+
+    def sandwich(self, information, risk, means, jumps):
+        scores = self._scores(risk, means, jumps)
         influence = np.linalg.solve(information, scores.T)
         return np.einsum("ik,jk->ij", influence, influence)
+
+
+def _time_patterns(functions):
+    # Avoid sorting a long, continuously varying time basis.
+    limit = min(32, max(1, len(functions) // 4))
+    if len(np.unique(functions[:128], axis=0)) <= limit:
+        values, codes = np.unique(functions, axis=0, return_inverse=True)
+        if len(values) <= limit:
+            return values, codes.reshape(-1)
+    return None
 
 
 class _VaryingRisk(_SubdistributionRisk):
@@ -180,6 +219,47 @@ class _VaryingRisk(_SubdistributionRisk):
         if self.functions.shape != (self.events.sum(), width):
             raise ValueError("tf must give one column per cov2 column and one row per distinct target time")
         self.width = width
+
+        self.patterns = _time_patterns(self.functions)
+
+    def _blocks(self):
+        values, codes = self.patterns
+        positions = np.flatnonzero(self.events)
+        for i, values_i in enumerate(values):
+            which = codes == i
+            block = copy(self)
+            block.events = np.zeros_like(self.events)
+            block.events[positions[which]] = True
+            block.target = self.target & block.events[self.index]
+            # All blocks share the full risk sets and censoring distributions.
+            scale = np.ones(self.x.shape[1])
+            scale[-self.width:] = values_i
+            block.x = self.x * scale
+            block.deaths = self.deaths * scale
+            yield which, block
+
+    def _block_evaluate(self, beta, likelihood_only):
+        value = 0.
+        if not likelihood_only:
+            residuals = np.empty((len(self.functions), len(beta)))
+            information = np.zeros((len(beta), len(beta)))
+            log_jumps = np.empty(len(self.functions))
+            means = np.empty_like(residuals)
+            jumps = np.empty_like(log_jumps)
+        for which, block in self._blocks():
+            result = _SubdistributionRisk.evaluate(block, beta, likelihood_only=likelihood_only)
+            if likelihood_only:
+                value += result
+            else:
+                value += result[0]
+                residuals[which] = result[1]
+                information += result[2]
+                log_jumps[which] = result[3]
+                means[which] = result[5]
+                jumps[which] = result[6]
+        if likelihood_only:
+            return value
+        return value, residuals, information, log_jumps, beta, means, jumps
 
     def _steps(self, beta):
         for k, t in enumerate(np.flatnonzero(self.events)):
@@ -198,6 +278,8 @@ class _VaryingRisk(_SubdistributionRisk):
             yield t, deaths, design, eta[deaths].sum(), np.log(total) + shift, weight / total
 
     def evaluate(self, beta, *, likelihood_only=False):
+        if self.patterns is not None:
+            return self._block_evaluate(beta, likelihood_only)
         value = 0.
         if not likelihood_only:
             information = np.zeros((len(beta), len(beta)))
@@ -217,6 +299,14 @@ class _VaryingRisk(_SubdistributionRisk):
 
     def sandwich(self, information, beta, means, jumps):
         scores = np.zeros_like(self.x)
+        if self.patterns is not None:
+            # Sum person-level scores before forming any outer products so
+            # cross-period correlations contribute to the robust covariance.
+            for which, block in self._blocks():
+                eta = np.einsum("ni,i->n", block.x, beta)
+                scores += block._scores(np.exp(eta - eta.max()), means[which], jumps[which])
+            influence = np.linalg.solve(information, scores.T)
+            return np.einsum("ik,jk->ij", influence, influence)
         changes = np.zeros((len(self.strata), len(self.times) + 1, len(beta)))
         for t, deaths, design, _, _, weight in self._steps(beta):
             centered = design - np.einsum("n,ni->i", weight, design)
