@@ -164,6 +164,7 @@ Cox 快照 `da604d6` 完成 2,831 项实时对照，跳过 24 项绘图测试。
 | [混合 Cox 条件生存区间](methods/coxme-covariance.md#条件生存的逐点区间) | survival 3.8-6 `coxsurv.fit` 与独立 R 惩罚信息矩阵 | 两组、48 个档案时点，含相关截距、加权 Efron、分层、偏移和入组。标准误最大绝对差约 `3.5e-8`，区间端点最大差约 `1.3e-8`。两套环境各通过 104 项 Cox 与目录检查 |
 | [高斯混合模型的已知协方差核](methods/lmekin.md) | coxme 2.2-22 `lmekin`，含隔离空矩阵构建 | 两套环境各通过 9 项检查，覆盖 ML、REML、固定相对尺度、权重、偏移、零方差和不可辨识分量。另实测两个 Python 候选 |
 | [高斯混合预测区间](methods/lmekin.md#均值和新观测的逐点区间) | R 混合模型方程、白化后的 `lm` | 五组模型、每组四行、三种预测目标。固定相对尺度另核对 ML 与 REML 的 t 区间。两套环境各通过 10 项模型与目录检查 |
+| [稀疏高斯混合模型](methods/lmekin.md#稀疏随机设计与协方差核) | coxme 2.2-22、独立 R 方程、平衡设计解析解 | 五组 R 对照，另核对 5,000 个独立中心、20,000 行的 REML 与所有行的预测及标准误。两套环境各通过 47 项高斯、混合 Cox 与目录检查 |
 | [显式随机设计的复杂抽样混合 Cox](methods/survey-mixed-cox.md) | coxme 2.2-22、svycoxme 1.0.0、survey 4.5 | 含相关中心随机斜率及交叉实验室效应的 Taylor 亚总体与整簇复制。两套环境各通过 25 项混合 Cox 检查，含实时 R |
 | [两相抽样混合 Cox](methods/survey-mixed-cox.md#两相抽样) | coxme 2.2-22、survival 3.8-6、survey 4.5 | 两相方差分量与重复记录影响量，覆盖分层单位和整簇抽样。两套环境各通过 28 项混合 Cox 和普通两相 Cox 检查，含实时 R |
 | [PPS 混合 Cox](methods/survey-mixed-cox.md#无放回-pps) | coxme 2.2-22、survival 3.8-6、survey 4.5 | 精确联合纳入概率、聚合单位影响量、两种方差和 PSU 顺序。两套环境各通过 31 项混合 Cox 检查，含实时 R |

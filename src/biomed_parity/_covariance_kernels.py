@@ -18,16 +18,21 @@ def _kernel_components(covariance_kernels, random_count, scales, *, scale_name="
     norms = np.linalg.norm(kernels.reshape(len(kernels), -1), axis=1)
     if np.any(norms == 0.) or np.any(np.linalg.eigvalsh(kernels)[:, 0] < -1e-11 * norms):
         raise ValueError("each covariance kernel must be nonzero and positive semidefinite")
-    scales = [None] * len(kernels) if scales is None else list(scales)
-    if len(scales) != len(kernels):
+    values, estimate = _kernel_scales(len(kernels), scales, scale_name)
+    if estimate.any():
+        normalized = kernels[estimate] / norms[estimate, None, None]
+        if np.linalg.matrix_rank(normalized.reshape(estimate.sum(), -1)) != estimate.sum():
+            raise ValueError("the estimated covariance kernels must be linearly independent")
+    return kernels, values, estimate
+
+
+def _kernel_scales(count, scales, scale_name):
+    scales = [None] * count if scales is None else list(scales)
+    if len(scales) != count:
         raise ValueError(f"{scale_name} must give one value or None per kernel")
     if any(value is not None and (not isinstance(value, Real) or isinstance(value, (bool, np.bool_))
                                   or not np.isfinite(value) or value < 0) for value in scales):
         raise ValueError("fixed kernel scales must be finite nonnegative numbers")
     estimate = np.array([value is None for value in scales])
     values = np.asarray([1. if value is None else value for value in scales], dtype=float)
-    if estimate.any():
-        normalized = kernels[estimate] / norms[estimate, None, None]
-        if np.linalg.matrix_rank(normalized.reshape(estimate.sum(), -1)) != estimate.sum():
-            raise ValueError("the estimated covariance kernels must be linearly independent")
-    return kernels, values, estimate
+    return values, estimate

@@ -18,6 +18,24 @@ statsmodels 0.14.6 使用 `MixedLM` 与 `VCSpec`，将每个核分解成独立�
 
 CRAN `lmekin` 2.2-22 在本地案例中接受病例权重和偏移表达式，拟合结果逐字段等于普通模型。Python 按残差精度和均值处理它们，并与通过变量变换构造的独立 R 模型对照。 [R 对照与复核步骤](../../validation/lmekin/README.md)
 
+## 稀疏随机设计与协方差核
+
+传入 SciPy 稀疏随机设计或稀疏核即可启用稀疏拟合。固定设计仍使用稠密数组。下面以从零开始、连续编号的中心为例。
+
+```python
+import numpy as np
+from scipy import sparse
+
+rows = np.arange(len(site))
+z = sparse.csr_matrix((np.ones(len(rows)), (rows, site)))
+fit = lmekin(response, fixed_design, z, sparse.eye(z.shape[1]), method="REML")
+predictions = fit.predict(fixed_design, z)
+```
+
+先按残差精度白化，记随机设计为 Z、相对协方差为 G。用稀疏 LU 分解求解与单位矩阵加 GZᵀZ 对应的方程，同时计算行列式。该形式可处理零方差分量和奇异核。REML 用固定设计投影后的协方差分量内积检查可辨识性。相关核或交叉设计仍可能导致稀疏分解产生大量填充。
+
+稀疏拟合的 `random_covariance` 为 SciPy 稀疏矩阵，`prediction_error_covariance` 为线性算子，可用矩阵乘法获取指定对比的误差协方差。随机效应与设计交叉积均为对角结构时，可直接计算所有行的标准误。其他结构逐批求解，避免构造完整的误差协方差。
+
 ## 均值和新观测的逐点区间
 
 ```python

@@ -5,6 +5,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from scipy import sparse
 
 from biomed_parity.lmekin import lmekin
 
@@ -14,7 +15,7 @@ EXPECTED = json.loads((REFERENCE / "expected.json").read_text())
 CASES = ("ml", "reml", "fixed", "crossed", "weighted_offset")
 
 
-def _fit(reference, case, *, hold_ratios=False, method=None):
+def _fit(reference, case, *, hold_ratios=False, method=None, compressed=False):
     data = reference["data"]
     n = len(data["x"])
     x = np.column_stack((np.ones(n), data["x"], data["z"]))
@@ -29,24 +30,30 @@ def _fit(reference, case, *, hold_ratios=False, method=None):
         entry = reference["cases"][case]
         ratio = np.atleast_1d(entry["variance"]) / entry["residual"]
     weighted = case == "weighted_offset"
-    return lmekin(data["y_crossed" if crossed else "y"], x, z, reference["kernels"]["crossed" if crossed else "site"],
+    kernels = reference["kernels"]["crossed" if crossed else "site"]
+    if compressed:
+        z = sparse.csr_matrix(z)
+        kernels = [sparse.csc_matrix(k) for k in kernels] if crossed else sparse.csc_matrix(kernels)
+    return lmekin(data["y_crossed" if crossed else "y"], x, z, kernels,
                   method=method or ("ML" if case == "ml" else "REML"), kernel_ratios=ratio,
                   weights=data["weights"] if weighted else None, offset=data["known_offset"] if weighted else None)
 
 
-def _compare(reference, case):
+def _compare(reference, case, compressed=False):
     entry = reference["cases"][case]
-    native = _fit(reference, case)
+    native = _fit(reference, case, compressed=compressed)
     np.testing.assert_allclose(native.kernel_scales, np.atleast_1d(entry["variance"]), rtol=8e-6, atol=0)
     np.testing.assert_allclose(native.residual_variance, entry["residual"], atol=2e-6, rtol=0)
     np.testing.assert_allclose(native.log_likelihood, entry["loglik"], atol=1e-8, rtol=0)
-    common = _fit(reference, case, hold_ratios=True)
+    common = _fit(reference, case, hold_ratios=True, compressed=compressed)
     np.testing.assert_allclose(common.coefficients, entry["beta"], atol=1e-10, rtol=0)
     np.testing.assert_allclose(common.covariance, entry["fixed_covariance"], atol=1e-10, rtol=0)
     np.testing.assert_allclose(common.random_effects, entry["random"], atol=1e-10, rtol=0)
     prediction = entry["prediction"]
     for target in ("fixed", "conditional", "observation"):
         random = None if target == "fixed" else prediction["z"]
+        if compressed and target == "observation":
+            random = sparse.csr_matrix(random)
         precision = prediction["precision"] if target == "observation" else None
         result = common.predict(prediction["x"], random, offset=prediction["offset"],
                                 observation_precision=precision, confidence_level=.9)
@@ -62,13 +69,17 @@ def _compare(reference, case):
 
 
 @pytest.mark.parametrize("case", CASES)
-def test_gaussian_kernel_model_matches_saved_lmekin(case):
-    _compare(EXPECTED, case)
+@pytest.mark.parametrize("compressed", [False, True])
+def test_gaussian_kernel_model_matches_saved_lmekin(case, compressed):
+    _compare(EXPECTED, case, compressed)
 
 
-def test_gaussian_kernel_model_reaches_zero_variance_boundary():
+@pytest.mark.parametrize("compressed", [False, True])
+def test_gaussian_kernel_model_reaches_zero_variance_boundary(compressed):
     x = np.ones((6, 1))
     z = np.repeat(np.eye(3), 2, axis=0)
+    if compressed:
+        z = sparse.csr_matrix(z)
     result = lmekin([-1, 1, -1, 1, -1, 1], x, z, np.eye(3), method="REML")
     np.testing.assert_array_equal(result.kernel_scales, [0.])
     np.testing.assert_array_equal(result.random_effects, [0., 0., 0.])
@@ -82,6 +93,43 @@ def test_gaussian_kernel_model_rejects_unidentifiable_reml_component():
     x = np.ones((6, 1))
     with pytest.raises(ValueError, match="not separately identifiable"):
         lmekin([-1, 1, -1, 1, -1, 1], x, x, [[1.]], method="REML")
+    with pytest.raises(ValueError, match="not separately identifiable"):
+        lmekin(np.arange(20), np.ones((20, 1)), sparse.csr_matrix(np.ones((20, 1))), sparse.eye(1), method="REML")
+
+
+def test_sparse_prediction_error_matches_dense_joint_covariance():
+    rng = np.random.default_rng(812)
+    n = 60
+    x = np.column_stack((np.ones(n), rng.normal(size=n)))
+    z = np.repeat(np.eye(15), 4, axis=0)
+    y = rng.normal(size=n)
+    dense = lmekin(y, x, z, np.eye(15), kernel_ratios=[.7])
+    compressed = lmekin(y, x, z, sparse.eye(15), kernel_ratios=[.7])
+    expected = dense.prediction_error_covariance
+    np.testing.assert_allclose(compressed.prediction_error_covariance @ np.eye(len(expected)), expected, atol=1e-12)
+    np.testing.assert_allclose(compressed.predict(x, sparse.csr_matrix(z)).standard_error,
+                               dense.predict(x, z).standard_error, atol=1e-12)
+
+
+def test_sparse_balanced_reml_matches_closed_form_and_all_row_prediction():
+    groups, repeats = 5000, 4
+    rng = np.random.default_rng(812)
+    response = rng.normal(size=(groups, 1)) + rng.normal(size=(groups, repeats))
+    rows = np.arange(response.size)
+    random = sparse.csr_matrix((np.ones(len(rows)), (rows, rows // repeats)), shape=(len(rows), groups))
+    fixed = np.ones((len(rows), 1))
+    fit = lmekin(response.ravel(), fixed, random, sparse.eye(groups), method="REML")
+    means = response.mean(axis=1)
+    noise = response.var(axis=1, ddof=1).mean()
+    between = means.var(ddof=1) - noise / repeats
+    shrinkage = between / (between + noise / repeats)
+    np.testing.assert_allclose(fit.kernel_scales, [between], rtol=1e-6)
+    np.testing.assert_allclose(fit.residual_variance, noise, rtol=1e-6)
+    predicted = fit.predict(fixed, random)
+    expected = means.mean() + shrinkage * (means - means.mean())
+    np.testing.assert_allclose(predicted.estimate, np.repeat(expected, repeats), atol=1e-6)
+    error = (noise / repeats) * (shrinkage + (1 - shrinkage) / groups)
+    np.testing.assert_allclose(predicted.standard_error, np.sqrt(error), rtol=1e-6)
 
 
 @pytest.mark.parametrize("explicit", [False, True], ids=["cran", "explicit-design"])
@@ -100,3 +148,4 @@ def test_gaussian_kernel_model_matches_live_lmekin(explicit):
     assert reference["cases"]["weighted_raw"] == reference["cases"]["offset_raw"] == ml
     for case in CASES if explicit else CASES[:3]:
         _compare(reference, case)
+        _compare(reference, case, compressed=True)
