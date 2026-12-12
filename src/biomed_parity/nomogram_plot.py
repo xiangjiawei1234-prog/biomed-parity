@@ -177,6 +177,7 @@ def _draw_nomogram(
                     va="bottom" if side > 0 else "top", fontsize=8, color="#263941")
         if show_confidence and confidence is not None:
             shown_levels = confidence.levels
+            method = "Bootstrap percentile" if confidence.percentile_bounds is not None else "Normal"
             y = height + .36 + .035 * (np.arange(len(confidence.points)) % 4)
             lower, upper = confidence.lower / scale, confidence.upper / scale
             for column in np.argsort(-confidence.levels, kind="stable"):
@@ -184,7 +185,7 @@ def _draw_nomogram(
     ax.set_xlim(left - margin, right + margin)
     if shown_levels is not None:
         levels = ", ".join(f"{level:.3g}%" for level in np.sort(shown_levels) * 100)
-        ax.text(left, -.60, f"Normal confidence intervals (inner to outer)  {levels}", ha="left", va="top",
+        ax.text(left, -.60, f"{method} confidence intervals (inner to outer)  {levels}", ha="left", va="top",
                 fontsize=8, color="#2e6858")
     ax.set_ylim(-.88 if shown_levels is not None else -.53, height_units - .55)
     ax.set_axis_off()

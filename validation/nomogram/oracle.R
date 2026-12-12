@@ -38,9 +38,9 @@ page_layout <- function(axes, count, separate) {
 evaluate <- function(case) {
     additive <- case$model == "ols"
     fit <- if (additive) {
-        ols(continuous ~ rcs(age, knots) + arm + z, data = data, x = TRUE)
+        ols(continuous ~ rcs(age, knots) + arm + z, data = data, x = TRUE, y = TRUE)
     } else {
-        lrm(binary ~ rcs(age, knots) * arm + z, data = data, x = TRUE, maxit = 100L,
+        lrm(binary ~ rcs(age, knots) * arm + z, data = data, x = TRUE, y = TRUE, maxit = 100L,
             eps = 1e-10)
     }
     scale <- if (additive) exp else plogis
@@ -67,7 +67,31 @@ evaluate <- function(case) {
              effects = I(axis$Xbeta), points = I(axis$points),
              confidence = summarize_confidence(axis$points, axis$se.fit * info$sc))
     })
-    list(pages = page_layout(axes, 3, FALSE), separate = page_layout(axes, 5, TRUE),
+    bootstrap <- NULL
+    if (isTRUE(case$automatic)) {
+        set.seed(947)
+        boot <- bootcov(fit, B = 59, coef.reps = TRUE, pr = FALSE)
+        draws <- boot$boot.Coef[, seq_along(coef(fit)), drop = FALSE]
+        levels <- unlist(case$confidence)
+        summarize <- function(points, matrix) {
+            projection <- sweep(draws, 2, coef(fit)) %*% t(matrix) * info$sc
+            values <- sweep(projection, 2, points, "+")
+            bounds <- function(probs) t(apply(values, 2, quantile, probs = probs, names = FALSE))
+            list(points = I(points), se = I(apply(values, 2, sd)),
+                 lower = bounds((1 - levels) / 2), upper = bounds((1 + levels) / 2))
+        }
+        designs <- lapply(axes[settings], function(axis) {
+            frame <- data.frame(age = rep(0, length(axis$points)), arm = "control", z = 0)
+            for (key in intersect(names(frame), names(axis))) frame[[key]] <- axis[[key]]
+            cbind(1, predict(fit, newdata = frame, type = "x"))
+        })
+        intervals <- Map(function(axis, design) summarize(axis$points, design), axes[settings], designs)
+        full <- do.call(rbind, designs)
+        lp <- drop(full %*% coef(fit))
+        bootstrap <- list(draws = unname(draws), axes = unname(intervals),
+                          linear = summarize((sort(lp) - info$Intercept) * info$sc, full[order(lp), ]))
+    }
+    list(bootstrap = bootstrap, pages = page_layout(axes, 3, FALSE), separate = page_layout(axes, 5, TRUE),
          axes = unname(details), scale = info$sc, zero = info$Intercept,
          score_ticks = I(pretty(c(0, case$max_points), n = info$nint)),
          lp_points = I(axes$lp$x), lp_ticks = I(axes$lp$x.real), total_ticks = I(axes$total.points$x),

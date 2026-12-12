@@ -19,7 +19,7 @@ CASES = json.loads((FIXTURES / "cases.json").read_text(encoding="utf-8"))
 EXPECTED = json.loads((FIXTURES / "expected.json").read_text(encoding="utf-8"))
 
 
-def _fit(case):
+def _fit(case, bootstrap=None, grouping="all"):
     j = np.arange(180)
     age = ((j * 13 % 41) - 20) / 4
     z = ((j * 7 % 19) - 9) / 7
@@ -69,7 +69,8 @@ def _fit(case):
         linear_ticks=case.get("lp"), outcomes={"outcome": (outcome, case.get("outcome_at"))},
         tick_rule="rms" if automatic else "even", n_ticks=case.get("n_ticks", 10),
         observed_linear_predictor=np.einsum("ni,i->n", x, beta) if automatic else None,
-        covariance=covariance, confidence_levels=confidence, confidence_linear=case.get("confidence_linear", "none"),
+        covariance=covariance if bootstrap is None else None, bootstrap_coefficients=bootstrap,
+        confidence_levels=confidence, confidence_linear=case.get("confidence_linear", "none") if bootstrap is None else grouping,
     )
     return result, design, beta
 
@@ -84,6 +85,12 @@ def _compare_confidence(native, reference):
 
 def _compare(case, reference):
     result, design, beta = _fit(case)
+    if reference.get("bootstrap"):
+        ref = reference["bootstrap"]
+        boot, _, _ = _fit(case, ref["draws"])
+        for axis, expected in zip(boot.predictor_axes, ref["axes"], strict=True):
+            _compare_confidence(axis.confidence, expected)
+        _compare_confidence(boot.linear_confidence, ref["linear"])
     for count, separate, key in ((3, False, "pages"), (5, True, "separate")):
         pages = _page_layout(result, count, separate)
         for page, expected in zip(pages, reference[key], strict=True):
@@ -250,3 +257,33 @@ def test_paginated_nomogram_preserves_scale_and_headers():
     finally:
         for figure, _ in pages:
             plt.close(figure)
+
+
+def test_bootstrap_representatives_share_coefficient_draws():
+    case = CASES[-1]
+    model, _, beta = _fit(case)
+    draws = np.tile(beta, (7, 1))
+    draws[:, 0] += [-2, -.1, 0, .2, .5, .6, .7]
+    boot, _, _ = _fit(case, draws, "representative")
+    confidence = boot.linear_confidence
+    assert 1 <= len(confidence.points) <= 10
+    tails = (1 - confidence.levels) / 2
+    spread = np.quantile(draws[:, 0] - beta[0], tails) * model.points_per_unit
+    np.testing.assert_allclose(confidence.lower, confidence.points[:, None] + spread)
+    assert _fit(case, draws, "none")[0].linear_confidence is None
+    with pytest.raises(ValueError, match="bootstrap_coefficients"):
+        _fit(case, draws[:1])
+
+
+def test_bootstrap_plot_uses_percentile_label():
+    pytest.importorskip("matplotlib").use("Agg")
+    from matplotlib import pyplot as plt
+
+    case = CASES[-1]
+    model, _, _ = _fit(case, EXPECTED["results"][case["id"]]["bootstrap"]["draws"])
+    figure, ax = plot_nomogram(model)
+    try:
+        figure.canvas.draw()
+        assert any("Bootstrap percentile" in text.get_text() for text in ax.texts)
+    finally:
+        plt.close(figure)

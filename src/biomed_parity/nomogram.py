@@ -25,18 +25,23 @@ class NomogramTerm:
 
 @dataclass(frozen=True)
 class NomogramConfidence:
-    """Point-scale centers, standard errors and normal confidence levels."""
+    """Point-scale centers, standard errors and pointwise confidence levels."""
 
     points: NDArray[np.float64]
     standard_error: NDArray[np.float64]
     levels: NDArray[np.float64]
+    percentile_bounds: tuple[NDArray[np.float64], NDArray[np.float64]] | None = None
 
     @property
     def lower(self):
+        if self.percentile_bounds is not None:
+            return self.percentile_bounds[0]
         return self.points[:, None] + self.standard_error[:, None] * ndtri((1 - self.levels) / 2)
 
     @property
     def upper(self):
+        if self.percentile_bounds is not None:
+            return self.percentile_bounds[1]
         return self.points[:, None] - self.standard_error[:, None] * ndtri((1 - self.levels) / 2)
 
 
@@ -156,7 +161,7 @@ def _ticks(distribution, name, requested, n_ticks, adjust_to, tick_rule):
     return prediction_grid(distribution, {name: requested}, adjust_to=adjust_to)[name]
 
 
-def _effects(distribution, terms, design, coefficients, columns, intercept, n_ticks, adjust_to, tick_rule, covariance):
+def _effects(distribution, terms, design, coefficients, columns, intercept, n_ticks, adjust_to, tick_rule, covariance, bootstrap):
     values = []
     ranges = []
     for name, term in terms.items():
@@ -184,11 +189,12 @@ def _effects(distribution, terms, design, coefficients, columns, intercept, n_ti
             effect = np.einsum("ij,j->i", matrix[:, indices], coefficients[indices])
             low, high = min(low, effect.min()), max(high, effect.max())
             prediction = errors = None
-            if covariance is not None:
+            if covariance is not None or bootstrap:
                 prediction = np.einsum("ni,i->n", matrix, coefficients)
+            if covariance is not None:
                 variance = np.einsum("ni,ij,nj->n", matrix, covariance, matrix)
                 errors = np.sqrt(np.maximum(variance, 0.))
-            values.append((name, conditioning, base.copy(), effect, prediction, errors))
+            values.append((name, conditioning, base.copy(), effect, matrix.copy() if bootstrap else None, prediction, errors))
         ranges.append((name, low, high))
     return values, ranges
 
@@ -210,11 +216,26 @@ def _outcome_ticks(transform, linear_ticks, n_ticks):
     return labels[inside], levels[inside]
 
 
-def _linear_confidence(values, zero, offset, scale, levels, grouping):
+def _percentiles(points, design, changes, levels):
+    # Keep the original point scale fixed. Bound memory for large bootstrap sets.
+    tails = (1 - levels) / 2
+    bounds = np.empty((2, len(points), len(levels)))
+    standard_error = np.empty(len(points))
+    size = max(1, 1_000_000 // len(changes))
+    for start in range(0, len(points), size):
+        block = slice(start, start + size)
+        values = points[block] + np.einsum("bi,ni->bn", changes, design[block])
+        standard_error[block] = np.std(values, axis=0, ddof=1)
+        bounds[:, block] = np.quantile(values, [tails, 1 - tails], axis=0).transpose(0, 2, 1)
+    return NomogramConfidence(points, standard_error, levels, (bounds[0], bounds[1]))
+
+
+def _linear_confidence(values, zero, offset, scale, levels, grouping, changes):
     means = np.concatenate([value[-2] for value in values]) + offset
-    errors = np.concatenate([value[-1] for value in values])
+    source = -1 if changes is None else -3
+    profiles = np.concatenate([value[source] for value in values])
     order = np.argsort(means, kind="stable")
-    means, errors = means[order], errors[order]
+    means, profiles = means[order], profiles[order]
     if grouping == "representative":
         _, counts = np.unique(means, return_counts=True)
         cumulative = counts.cumsum()
@@ -222,8 +243,13 @@ def _linear_confidence(values, zero, offset, scale, levels, grouping):
         edges = np.unique(np.r_[0, cumulative[cuts]])
         groups = [slice(start, stop) for start, stop in zip(edges[:-1], edges[1:], strict=True)]
         means = np.array([means[index].mean() for index in groups])
-        errors = np.array([np.median(errors[index]) for index in groups])
-    return NomogramConfidence((means - zero) * scale, errors * scale, levels)
+        if changes is not None:
+            profiles = np.array([profiles[index].mean(axis=0) for index in groups])
+        else:
+            profiles = np.array([np.median(profiles[index]) for index in groups])
+    if changes is not None:
+        return _percentiles((means - zero) * scale, profiles, changes, levels)
+    return NomogramConfidence((means - zero) * scale, profiles * scale, levels)
 
 
 def nomogram(
@@ -242,6 +268,7 @@ def nomogram(
     observed_linear_predictor: ArrayLike | None = None,
     outcomes: Mapping[str, tuple[Callable, ArrayLike | None]] | None = None,
     covariance: ArrayLike | None = None,
+    bootstrap_coefficients: ArrayLike | None = None,
     confidence_levels: ArrayLike = (.7, .9),
     confidence_linear: Literal["representative", "all", "none"] = "representative",
 ) -> Nomogram:
@@ -255,6 +282,8 @@ def nomogram(
     for automatic outcome ticks. Supply the observed linear predictors to
     set the default linear-axis range from the fitted sample.
     A coefficient ``covariance`` enables model-based normal intervals.
+    Alternatively, bootstrap_coefficients supplies one refitted coefficient
+    vector per row for percentile intervals on the fixed scoring scale.
     ``confidence_linear`` selects representative groups, all evaluated
     profiles, or no confidence intervals on the linear predictor axis.
     """
@@ -284,12 +313,20 @@ def nomogram(
             raise ValueError("covariance must be a finite symmetric matrix matching the coefficients")
         if np.linalg.eigvalsh(covariance)[0] < -1e-12 * np.max(np.abs(covariance)):
             raise ValueError("covariance must be positive semidefinite")
+    if bootstrap_coefficients is not None:
+        if covariance is not None:
+            raise ValueError("choose covariance or bootstrap_coefficients")
+        draws = np.asarray(bootstrap_coefficients)
+        if (draws.ndim != 2 or draws.shape[1] != len(beta) or len(draws) < 2
+                or draws.dtype.kind not in "biuf" or not np.isfinite(draws).all()):
+            raise ValueError("bootstrap_coefficients requires at least two finite rows matching the coefficients")
+    if covariance is not None or bootstrap_coefficients is not None:
         confidence_levels = _numeric_vector(confidence_levels, "confidence_levels")
         if np.any((confidence_levels <= 0) | (confidence_levels >= 1)):
             raise ValueError("confidence_levels must be in (0, 1)")
     columns = _term_columns(terms, beta, intercept_column)
     values, ranges = _effects(distribution, terms, design, beta, columns, intercept_column, n_ticks, adjust_to, tick_rule,
-                             covariance)
+                             covariance, bootstrap_coefficients is not None)
     low = {name: minimum for name, minimum, _ in ranges}
     spans = np.array([maximum - minimum for _, minimum, maximum in ranges])
     if not np.isfinite(spans).all() or spans.max() <= 0:
@@ -297,9 +334,12 @@ def nomogram(
     scale = max_points / spans.max()
     zero = linear_offset + sum(low.values()) + (0 if intercept_column is None else beta[intercept_column])
     predictors = []
-    for name, by, ticks, effect, _, errors in values:
+    changes = None if bootstrap_coefficients is None else (draws - beta) * scale
+    for name, by, ticks, effect, matrix, _, errors in values:
         points = (effect - low[name]) * scale
         confidence = None if errors is None else NomogramConfidence(points, scale * errors, confidence_levels)
+        if changes is not None:
+            confidence = _percentiles(points, matrix, changes, confidence_levels)
         predictors.append(PointsAxis(name, by, ticks, effect, points, confidence))
     if linear_ticks is None:
         if tick_rule == "rms":
@@ -329,7 +369,7 @@ def nomogram(
         display_maximum = max_points if len(terms) == 1 else max(max_points, scale * (linear_ticks.max() - zero))
         total_ticks = _pretty_ticks([0., display_maximum], n_ticks)
     linear_confidence = None
-    if covariance is not None and confidence_linear != "none":
-        linear_confidence = _linear_confidence(values, zero, linear_offset, scale, confidence_levels, confidence_linear)
+    if (covariance is not None or changes is not None) and confidence_linear != "none":
+        linear_confidence = _linear_confidence(values, zero, linear_offset, scale, confidence_levels, confidence_linear, changes)
     return Nomogram(tuple(predictors), linear_axis, axes, float(scale), float(zero), maximum, total_ticks, points_ticks,
                      linear_confidence)

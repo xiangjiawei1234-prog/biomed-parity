@@ -60,3 +60,11 @@ for index, (figure, ax) in enumerate(pages, 1):
 ```sh
 R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 .venv/bin/python -m pytest -q -W error tests/test_nomogram.py
 ```
+
+## Bootstrap 百分位区间
+
+给 `nomogram` 传入 `bootstrap_coefficients=draws`，每行是一次重采样后重新拟合的完整系数向量，列顺序与原始系数一致。至少需要两次有效拟合。不要同时传入 `covariance`。各次拟合应复用同一设计编码、因子水平和样条结点。
+
+图上的零点与每单位分值保持原拟合的尺度。每个预测轴刻度使用完整设计行，把每次重拟合相对原拟合的线性预测差换成分值，加在原刻度分值上。上下限是这些分值的等尾经验分位数，标准误是样本标准差。区间可以超出原分值轴的两端。`confidence_linear="representative"` 先按原始线性预测分组，各次重采样分别取组内平均预测，再求组均值的区间。
+
+这是对已有列线图的逐点不确定性分析。没有重新选择每次拟合的最大分值项或重绘零点。R 对照使用 `rms::bootcov` 在样条线性模型和含因子交互的 logistic 模型上分别生成 59 组系数，用 `predict(type="x")` 和 `quantile` 独立计算上下限。[R 对照计算](../../validation/nomogram/oracle.R)
