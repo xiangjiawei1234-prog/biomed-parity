@@ -1,3 +1,4 @@
+from dataclasses import replace
 import json
 import os
 from pathlib import Path
@@ -6,6 +7,7 @@ import subprocess
 import numpy as np
 import pytest
 
+from biomed_parity.ordinal_gof import ordinal_gof
 from biomed_parity.rms_ordinal_formula import OrdinalBasis, fit_ordinal_formula
 
 
@@ -23,16 +25,22 @@ TRANSFORMS = {
 }
 
 
+def _gof_fields(gof):
+    return np.column_stack((gof.squared_error, gof.expected, gof.standard_deviation, gof.z, gof.pvalue))
+
+
 def _check(case, reference):
     data = reference["data"]
     predicted = reference["new_data"]
     weights = {"weights": "precision", "normwt": True} if case["id"] == "offset_weights" else {}
     result = fit_ordinal_formula(
-        case["formula"], data, subset=np.arange(case["size"]), family=case["family"],
+        case["formula"], data, subset=np.arange(case["size"]), family=case["family"], compute_gof=True,
         levels=reference["outcome_levels"], factor_levels={"arm": reference["arm_levels"], "grade": reference["grade_levels"]},
         transforms=TRANSFORMS if case["id"].startswith("general_basis_") else None, **weights,
     )
     expected = case["result"]
+    assert result.gof.thresholds == tuple(reference["outcome_levels"][1:])
+    np.testing.assert_allclose(_gof_fields(result.gof), expected["gof"], atol=3e-9, rtol=0)
     assert result.columns == tuple(expected["columns"])
     np.testing.assert_array_equal(result.used_rows, expected["used"])
     np.testing.assert_array_equal(result.omitted_rows, np.setdiff1d(np.arange(case["size"]), expected["used"]))
@@ -110,8 +118,15 @@ def test_censored_formula_matches_live_r():
 
 
 def _check_clustered(case):
-    result = fit_ordinal_formula(case["formula"], case["data"], quadrature_tolerance=1e-7)
+    result = fit_ordinal_formula(case["formula"], case["data"], quadrature_tolerance=1e-7, compute_gof=True)
     assert result.columns == ("marker",)
+    np.testing.assert_allclose(_gof_fields(result.gof), case["gof"], atol=1.5e-5, rtol=0)
+    # Isolate the diagnostic from the two optimizers' coefficient differences.
+    params = np.asarray(case["coeff"])
+    model = replace(result.fit, intercepts=params[:-1], coefficients=params[-1:])
+    x = result.design_matrix(case["data"])[result.used_rows]
+    y = np.asarray(case["data"]["y"])[result.used_rows]
+    np.testing.assert_allclose(_gof_fields(ordinal_gof(model, x, y)), case["gof"], atol=2e-11, rtol=0)
     np.testing.assert_array_equal(result.used_rows, case["used"])
     np.testing.assert_array_equal(result.omitted_rows, np.setdiff1d(np.arange(len(case["data"]["y"])), case["used"]))
     np.testing.assert_allclose(np.r_[result.fit.intercepts, result.fit.coefficients], case["coeff"], atol=9e-5, rtol=0)
@@ -167,3 +182,15 @@ def test_restricted_interactions_require_their_predictors_in_the_main_effects():
     data = {"y": [0, 1, 1, 2, 0, 2, 1, 2], "a": range(8), "b": [0, 2, 1, 4, 2, 1, 4, 3]}
     with pytest.raises(ValueError, match="each %ia% predictor"):
         fit_ordinal_formula("y ~ a + a %ia% b", data)
+
+
+def test_ordinal_gof_requires_exact_observed_levels():
+    data = EXPECTED["data"]
+    fit = fit_ordinal_formula("y ~ marker", data, levels=EXPECTED["outcome_levels"])
+    assert fit.gof is None
+    with pytest.raises(ValueError, match="exact outcomes"):
+        fit_ordinal_formula("Ocens(marker) ~ age", data, compute_gof=True)
+    with pytest.raises(ValueError, match="absent"):
+        ordinal_gof(fit.fit, [[1.]], ["unknown"])
+    with pytest.raises(ValueError, match="one column"):
+        ordinal_gof(fit.fit, [[1., 0.]], [fit.fit.levels[0]])

@@ -70,6 +70,13 @@ evaluate <- function(case) {
         stopifnot(max(abs(coef(with_offset) - coef(raw))) < 1e-10)
         fit <- orm.fit(raw$x, d$y[used], offset = d$exposure[used], weights = d$precision[used], normwt = TRUE,
                        family = case$family, eps = 5e-13, gradtol = 1e-8, tol = 1e-11, maxit = 100)
+        for (model in list(raw, fit)) {
+            lp <- model$linear.predictors
+            fixed <- drop(raw$x %*% tail(coef(model), ncol(raw$x))) + coef(model)[attr(lp, "intercepts")]
+            stopifnot(max(abs(lp - fixed)) < 1e-12)
+        }
+        fit$x <- raw$x
+        fit$y <- raw$y
         k <- length(outcomes) - 1
         probabilities <- function(coefficient, offset) {
             eta <- drop(nx %*% tail(coefficient, ncol(nx))) + offset
@@ -85,7 +92,7 @@ evaluate <- function(case) {
     }
     spline <- unname(raw$Design$parms$age)
     if (!is.numeric(spline)) spline <- numeric()
-    case$result <- list(columns = I(colnames(raw$x)), used = I(used - 1L), x = unname(raw$x),
+    case$result <- list(gof = unname(residuals(fit, type = "gof")), columns = I(colnames(raw$x)), used = I(used - 1L), x = unname(raw$x),
                         prediction_x = unname(nx), coefficients = I(unname(fit$coefficients)),
                         covariance = unname(vcov(fit, intercepts = "all")), probabilities = unname(fitted),
                         knots = I(as.numeric(spline)))

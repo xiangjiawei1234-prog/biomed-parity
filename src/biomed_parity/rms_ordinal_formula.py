@@ -14,6 +14,7 @@ from ._survival_formula_expression import (
     _COLUMN_TERM, _compile_expression, _evaluate_expression, _label, _missing, _numeric_payload, _referenced_columns,
 )
 from .ordinal_censoring import encode_censored_ordinal
+from .ordinal_gof import OrdinalGoodnessOfFit, ordinal_gof
 from .rms_ordinal import OrdinalRegressionFit, fit_ordinal
 from .rms_ordinal_mixed import ClusteredOrdinalFit, fit_clustered_ordinal
 from .splines import RestrictedCubicSpline, fit_restricted_cubic_spline
@@ -353,6 +354,7 @@ class OrdinalFormulaFit:
     omitted_rows: NDArray[np.intp]
     _design: _OrdinalDesign
     _mixture: str | None = None
+    gof: OrdinalGoodnessOfFit | None = None
 
     @property
     def columns(self) -> tuple[str, ...]:
@@ -405,6 +407,7 @@ def fit_ordinal_formula(
     factor_levels: Mapping | None = None,
     ordered: tuple[str, ...] = (),
     y_precision: int = 7,
+    compute_gof: bool = False,
     transforms: Mapping[str, OrdinalBasis | Callable] | None = None,
     **fit_options,
 ) -> OrdinalFormulaFit:
@@ -416,6 +419,7 @@ def fit_ordinal_formula(
     Subsets use zero-based row indices or a Boolean mask. Ocens(lower, upper)
     supplies censored outcomes, with a fitted support grid for numeric bounds.
     The cluster and mix_re terms select the clustered ordinal likelihood.
+    Set compute_gof=True for threshold diagnostics on exact outcomes.
     """
     if na_action not in ("omit", "raise"):
         raise ValueError("na_action must be omit or raise")
@@ -425,6 +429,8 @@ def fit_ordinal_formula(
     response, rhs = pieces
     rows = _Columns(data, subset)
     censored = _CENSORED.fullmatch(response)
+    if compute_gof and censored:
+        raise ValueError("goodness of fit requires exact outcomes without Ocens")
     endpoints = _split(censored[1], ",") if censored else [response]
     if not 1 <= len(endpoints) <= 2 or not all(endpoints):
         raise ValueError("Ocens requires a lower outcome bound and an optional upper bound")
@@ -495,4 +501,5 @@ def fit_ordinal_formula(
     else:
         mixed_values = None if mixture is None else _numeric(mix_values.data, np.ma.getmaskarray(mix_values), mixture)[keep]
         fit = fit_clustered_ordinal(matrix[keep], outcome, cluster_values.data[keep], mixture=mixed_values, **options)
-    return OrdinalFormulaFit(fit, rows.rows[keep], rows.rows[missing], design, mixture)
+    gof = ordinal_gof(fit, matrix[keep], outcome) if compute_gof else None
+    return OrdinalFormulaFit(fit, rows.rows[keep], rows.rows[missing], design, mixture, gof)

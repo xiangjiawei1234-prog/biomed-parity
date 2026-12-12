@@ -27,6 +27,8 @@ evaluate <- function(mixed) {
     stopifnot(!isTRUE(fit$fail))
     cuts <- head(coef(fit), 3L)
     slope <- unname(tail(coef(fit), 1L))
+    reference_cut <- cuts[attr(fit$linear.predictors, "intercepts")]
+    stopifnot(max(abs(fit$linear.predictors - (drop(fit$x) * slope + reference_cut))) < 1e-12)
     profile <- data.frame(marker = c(-.37, .05, NA, .58), exposure = c(.15, 0, .2, -.02))
     if (mixed) profile$mix <- c(.15, .62, .7, .9)
     scale <- if (mixed) fit$sigma1 * (1 - profile$mix) + fit$sigma2 * profile$mix else rep(fit$sigma, 4)
@@ -39,7 +41,7 @@ evaluate <- function(mixed) {
     latent <- c(-.12, .3, .5, .95)
     list(id = if (mixed) "signed_mixture" else "random_intercept", formula = paste(deparse(formula), collapse = " "),
          data = as.list(d), used = I(as.integer(rownames(fit$x)) - 1L), coeff = I(unname(coef(fit))),
-         scales = I(if (mixed) c(fit$sigma1, fit$sigma2) else fit$sigma),
+         gof = unname(residuals(fit, type = "gof")), scales = I(if (mixed) c(fit$sigma1, fit$sigma2) else fit$sigma),
          log_likelihood = as.numeric(-tail(fit$deviance, 1L) / 2), new_data = as.list(profile), latent = latent,
          marginal = unname(marginal), conditional = unname(probabilities(latent)))
 }

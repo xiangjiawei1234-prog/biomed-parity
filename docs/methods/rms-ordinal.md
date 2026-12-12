@@ -60,6 +60,18 @@ probabilities = model.predict_proba(new_data)
 
 拟合对象保存变换函数，预测时复用。若阈值依赖训练数据，应预先计算并保存在函数中。使用 `np.ma.column_stack` 可保留输入缺失掩码。R 对照覆盖逻辑指示变量、分段线性变换、二次项与双侧自定义受限交互。
 
+## 逐阈值拟合优度
+
+```python
+model = fit_ordinal_formula("severity ~ age + marker + cluster(site)", data, compute_gof=True)
+for level, z, p in zip(model.gof.thresholds, model.gof.z, model.gof.pvalue):
+    print(level, z, p)
+```
+
+仅用于精确观察的有序结局。每个阈值对应二元指示量 `Y >= level`。`squared_error` 为预测误差平方和，`expected` 为对应的 Bernoulli 方差之和。将 `1 - 2p` 按方差加权回归到常数和固定设计列上，以加权残差范数为 `standard_deviation`，得到标准化差值与双侧正态 p 值。各阈值单独计算，未做多重比较校正。数组调用可使用 `biomed_parity.ordinal_gof.ordinal_gof(fit, x, y)`，传入拟合时使用的完整行。
+
+此处复现 `rms` 8.2-1 的 `residuals(type="gof")`。在本地普通和簇模型中，R 存储的线性预测值只含固定斜率与参考截距。偏移和病例权重参与拟合，诊断阶段未额外加入偏移或病例权重。簇模型的统计量未对随机效应积分，也未校正簇内相关性，不能作为簇稳健检验解释。[普通模型 R 对照](../../validation/rms_ordinal/formula.R) · [簇模型 R 对照](../../validation/rms_ordinal_mixed/formula.R)
+
 ## 删失或只观察到区间的结局
 
 如果结局的支持区间尚未确定，可先用 [自动支持编码](ordinal-censoring.md) 估计并合并区间，再把编码传给 `fit_ordinal`。
