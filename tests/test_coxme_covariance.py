@@ -34,6 +34,17 @@ def _fit(reference, case, *, hold_scales=False):
 
 
 def _check(result, expected, fixed_scale_fit):
+    assert result.event_count == expected["counts"][0]
+    assert result.integrated_df == expected["df"][0]
+    assert fixed_scale_fit.effective_df == pytest.approx(expected["df"][1], abs=1e-8, rel=0)
+    for index, kind in enumerate(("integrated", "penalized")):
+        test = result.likelihood_test(kind)
+        actual = [test.statistic, test.df, test.pvalue, test.aic_gain, test.bic_gain]
+        np.testing.assert_allclose(actual, expected["chi"][index], atol=.0055, rtol=0)
+    contrast = fixed_scale_fit.contrast([[1, 0], [0, 1], [1, -1]], confidence_level=.90)
+    actual = np.column_stack((contrast.log_hazard_ratio, contrast.hazard_ratio, contrast.standard_error,
+                              contrast.z, contrast.pvalue, contrast.lower, contrast.upper))
+    np.testing.assert_allclose(actual, expected["tests"], atol=1e-7, rtol=0)
     np.testing.assert_allclose(result.coefficients, expected["beta"], atol=2e-6, rtol=0)
     np.testing.assert_allclose(result.covariance, expected["fixed_covariance"], atol=3e-8, rtol=0)
     np.testing.assert_allclose(result.kernel_scales, np.atleast_1d(expected["variance"]["center"]), rtol=4e-4)

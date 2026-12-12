@@ -45,7 +45,15 @@ summarize <- function(fit) {
     ran <- coxme::ranef(fit)
     variance <- lapply(coxme::VarCorr(fit), unname)
     random_labels <- lapply(ran, function(values) if (is.matrix(values)) rownames(values) else names(values))
+    report <- summary(fit)
+    contrasts <- rbind(diag(2), c(1, -1))
+    log_hr <- drop(contrasts %*% coxme::fixef(fit))
+    se <- sqrt(diag(contrasts %*% vcov(fit) %*% t(contrasts)))
+    stopifnot(isTRUE(all.equal(unname(report$coefficients[, 3]), unname(se[1:2]))))
+    tests <- cbind(log_hr, exp(log_hr), se, log_hr / se, 2 * pnorm(-abs(log_hr / se)),
+                   exp(log_hr - qnorm(.95) * se), exp(log_hr + qnorm(.95) * se))
     list(beta = unname(coxme::fixef(fit)), fixed_covariance = unname(vcov(fit)), variance = variance,
+         tests = unname(tests), chi = unname(report$chi), counts = unname(report$n),
          random = ran, random_labels = random_labels, loglik = c(integrated = unname(logLik(fit, type = "integrated")),
                                   penalized = unname(logLik(fit, type = "penalized"))),
          penalty = fit$penalty, raw_loglik = fit$loglik, df = fit$df, linear = unname(predict(fit, type = "lp")))

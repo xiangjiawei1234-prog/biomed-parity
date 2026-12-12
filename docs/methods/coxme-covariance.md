@@ -21,6 +21,12 @@ fit = coxme_covariance(
 
 `offset` 指定每行进入风险集的已知对数风险。它参与完整模型和零模型的部分似然。`risk_linear_predictor` 合并固定效应、随机效应和偏移量。`linear_predictor` 保留 R 预测接口的固定与随机效应口径。 [含偏移的 R 基准](../../validation/coxme_covariance/README.md)
 
+## 固定效应与整体检验
+
+`fit.contrast()` 返回各固定系数、风险比、对数风险比标准误、z 值、双侧 P 值和风险比区间。可用 `fit.contrast([[1, -1]], confidence_level=.90)` 比较两个固定系数的差。区间使用拟合核尺度下的联合信息矩阵。
+
+`fit.likelihood_test("integrated")` 按积分似然与零模型比较，自由度为固定系数和待估核尺度的数量之和。`fit.likelihood_test("penalized")` 遵循 R 摘要的命名，使用代入随机效应众数的部分似然和惩罚模型有效自由度。两者均返回卡方统计量、自由度、上尾概率和相对零模型的 AIC、BIC 改善量。BIC 使用事件数，重复事件权重不改变这一计数。方差分量落在边界时，R 摘要使用的卡方近似需要单独评估。 [R 摘要对照](../../validation/coxme_covariance/oracle.R)
+
 ## 相关斜率与交叉效应
 
 `coxme_covariance_design` 接收任意数值随机设计矩阵。可在同一行编码中心截距、随该行暴露变化的中心斜率和实验室效应。每个核的行列对应 `random_design` 的列，`random_effect_ids` 提供同顺序的标签。核可分别作用于不同列块，缩放后的核之和须为正定。 [显式随机设计基准](../../validation/coxme_covariance/random-design.R)

@@ -63,6 +63,8 @@ Cox 快照 `da604d6` 完成 2,831 项实时对照，跳过 24 项绘图测试。
 
 含有序簇公式、受限交互、混合 Cox 拉普拉斯诊断和条件生存的快照 `20b5ce6` 完成 3,006 项实时对照，跳过 27 项。两套依赖环境各通过 2,784 项默认测试，跳过 249 项。14 项回归与构建全部通过。
 
+含混合 Cox 边际生存和条件生存区间的快照 `b9aa2b1` 启用实时 R 对照后通过 3,012 项，跳过 27 项。两套依赖环境各通过 2,790 项默认测试，跳过 249 项。14 项回归与构建全部通过，已生成 wheel 和源码包。
+
 含两相抽样和精确 PPS 方差的快照 `71e988f` 完成 2,888 项实时对照，跳过 24 项绘图测试。主要和最低依赖环境各通过 2,679 项默认测试，跳过 233 项。wheel 和源码包均已构建。
 
 将 CRAN 的 metafor 5.2-1 安装在独立 R 库后，八个 Meta 分析实时测试全部通过，涵盖抽样协方差、影响诊断、多层和多结局回归、预测、随机斜率、空间距离和区间。仓库内的原始参考快照保留记录的 metafor 5.0-1 版本。 [CRAN 版本](https://cran.r-project.org/web/packages/metafor/index.html)
@@ -155,6 +157,7 @@ Cox 快照 `da604d6` 完成 2,831 项实时对照，跳过 24 项绘图测试。
 | [簇级协变量的 probit 分析和抽样轨迹](methods/jomo-substantive.md#簇级协变量) | jomo 2.7-6 `jomo.glmer`、`jomo.clmm` 及 `MCMCchain` | 二项 21 项、序数 27 项预测和后验统计量，高斯协变量联合模型另核对 14 项抽样量 |
 | [异质残差与簇级协变量的 probit](../validation/jomo_substantive_mixed/README.md#簇级协变量与异质残差) | jomo 2.7-6 `jomo.glmer`、`jomo.clmm` 原版长链和隔离构建 | 两套环境各通过 4 项保存和实时对照，核对二项 23 项、序数 29 项预测和后验量。另通过尺度更新顺序检查及 10 项原有异质插补实时回归 |
 | [相关随机截距 Cox](methods/coxme-covariance.md) | coxme 2.2-22 | 单核、多核、固定和估计尺度，以及延迟入组、Efron 并列、分层和病例权重。另对照 SurPyval 的普通分组模型 |
+| [混合 Cox 固定效应与整体检验](methods/coxme-covariance.md#固定效应与整体检验) | coxme 2.2-22 的 `summary`、`vcov` | 六组模型，每组核对三个固定对比和两种整体检验。另按相同核尺度核对有效自由度。两套环境各通过 30 项模型和目录检查 |
 | [复杂抽样混合 Cox](methods/survey-mixed-cox.md) | svycoxme 1.0.0、coxme 2.2-22、survey 4.5 | 两阶段 Taylor、亚总体、附加病例权重、两类重复权重、分层模型影响量和相关随机截距。主要和最低依赖环境各通过 7 项检查，含实时 R |
 | [混合 Cox 的已知偏移](methods/coxme-covariance.md) | coxme 2.2-22、survival 3.8-6、svycoxme 1.0.0、survey 4.5 | 两套环境各通过 19 项常规与复杂抽样混合 Cox 检查，含偏移的零模型、Taylor 与重复权重。共享风险集另通过 129 项 Cox 和多状态回归 |
 | [混合 Cox 的显式随机设计](methods/coxme-covariance.md#相关斜率与交叉效应) | coxme 2.2-22 `coxmeMlist` | 相关中心随机截距及斜率、交叉实验室效应和核重排。两套环境各通过 22 项常规与复杂抽样混合 Cox 检查，含实时 R |

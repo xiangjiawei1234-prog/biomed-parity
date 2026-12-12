@@ -8,6 +8,7 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 from scipy.linalg import cho_factor, cho_solve
 from scipy.optimize import minimize, minimize_scalar
+from scipy.special import chdtrc, ndtr, ndtri
 
 from ._covariance_kernels import _kernel_components
 from ._cox import _RiskSets
@@ -16,6 +17,26 @@ from ._coxme_survival import (
     CoxCovarianceBaseline, CoxCovariancePrediction, _fit_baseline, _predict_marginal_survival, _predict_survival,
 )
 from ._survival_inputs import _encode_labels, _event_vector, _numeric_vector
+
+
+@dataclass(frozen=True)
+class CoxFixedContrast:
+    log_hazard_ratio: NDArray[np.float64]
+    hazard_ratio: NDArray[np.float64]
+    standard_error: NDArray[np.float64]
+    z: NDArray[np.float64]
+    pvalue: NDArray[np.float64]
+    lower: NDArray[np.float64]
+    upper: NDArray[np.float64]
+
+
+@dataclass(frozen=True)
+class CoxLikelihoodTest:
+    statistic: float
+    df: float
+    pvalue: float
+    aic_gain: float
+    bic_gain: float
 
 
 @dataclass(frozen=True)
@@ -37,6 +58,41 @@ class CoxCovarianceFit:
     refinement: CoxLaplaceRefinement | None = None
     baseline: tuple[CoxCovarianceBaseline, ...] = ()
     joint_covariance: NDArray[np.float64] | None = None
+    integrated_df: int | None = None
+    effective_df: float | None = None
+    event_count: int | None = None
+
+    def contrast(self, contrasts: ArrayLike | None = None, *, confidence_level: float = .95) -> CoxFixedContrast:
+        """Fixed log hazard contrasts and pointwise hazard ratio intervals."""
+        if not 0 < confidence_level < 1:
+            raise ValueError("confidence_level must be between zero and one")
+        width = len(self.coefficients)
+        matrix = np.eye(width) if contrasts is None else np.atleast_2d(np.asarray(contrasts, dtype=float))
+        if (matrix.ndim != 2 or matrix.shape[1] != width or not np.isfinite(matrix).all()
+                or np.any(~matrix.any(axis=1))):
+            raise ValueError("each contrast must be finite, nonzero and match the fixed effects")
+        log_ratio = np.einsum("ni,i->n", matrix, self.coefficients)
+        se = np.sqrt(np.einsum("ni,ij,nj->n", matrix, self.covariance, matrix))
+        z = log_ratio / se
+        radius = -ndtri((1 - confidence_level) / 2) * se
+        with np.errstate(over="ignore", under="ignore"):
+            return CoxFixedContrast(log_ratio, np.exp(log_ratio), se, z, 2 * ndtr(-np.abs(z)),
+                                    np.exp(log_ratio - radius), np.exp(log_ratio + radius))
+
+    def likelihood_test(self, kind: Literal["integrated", "penalized"] = "integrated") -> CoxLikelihoodTest:
+        """Compare with the null model using coxme summary conventions."""
+        if kind == "integrated":
+            likelihood, df = self.integrated_log_likelihood, self.integrated_df
+        elif kind == "penalized":
+            likelihood, df = self.partial_log_likelihood, self.effective_df
+        else:
+            raise ValueError("kind must be integrated or penalized")
+        if df is None or not self.event_count:
+            raise ValueError("the fit lacks degrees of freedom or event count")
+        statistic = 2 * (likelihood - self.null_log_likelihood)
+        probability = float(chdtrc(df, max(statistic, 0.))) if df > 0 else float(statistic <= 0)
+        return CoxLikelihoodTest(statistic, df, probability, statistic - 2 * df,
+                                 statistic - np.log(self.event_count) * df)
 
     @property
     def risk_linear_predictor(self) -> NDArray[np.float64]:
@@ -267,6 +323,7 @@ def _fit_covariance_design(time, event, covariates, random_design, labels, covar
         integrated = penalized - np.log(root.diagonal()).sum() - np.log(random_root.diagonal()).sum()
         if return_fit:
             joint_inverse = cho_solve(cho_factor(information, lower=True), np.eye(len(beta)))
+            effective_df = len(beta) - np.einsum("ij,ji->", prior, joint_inverse[dimension:, dimension:])
             linear = np.einsum("ni,i->n", design, beta)
             baseline = _fit_baseline(time, linear if offset is None else linear + offset, sets, strata_labels, ties)
             refinement = None
@@ -277,7 +334,8 @@ def _fit_covariance_design(time, event, covariates, random_design, labels, covar
                 )
             return CoxCovarianceFit(beta[:dimension], joint_inverse[:dimension, :dimension], labels, beta[dimension:],
                                     current_scales, covariance, linear, integrated, partial, penalized, null, offset,
-                                    refinement, baseline, joint_inverse)
+                                    refinement, baseline, joint_inverse, dimension + int(estimate.sum()),
+                                    float(effective_df), int(event.sum()))
         return -integrated
 
     parameters = np.zeros(estimate.sum())
