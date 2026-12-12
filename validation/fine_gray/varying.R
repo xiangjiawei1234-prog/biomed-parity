@@ -8,6 +8,10 @@ evaluate <- function(i) {
     status <- sample(0:2, n, TRUE)
     if (i == 2) time <- ceiling(time * 4) / 4
     tf <- function(t) cbind(t, log1p(t))
+    if (i == 7) {
+        group <- rep(1:11, each=10)
+        time <- ceiling(time * 8) / 8
+    }
     if (i == 6) x <- cbind(x, matrix(rnorm(20*n), n, 20))
     if (i %in% 4:5) {
         if (i == 5) time <- ceiling(time * 15) / 15
@@ -25,4 +29,4 @@ evaluate <- function(i) {
          residuals = unname(model$res), jumps = model$bfitj, loglik = model$loglik,
          prediction = unname(t(prediction[, -1])))
 }
-cat(jsonlite::toJSON(lapply(1:6, evaluate), digits = 17, null = "null", pretty = TRUE), "\n", sep = "")
+cat(jsonlite::toJSON(lapply(1:7, evaluate), digits = 17, null = "null", pretty = TRUE), "\n", sep = "")

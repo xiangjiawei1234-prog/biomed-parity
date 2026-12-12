@@ -45,8 +45,24 @@ def continuous(n):
         print(n, len(model.event_times), width, model.iterations, round(elapsed, 3), model.loglik)
 
 
+def grouped(n):
+    rng = np.random.default_rng(685)
+    x = rng.normal(size=(n, 8))
+    group = rng.integers(0, 80, n)
+    time, status = rng.exponential(size=n), rng.integers(0, 3, n)
+    start = perf_counter()
+    fit = fine_gray(time, status, x[:, :6], cov2=x[:, 6:],
+                    tf=lambda t: np.column_stack((t, np.log1p(t))), cengroup=group)
+    elapsed = perf_counter() - start
+    assert fit.converged and np.isfinite(fit.covariance).all()
+    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (2**20 if sys.platform == "darwin" else 1024)
+    print(n, len(fit.event_times), len(np.unique(group)), round(elapsed, 3), round(peak, 1), fit.loglik)
+
+
 if __name__ == "__main__":
-    if "--continuous" in sys.argv[2:]:
+    if "--grouped" in sys.argv[2:]:
+        grouped(int(sys.argv[1]))
+    elif "--continuous" in sys.argv[2:]:
         continuous(int(sys.argv[1]))
     else:
         example(int(sys.argv[1]) if len(sys.argv) > 1 else 100_000, "--varying" in sys.argv[2:])

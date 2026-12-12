@@ -165,7 +165,8 @@ def test_constant_time_function_recovers_proportional_model():
 
 
 def test_piecewise_sweep_matches_event_loop_with_many_predictors(monkeypatch):
-    from biomed_parity.fine_gray import _VaryingRisk
+    from importlib import import_module
+    module = import_module("biomed_parity.fine_gray")
 
     rng = np.random.default_rng(1023)
     n = 850
@@ -173,15 +174,9 @@ def test_piecewise_sweep_matches_event_loop_with_many_predictors(monkeypatch):
     t = np.round(rng.exponential(size=n), 2)
     event = rng.integers(0, 3, n)
     args = dict(cov2=x[:, -2:], tf=_piecewise, cengroup=rng.integers(0, 4, n))
-    original_init = _VaryingRisk.__init__
-
-    def event_loop(self, *args, **kwargs):
-        original_init(self, *args, **kwargs)
-        assert self.patterns is not None
-        self.patterns = None
-
     accelerated = fine_gray(t, event, x, **args)
-    monkeypatch.setattr(_VaryingRisk, "__init__", event_loop)
+    assert module._time_patterns(accelerated.time_functions) is not None
+    monkeypatch.setattr(module, "_time_patterns", lambda functions: None)
     reference = fine_gray(t, event, x, **args)
     assert accelerated.converged and reference.converged
     for name in ("coefficients", "covariance", "information", "residuals", "jumps", "loglik"):

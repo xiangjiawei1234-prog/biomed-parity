@@ -90,6 +90,40 @@ def _before(values):
     return result
 
 
+class _CensorStratum:
+    """Compress risk counts and censoring steps to this group's observed times."""
+
+    def __init__(self, model, rows, query):
+        self.rows = rows
+        self.positions, self.local, counts = np.unique(model.index[rows], return_inverse=True, return_counts=True)
+        self.local = self.local.reshape(-1)
+        self.risk = _reverse(counts).astype(float)
+        self.censored = np.bincount(self.local[model.censor[rows]], minlength=len(counts))
+        competing = ~(model.censor[rows] | model.target[rows])
+        self.competitors = rows[competing]
+        self.competing_local = self.local[competing]
+        times = model.times[self.positions]
+        # Evaluate just to the left of an observation, matching near-ties
+        # and terminating follow-up using cmprsk's two different tolerances.
+        km = np.cumprod(1 - self.censored / self.risk)
+        changed = self.censored > 0
+        end = times[-1] * (1 + 10 * np.finfo(float).eps)
+        breaks = np.searchsorted(query, np.r_[times[changed], end])
+        self.steps = np.r_[0, breaks]
+        self.values = np.r_[1., km[changed], 0.]
+        self.at_observation = self.values[np.searchsorted(self.steps, self.positions, side="right") - 1]
+        if np.any(self.at_observation[self.competing_local] <= 0):
+            raise ValueError("censoring survival must be positive at competing events")
+
+    def curve(self, size):
+        return np.repeat(self.values, np.diff(np.r_[self.steps, size]))
+
+    def correct(self, scores, censor, total):
+        q = total / self.risk[:, None]
+        adjustment = np.cumsum(q * (self.censored / self.risk)[:, None], axis=0)
+        scores[self.rows] += censor[self.rows, None] * q[self.local] - adjustment[self.local]
+
+
 class _SubdistributionRisk:
     def __init__(self, time, status, x, groups, failure, censor):
         self.times, self.index = np.unique(time, return_inverse=True)
@@ -99,23 +133,11 @@ class _SubdistributionRisk:
         self.events = self.count > 0
         self.deaths = self.total(self.target[:, None] * x)
         self.censor = status == censor
-        self.strata = []
-        for group in np.unique(groups):
-            rows = np.flatnonzero(groups == group)
-            indices = self.index[rows]
-            competitors = rows[~(self.censor[rows] | self.target[rows])]
-            risk = _reverse(np.bincount(indices, minlength=len(self.times))).astype(float)
-            censored = np.bincount(indices[self.censor[rows]], minlength=len(self.times))
-            # cmprsk queries the censoring step curve just left of each
-            # observed time, including near-coincident floating point times.
-            eps = np.finfo(float).eps
-            query = self.times * (1 - 100 * eps)
-            km = np.r_[1., np.cumprod(1 - censored / np.maximum(risk, 1))]
-            survival = km[np.searchsorted(self.times, query, side="right")]
-            survival[query >= self.times[indices.max()] * (1 + 10 * eps)] = 0
-            if np.any(survival[self.index[competitors]] <= 0):
-                raise ValueError("censoring survival must be positive at competing events")
-            self.strata.append((rows, competitors, survival, risk, censored))
+        self.groups = groups
+        query = self.times * (1 - 100 * np.finfo(float).eps)
+        order = np.argsort(groups, kind="stable")
+        parts = np.split(order, np.cumsum(np.bincount(groups))[:-1])
+        self.strata = [_CensorStratum(self, rows, query) for rows in parts]
 
     def total(self, values, rows=None):
         totals = np.zeros((len(self.times), *values.shape[1:]))
@@ -125,7 +147,11 @@ class _SubdistributionRisk:
     def moments(self, weighted):
         # Alive and event-free at t, plus competing events strictly before t.
         result = _reverse(self.total(weighted))
-        for _, competitors, survival, _, _ in self.strata:
+        for group in self.strata:
+            competitors = group.competitors
+            if not len(competitors):
+                continue
+            survival = group.curve(len(self.times))
             earlier = weighted[competitors] / survival[self.index[competitors], None]
             result += survival[:, None] * _before(self.total(earlier, competitors))
         return result[self.events]
@@ -153,7 +179,11 @@ class _SubdistributionRisk:
         increments = np.zeros(len(self.times))
         increments[self.events] = jumps
         exposure = np.cumsum(increments)[self.index]
-        for _, competitors, survival, _, _ in self.strata:
+        for group in self.strata:
+            competitors = group.competitors
+            if not len(competitors):
+                continue
+            survival = group.curve(len(self.times))
             indices = self.index[competitors]
             future = survival * increments
             after = _reverse(future)[indices] - future[indices]
@@ -174,24 +204,27 @@ class _SubdistributionRisk:
         ordinary = np.cumsum(exposure, axis=0)[row]
         scores = self.target[:, None] * (self.x - mean[row])
         scores -= risk[:, None] * (self.x * ordinary[:, :1] - ordinary[:, 1:])
-        for rows, competitors, survival, at_risk, censored in self.strata:
+        for group in self.strata:
+            rows, competitors = group.rows, group.competitors
+            if not len(competitors):
+                continue
+            survival = group.curve(len(self.times))
             positions = row[competitors]
             adjusted = risk[competitors] / survival[positions]
             future = exposure * survival[:, None]
             after = _reverse(future)[positions] - future[positions]
             scores[competitors] -= adjusted[:, None] * (self.x[competitors] * after[:, :1] - after[:, 1:])
-            if not censored.any():
+            if not group.censored.any():
                 continue
-            # cmprsk's censoring correction pairs earlier competing events
-            # with subsequent target events in the same censoring stratum.
-            failures = self.total(self.target[rows].astype(float), rows)
-            share = failures / np.maximum(1., self.count)
-            tail = _reverse(future * share[:, None])
-            prior = _before(self.total(adjusted[:, None] * np.column_stack(
-                (np.ones(len(competitors)), self.x[competitors])), competitors))
-            q = (prior[:, 1:] * tail[:, :1] - prior[:, :1] * tail[:, 1:]) / np.maximum(at_risk[:, None], 1.)
-            compensator = np.cumsum(q * (censored / np.maximum(at_risk, 1.))[:, None], axis=0)
-            scores[rows] += self.censor[rows, None] * q[row[rows]] - compensator[row[rows]]
+            # Only this stratum's failure times enter the censoring correction.
+            failures = np.bincount(group.local, weights=self.target[rows], minlength=len(group.risk))
+            share = failures / np.maximum(1., self.count[group.positions])
+            tail = _reverse(future[group.positions] * share[:, None])
+            prior = np.zeros_like(tail)
+            np.add.at(prior, group.competing_local, adjusted[:, None] * np.column_stack(
+                (np.ones(len(competitors)), self.x[competitors])))
+            prior = _before(prior)
+            group.correct(scores, self.censor, prior[:, 1:] * tail[:, :1] - prior[:, :1] * tail[:, 1:])
         return scores
 
     def sandwich(self, information, risk, means, jumps):
@@ -221,6 +254,24 @@ class _VaryingRisk(_SubdistributionRisk):
         self.width = width
 
         self.patterns = _time_patterns(self.functions)
+        if self.patterns is None:
+            # Precompute changes at target times only. Each group contributes
+            # at most one update per censoring step and one at end of follow-up.
+            self.updates = {}
+            self.competitors = np.flatnonzero(~(self.target | self.censor))
+            self.log_base = np.zeros(len(time))
+            self.local = np.empty(len(time), dtype=int)
+            self.failures = {}
+            event_times = np.flatnonzero(self.events)
+            for g, group in enumerate(self.strata):
+                self.local[group.rows] = group.local
+                self.log_base[group.competitors] = np.log(group.at_observation[group.competing_local])
+                for k, value in zip(np.searchsorted(event_times, group.steps[1:]), group.values[1:]):
+                    self.updates.setdefault(k, {})[g] = np.log(value) if value > 0 else -np.inf
+                if group.censored.any() and len(group.competitors):
+                    times_g, counts = np.unique(self.index[group.rows[self.target[group.rows]]], return_counts=True)
+                    for t, count in zip(times_g, counts):
+                        self.failures.setdefault(t, []).append((g, count))
 
     def _blocks(self):
         values, codes = self.patterns
@@ -265,13 +316,14 @@ class _VaryingRisk(_SubdistributionRisk):
         width = self.width
         fixed = np.einsum("ij,j->i", self.x[:, :-width], beta[:-width])
         slopes = self.x[:, -width:] * beta[-width:]
+        log_survival = np.zeros(len(self.strata))
         for k, t in enumerate(np.flatnonzero(self.events)):
+            for g, value in self.updates.get(k, {}).items():
+                log_survival[g] = value
             eta = fixed + np.einsum("ij,j->i", slopes, self.functions[k])
             log_weight = np.where(self.index >= t, eta, -np.inf)
-            for _, competing, survival, _, _ in self.strata:
-                if survival[t] > 0:
-                    past = competing[self.index[competing] < t]
-                    log_weight[past] = eta[past] + np.log(survival[t]) - np.log(survival[self.index[past]])
+            past = self.competitors[self.index[self.competitors] < t]
+            log_weight[past] = eta[past] + log_survival[self.groups[past]] - self.log_base[past]
             shift = log_weight.max()
             weight = np.exp(log_weight - shift)
             total = weight.sum()
@@ -330,7 +382,7 @@ class _VaryingRisk(_SubdistributionRisk):
                 scores += block._scores(np.exp(eta - eta.max()), means[which], jumps[which])
             influence = np.linalg.solve(information, scores.T)
             return np.einsum("ik,jk->ij", influence, influence)
-        changes = np.zeros((len(self.strata), len(self.times) + 1, len(beta)))
+        changes = [np.zeros((len(group.risk) + 1, len(beta))) for group in self.strata]
         for k, t, _, weight in self._steps(beta):
             deaths = self.target & (self.index == t)
             centered = self.x.copy()
@@ -339,19 +391,16 @@ class _VaryingRisk(_SubdistributionRisk):
             scores[deaths] += centered[deaths]
             weighted = centered * weight[:, None]
             scores -= self.count[t] * weighted
-            for g, (rows, competitors, _, _, censored) in enumerate(self.strata):
-                count = deaths[rows].sum()
-                if count and censored.any():
-                    # Each pair contributes only over (competing time, target time].
-                    prior = competitors[self.index[competitors] < t]
-                    terms = count * weighted[prior]
-                    np.add.at(changes[g], self.index[prior] + 1, terms)
-                    changes[g, t + 1] -= terms.sum(axis=0)
-        for delta, (rows, _, _, risk, censored) in zip(changes, self.strata, strict=True):
-            if censored.any():
-                q = np.cumsum(delta[:-1], axis=0) / np.maximum(1., risk[:, None])
-                compensation = np.cumsum(q * (censored / np.maximum(1., risk))[:, None], axis=0)
-                scores[rows] += self.censor[rows, None] * q[self.index[rows]] - compensation[self.index[rows]]
+            for g, count in self.failures.get(t, ()):
+                group = self.strata[g]
+                # Each pair contributes only over (competing time, target time].
+                prior = group.competitors[self.index[group.competitors] < t]
+                terms = count * weighted[prior]
+                np.add.at(changes[g], self.local[prior] + 1, terms)
+                changes[g][np.searchsorted(group.positions, t) + 1] -= terms.sum(axis=0)
+        for delta, group in zip(changes, self.strata, strict=True):
+            if group.censored.any():
+                group.correct(scores, self.censor, np.cumsum(delta[:-1], axis=0))
         influence = np.linalg.solve(information, scores.T)
         return np.einsum("ik,jk->ij", influence, influence)
 
