@@ -32,3 +32,5 @@ R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 .venv/bin/python -m pytest -q -W err
 ```
 
 已知风险贡献可用 `offset` 传入。详见[偏移量与重新校准](logistic-validation.md#已知偏移量)。
+
+抽样选项与[二分类内部验证](logistic-validation.md#重采样方法)一致。每轮只在训练数据上筛选。置换结局时，保留变量的约束也会生效。本地 rms 8.2-1 中，向量形式的强制保留列在部分置换中触发维度错误，单列约束也出现了被删除的情况。因此置换的 R 对照不带强制保留条件，Python 另测每次保留指定项。

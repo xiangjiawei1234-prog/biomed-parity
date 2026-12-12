@@ -12,7 +12,7 @@ from .calibration import (
     _validation_offset,
     _validation_predictor,
     _performance,
-    _validation_resamples,
+    _validation_plan,
     _validation_inputs,
     _validation_summary,
 )
@@ -44,6 +44,10 @@ def validate_logistic_backward(
     sls: float = 0.05,
     aics: float = 0.0,
     force: Sequence[str] = (),
+    group: ArrayLike | None = None,
+    method: str = "boot",
+    fold_order: ArrayLike | None = None,
+    permutation_indices: ArrayLike | None = None,
     bootstrap_indices: ArrayLike | None = None,
     n_resamples: int | None = None,
     seed: int | np.random.Generator | None = None,
@@ -67,11 +71,13 @@ def validate_logistic_backward(
     groups = {name: columns + 1 for name, columns in _term_indices(terms, x.shape[1]).items()}
     offset = _validation_offset(offset, y)
     frequency = _frequency_mode(weight_type, weights)
-    indices = _validation_resamples(len(y), cluster, bootstrap_indices, n_resamples, seed)
+    indices = _validation_plan(
+        len(y), cluster, bootstrap_indices, n_resamples, seed, method, fold_order, permutation_indices, group,
+    )
     selection_options = dict(rule=rule, type=type, sls=sls, aics=aics, force=force)
 
-    def select_and_refit(rows):
-        outcome = y[rows]
+    def select_and_refit(rows, outcomes):
+        outcome = y[outcomes]
         if outcome.min() == outcome.max():
             raise np.linalg.LinAlgError("the sample must contain both response classes")
         sampled = None if weights is None else weights[rows]
@@ -79,25 +85,29 @@ def validate_logistic_backward(
         selection = fast_backward(full.coefficients, full.covariance, groups, **selection_options)
         columns = selection.kept_indices[selection.kept_indices > 0] - 1
         design = x[:, columns]
-        lp = _validation_predictor(design, y, rows, sampled, offset)
+        lp = _validation_predictor(design, outcome, rows, sampled, offset)
         return selection, lp, not len(columns) and offset is None
 
-    original_selection, original_lp, null_model = select_and_refit(slice(None))
+    original_selection, original_lp, null_model = select_and_refit(slice(None), slice(None))
     original = _performance(y, original_lp, grid, apparent=offset is None, null_model=null_model, weights=weights,
                             frequency=frequency)
     training, test, kept, failures = [], [], [], []
-    for i, rows in enumerate(indices):
+    test_weights = [] if method == ".632" else None
+    for i, (rows, outcomes, held, weight) in enumerate(indices):
         try:
-            selection, lp, null_model = select_and_refit(rows)
-            train = _performance(y[rows], lp[rows], grid, apparent=offset is None, null_model=null_model,
+            selection, lp, null_model = select_and_refit(rows, outcomes)
+            train = _performance(y[outcomes], lp[rows], grid, apparent=offset is None, null_model=null_model,
                                  weights=None if weights is None else weights[rows], frequency=frequency)
-            held_out = _performance(y, lp, grid, apparent=False, null_model=null_model, weights=weights,
+            held_out = _performance(y[held], lp[held], grid, apparent=False, null_model=null_model,
+                                    weights=None if weights is None else weights[held],
                                     frequency=frequency)
         except (ValueError, np.linalg.LinAlgError):
             failures.append(i)
             continue
+        if test_weights is not None:
+            test_weights.append(weight)
         training.append(train)
         test.append(held_out)
         kept.append([name in selection.kept_terms for name in groups])
-    scores = _validation_summary(original, training, test, confidence, failures)
+    scores = _validation_summary(original, training, test, confidence, failures, test_weights)
     return LogisticBackwardValidation(scores, tuple(groups), original_selection, np.asarray(kept, dtype=bool))

@@ -57,7 +57,7 @@ R_LIBS_USER="$PWD/.r-lib" .venv/bin/python validation/calibration/verify.py
 
 ## 兼容范围
 
-普通 bootstrap 要求可识别的二元模型。预测变量完全或准完全分离、正权重样本缺少一类结局、样本设计矩阵奇异或校准重拟合失败时，Python 记录失败索引并跳过该次重采样。原模型无法拟合或所有重采样均失败时，抛出明确异常。惩罚、分层组内采样、序数模型、交叉验证、.632 bootstrap、外部验证和绘图属于后续范围。固定偏置项需要单独定义校准斜率的估计目标和似然指标的基准模型。 [statsmodels Logit](https://www.statsmodels.org/stable/generated/statsmodels.discrete.discrete_model.Logit.html) [scikit-learn 校准](https://scikit-learn.org/stable/modules/calibration.html)
+普通 bootstrap 要求可识别的二元模型。预测变量完全或准完全分离、正权重样本缺少一类结局、样本设计矩阵奇异或校准重拟合失败时，Python 记录失败索引并跳过该次重采样。原模型无法拟合或所有重采样均失败时，抛出明确异常。惩罚模型和外部验证仍需独立核对。 [statsmodels Logit](https://www.statsmodels.org/stable/generated/statsmodels.discrete.discrete_model.Logit.html) [scikit-learn 校准](https://scikit-learn.org/stable/modules/calibration.html)
 
 权重类型与整群抽样行号的解释见[病例权重与整群重抽样](rms-backward-validation.md#病例权重与整群重抽样)。
 
@@ -67,3 +67,18 @@ R_LIBS_USER="$PWD/.r-lib" .venv/bin/python validation/calibration/verify.py
 `validate_logistic` 和 `validate_logistic_backward` 接受 `offset`，按原始行提供已知的 logit 风险贡献。偏移量的系数固定为 1。原模型、重抽样内的完整拟合、筛选后重拟合和原始样本预测都使用对应行的偏移量。常数偏移可由截距吸收。
 
 非恒定偏移量下，即使删除所有斜率，个体预测仍可能不同。原样本和训练样本的校准斜率不再固定为 1，三个评价阶段均在完整预测值上估计校准截距和斜率。Brier 分数使用校准前的概率。对照以 R `lrm` 和 `fastbw` 筛选，以 `glm.fit` 加已知偏移重拟合并独立计算 11 项指标。[R 验证脚本](../../validation/rms_backward_validation/offset.R)
+
+## 重采样方法
+
+`validate_logistic`、`validate_logistic_backward` 和 `validate_ordinal` 共用下列选项。精确复现 R 时使用从零开始的行号，Python 的相同种子不保证产生 R 的抽样顺序。
+
+```python
+cv = validate_logistic(x, y, method="crossvalidation", n_resamples=5, seed=17)
+oob = validate_logistic(x, y, method=".632", n_resamples=200, seed=17)
+stratified = validate_logistic(x, y, group=site, n_resamples=200, seed=17)
+```
+
+- 默认 `boot` 使用全队列测试。传入 `group` 后各层独立有放回抽样，保持各层人数和行位置，单例固定。指定抽样矩阵时每个位置只能引用同层记录。`cluster` 抽取整簇，两者互斥且仅适用于 `boot`。
+- `crossvalidation` 用 `n_resamples` 指定折数，可传入 `fold_order` 固定打乱后的行顺序。复现 rms 8.2-1 时先将每折起点取整，再从此起点计算终点。样本量不能整除折数时可能漏测或重复测试边界记录。需要每行恰好测试一次时应选择可整除的折数。
+- `.632` 仅在当轮未抽到的记录上测试。每条记录的总权重为样本量的倒数，在未抽到它的各轮中均分。每轮测试指标按该轮总权重加权。校正值等于 0.368 倍表观值加 0.632 倍加权测试值。若任一记录从未留出，需增加抽样次数。失败轮次不重新分摊权重，使用前应检查 `failed_replicates` 和 `counts`。全缺失指标保留缺失。
+- `randomization` 仅打乱训练结局，设计、权重、偏移和测试结局保持原序。用 `permutation_indices` 提供每轮完整排列。这个选项用于检查随机关联。

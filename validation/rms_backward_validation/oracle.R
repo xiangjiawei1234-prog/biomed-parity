@@ -25,10 +25,13 @@ compare <- function(case) {
     original <- do.call(fastbw, c(list(fit = fitted), settings))
     set.seed(case$resample_seed)
     units <- if (is.null(cluster)) n else length(unique(cluster))
-    rows <- t(replicate(case$replicates, sample(units, replace = TRUE))) - 1L
+    method <- case$method %or% "boot"
+    order <- rows <- NULL
+    if (method == "crossvalidation") order <- sample(n) - 1L else
+        rows <- t(replicate(case$replicates, sample(units, replace = method != "randomization"))) - 1L
     extra <- if (is.null(cluster)) list() else list(cluster = cluster[index])
     set.seed(case$resample_seed)
-    result <- do.call(validate, c(list(fit = fitted, method = "boot", bw = TRUE, B = case$replicates,
+    result <- do.call(validate, c(list(fit = fitted, method = method, bw = TRUE, B = case$replicates,
                                       prmodsel = FALSE, conf.int = case$confidence %or% .95,
                                       emax.lim = unlist(case$emax_limits %or% c(0, 1)), gradtol = 1e-9), settings, extra))
     extract <- function(column) as.list(as.numeric(result[, column]))
@@ -36,7 +39,7 @@ compare <- function(case) {
     list(id = case$id, x = fitted$x[first, ], y = I(as.integer(fitted$y[first])),
          cluster = cluster, weights = if (isTRUE(case$weighted)) frequency else NULL,
          terms = lapply(groups, function(indices) I(indices - 1L - fitted$non.slopes)),
-         bootstrap_indices = rows, bootstrap_kept = unname(attr(result, "kept")),
+         fold_order = order, bootstrap_indices = rows, bootstrap_kept = unname(attr(result, "kept")),
          original_kept = I(original$names.kept), metric_names = as.list(rownames(result)),
          scores = setNames(lapply(colnames(result), extract), colnames(result)))
 }

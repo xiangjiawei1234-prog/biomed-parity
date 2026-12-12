@@ -6,7 +6,7 @@ import numpy as np
 from scipy.stats import kendalltau, rankdata
 
 from .ordinal_censoring import encode_censored_ordinal
-from .calibration import LogisticValidationResult, _gini_difference, _validation_resamples, _validation_summary
+from .calibration import LogisticValidationResult, _gini_difference, _validation_plan, _validation_summary
 from .rms_fastbw import BackwardElimination, _term_indices, fast_backward
 from .rms_ordinal import _finite_array, _link, fit_ordinal
 from ._survival_inputs import _encode_labels
@@ -90,6 +90,7 @@ def _censored_metrics(bounds, lp, fit, slope, null):
 def validate_ordinal(x, y, *, upper=None, family="logistic", levels=None, terms=None,
                      censoring_convention="rms_8.2-1", rule="aic", type="residual",
                      sls=.05, aics=0., force=(), cluster=None, bootstrap_indices=None,
+                     group=None, method="boot", fold_order=None, permutation_indices=None,
                      n_resamples=None, seed=None, confidence=.95):
     """Validate an ordinal response, optionally repeating grouped backward selection.
 
@@ -113,7 +114,9 @@ def validate_ordinal(x, y, *, upper=None, family="logistic", levels=None, terms=
         if y.shape != (len(x),) or upper.shape != y.shape or levels is not None:
             raise ValueError("censored outcomes need two aligned vectors and automatic levels")
     groups = {} if terms is None else _term_indices(terms, x.shape[1])
-    draws = _validation_resamples(len(y), cluster, bootstrap_indices, n_resamples, seed)
+    draws = _validation_plan(
+        len(y), cluster, bootstrap_indices, n_resamples, seed, method, fold_order, permutation_indices, group,
+    )
 
     def response(rows):
         if upper is None:
@@ -133,8 +136,8 @@ def validate_ordinal(x, y, *, upper=None, family="logistic", levels=None, terms=
     all_rows = slice(None)
     full_response = response(all_rows)
 
-    def train(rows):
-        outcome, options, null = full_response if rows is all_rows else response(rows)
+    def train(rows, outcomes):
+        outcome, options, null = full_response if outcomes is all_rows else response(outcomes)
         model = fit_ordinal(x[rows], outcome, family=family, full_covariance=False, **options)
         selection = None
         design = x
@@ -144,29 +147,33 @@ def validate_ordinal(x, y, *, upper=None, family="logistic", levels=None, terms=
             design = x[:, selection.kept_indices]
             model = fit_ordinal(design[rows], outcome, family=family, full_covariance=False, **options)
         lp = np.einsum("ni,i->n", design, model.coefficients)
-        return selection, lp, metrics(rows, lp[rows], model, 1., null)
+        return selection, lp, metrics(outcomes, lp[rows], model, 1., null)
 
-    original_selection, _, original = train(all_rows)
+    original_selection, _, original = train(all_rows, all_rows)
     training, test, kept, failures = [], [], [], []
-    for i, sample in enumerate(draws):
+    test_weights = [] if method == ".632" else None
+    for i, (sample, outcomes, held, weight) in enumerate(draws):
         try:
-            selected, lp, apparent = train(sample)
-            outcome, options, null = full_response
+            selected, lp, apparent = train(sample, outcomes)
+            outcome, options, null = full_response if isinstance(held, slice) else response(held)
+            lp = lp[held]
             if np.ptp(lp):
                 refit = fit_ordinal(lp[:, None], outcome, family=family, full_covariance=False, **options)
                 slope = refit.coefficients[0]
-                evaluated = metrics(all_rows, slope * lp, refit, slope, null)
+                evaluated = metrics(held, slope * lp, refit, slope, null)
             else:
                 refit = fit_ordinal(None, outcome, family=family, full_covariance=False, **options)
-                evaluated = metrics(all_rows, lp, refit, np.nan, null)
+                evaluated = metrics(held, lp, refit, np.nan, null)
         except (ValueError, ArithmeticError, np.linalg.LinAlgError):
             failures.append(i)
             continue
+        if test_weights is not None:
+            test_weights.append(weight)
         training.append(apparent)
         test.append(evaluated)
         if groups:
             kept.append([term in selected.kept_terms for term in groups])
-    scores = _validation_summary(original, training, test, confidence, failures)
+    scores = _validation_summary(original, training, test, confidence, failures, test_weights)
     names = ("rho", "Dxy", "R2", "Slope", "g", "pdm")
     scores = replace(scores, metric_names=names if upper is None else names[1:])
     return OrdinalValidation(scores, tuple(groups), original_selection, np.asarray(kept) if groups else None)

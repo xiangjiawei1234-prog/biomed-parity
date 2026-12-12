@@ -19,8 +19,13 @@ def _verify(case):
     spec = SPECS[case["id"]]
     options = {key: spec[key] for key in ("rule", "type", "sls", "aics", "force", "emax_limits", "confidence")
                if key in spec}
+    options["method"] = spec.get("method", "boot")
+    key = "permutation_indices" if options["method"] == "randomization" else "bootstrap_indices"
+    options[key] = case["bootstrap_indices"]
+    if options["method"] == "crossvalidation":
+        options.update(fold_order=case["fold_order"], n_resamples=spec["replicates"])
     result = validate_logistic_backward(case["x"], case["y"], case["terms"],
-                                       bootstrap_indices=case["bootstrap_indices"], weights=case.get("weights"),
+                                       weights=case.get("weights"),
                                        cluster=case.get("cluster"), weight_type="frequency", **options)
     assert result.term_names == tuple(case["terms"])
     assert result.original_selection.kept_terms == tuple(case["original_kept"])
@@ -80,7 +85,7 @@ def test_all_null_draws_contribute_only_defined_metrics():
 
 @pytest.mark.parametrize("weight_type", ["case", "frequency"])
 def test_weighted_cluster_draws_use_whole_units(weight_type):
-    case = CASES[-1]
+    case = next(c for c in CASES if c["id"] == "clustered_weighted")
     cluster = np.asarray(case["cluster"])
     w = np.asarray(case["weights"], dtype=float)
     if weight_type == "case":
@@ -130,3 +135,48 @@ def test_offset_survives_removal_of_all_terms_and_constant_shift():
     np.testing.assert_allclose(result.validation.corrected, shifted.validation.corrected, atol=1e-10, rtol=0)
     with pytest.raises(ValueError, match="offset"):
         validate_logistic_backward(*args, offset=[1, 2], **options)
+
+
+@pytest.mark.parametrize("method", ["crossvalidation", ".632", "randomization", "boot"])
+def test_shared_resampling_without_elimination(method):
+    case = CASES[0]
+    options = dict(method=method, n_resamples=5 if method == "crossvalidation" else 30, seed=97)
+    if method == "boot":
+        options["group"] = np.arange(len(case["y"])) % 3
+    plain = validate_logistic(case["x"], case["y"], **options)
+    selected = validate_logistic_backward(case["x"], case["y"], case["terms"], aics=-1e9, **options)
+    assert selected.bootstrap_kept.all()
+    np.testing.assert_allclose(plain.corrected, selected.validation.corrected, atol=1e-9)
+
+
+def test_permutation_keeps_forced_term():
+    case = next(c for c in CASES if c["id"] == "permuted")
+    selected = validate_logistic_backward(case["x"], case["y"], case["terms"], method="randomization",
+                                          type="individual", force=["noise"],
+                                          permutation_indices=case["bootstrap_indices"])
+    assert selected.bootstrap_kept[:, selected.term_names.index("noise")].all()
+
+
+def test_stratified_draws_keep_singletons_and_interleaved_positions():
+    from biomed_parity.calibration import _validation_resamples
+
+    group = np.array(["b", "a", "b", "c", "a", "b"])
+    draws = np.array(list(_validation_resamples(len(group), None, None, 12, 442, group)))
+    np.testing.assert_array_equal(group[draws], np.tile(group, (12, 1)))
+    assert np.unique(draws[:, 0]).size > 1
+    assert np.all(draws[:, 3] == 3)
+
+
+@pytest.mark.parametrize("options", [
+    dict(method="crossvalidation", n_resamples=1),
+    dict(method="crossvalidation", n_resamples=4, fold_order=[0] * 112),
+    dict(method=".632", bootstrap_indices=[list(range(112))]),
+    dict(method="randomization", permutation_indices=[[1] * 112]),
+    dict(method="crossvalidation", cluster=[1, 2] * 56, n_resamples=4),
+    dict(group=[1, 2] * 56, cluster=[1, 2] * 56),
+    dict(group=[1, 2] * 56, bootstrap_indices=[[0] * 112]),
+    dict(method="unknown"),
+])
+def test_invalid_validation_plan(options):
+    with pytest.raises(ValueError):
+        validate_logistic(CASES[0]["x"], CASES[0]["y"], **options)

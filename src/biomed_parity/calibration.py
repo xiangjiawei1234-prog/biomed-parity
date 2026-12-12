@@ -190,7 +190,24 @@ def _frequency_mode(weight_type, weights):
     return weight_type == "frequency"
 
 
-def _validation_resamples(n, cluster, supplied, count, seed):
+def _validation_resamples(n, cluster, supplied, count, seed, group=None):
+    if group is not None:
+        if cluster is not None:
+            raise ValueError("group and cluster cannot be combined")
+        _, code = _encode_labels(group, None, n, "group")
+        if supplied is not None:
+            draws = _resamples(n, supplied, count, seed)
+            if np.any(code[draws] != code):
+                raise ValueError("bootstrap_indices must preserve group at each position")
+            return draws
+        count = 40 if count is None else count
+        if not isinstance(count, Integral) or count < 1:
+            raise ValueError("n_resamples must be a positive integer")
+        sizes = np.bincount(code)
+        start = (np.cumsum(sizes) - sizes)[code]
+        members = np.argsort(code, kind="stable")
+        rng = np.random.default_rng(seed)
+        return (members[start + rng.integers(sizes[code])] for _ in range(count))
     if cluster is None:
         return _resamples(n, supplied, count, seed)
     labels, code = _encode_labels(cluster, None, n, "cluster")
@@ -200,6 +217,19 @@ def _validation_resamples(n, cluster, supplied, count, seed):
     order = np.argsort(code, kind="stable")
     members = np.split(order, np.cumsum(np.bincount(code))[:-1])
     return (np.concatenate([members[i] for i in sample]) for sample in indices)
+
+
+def _validation_plan(n, cluster, supplied, count, seed, method, fold_order, permutation_indices, group):
+    if method not in ("boot", "crossvalidation", ".632", "randomization"):
+        raise ValueError("method must be boot, crossvalidation, .632 or randomization")
+    if cluster is not None or group is not None or method == "boot":
+        if method != "boot" or fold_order is not None or permutation_indices is not None:
+            raise ValueError("cluster and group require boot, without fold_order or permutation_indices")
+        draws = _validation_resamples(n, cluster, supplied, count, seed, group)
+        return ((rows, rows, slice(None), 1.) for rows in draws)
+    samples = _curve_resampling(n, method, supplied, fold_order, permutation_indices, count, seed)
+    return ((slice(None) if method == "randomization" else train, train, held, weight)
+            for train, held, weight in samples)
 
 
 def _intervals(training, test, corrected, confidence):
@@ -247,7 +277,7 @@ def _validation_inputs(x, y, weights, emax_limits, confidence):
     return x, y, weights, emax_grid
 
 
-def _validation_summary(original, training, test, confidence, failures):
+def _validation_summary(original, training, test, confidence, failures, test_weights=None):
     if not training:
         raise ValueError("no successful bootstrap fits")
     training, test = np.asarray(training), np.asarray(test)
@@ -259,7 +289,13 @@ def _validation_summary(original, training, test, confidence, failures):
         return np.divide(total, counts, out=np.full_like(original, np.nan), where=counts > 0)
 
     training_mean, test_mean = paired_mean(training), paired_mean(test)
-    optimism = training_mean - test_mean
+    if test_weights is None:
+        optimism = training_mean - test_mean
+    else:
+        weights = np.asarray(test_weights)
+        test_mean = np.einsum("ij,i->j", np.where(paired, test, 0.), weights)
+        test_mean[counts == 0] = np.nan
+        optimism = .632 * (original - test_mean)
     corrected = original - optimism
     lower, upper = _intervals(training, test, corrected, confidence)
     return LogisticValidationResult(
@@ -288,9 +324,9 @@ def _validation_offset(offset, y):
 
 def _validation_predictor(x, y, rows, weights, offset):
     if offset is None:
-        coefficients = _logistic_fit(x[rows], y[rows], weights)
+        coefficients = _logistic_fit(x[rows], y, weights)
         return coefficients[0] + np.einsum("ij,j->i", x, coefficients[1:])
-    fit = fit_penalized_logistic(x[rows], y[rows], weights=weights, offset=offset[rows])
+    fit = fit_penalized_logistic(x[rows], y, weights=weights, offset=offset[rows])
     return fit.coefficients[0] + np.einsum("ij,j->i", x, fit.coefficients[1:]) + offset
 
 
@@ -302,18 +338,22 @@ def validate_logistic(
     cluster: ArrayLike | None = None,
     offset: ArrayLike | None = None,
     weight_type: Literal["case", "frequency"] = "case",
+    group: ArrayLike | None = None,
+    method: str = "boot",
+    fold_order: ArrayLike | None = None,
+    permutation_indices: ArrayLike | None = None,
     bootstrap_indices: ArrayLike | None = None,
     n_resamples: int | None = None,
     seed: int | np.random.Generator | None = None,
     emax_limits: tuple[float, float] = (0, 1),
     confidence: float | None = 0.95,
 ) -> LogisticValidationResult:
-    """Estimate bootstrap optimism and corrected binary logistic performance.
+    """Estimate resampling optimism and corrected binary logistic performance.
 
     Supply a finite numeric design matrix without an intercept, a 0/1
     outcome, and optionally a matrix of zero-based row indices. Each
-    replicate is fitted on its sampled rows and evaluated on both that
-    sample and on the original data. Case weights travel with every sampled
+    bootstrap replicate is evaluated on its training data and the original
+    sample. Other methods use held-out rows or permute outcomes. Case weights travel with every sampled
     row and are used for all fits and metrics. Draws still sample row indices
     uniformly unless cluster is given. Nonconstant logit offsets remain in
     every prediction and require estimating calibration even in training.
@@ -324,25 +364,31 @@ def validate_logistic(
     x, y, weights, emax_grid = _validation_inputs(x, y, weights, emax_limits, confidence)
     offset = _validation_offset(offset, y)
     frequency = _frequency_mode(weight_type, weights)
-    indices = _validation_resamples(len(y), cluster, bootstrap_indices, n_resamples, seed)
+    indices = _validation_plan(
+        len(y), cluster, bootstrap_indices, n_resamples, seed, method, fold_order, permutation_indices, group,
+    )
     original_lp = _validation_predictor(x, y, slice(None), weights, offset)
     original = _performance(y, original_lp, emax_grid, apparent=offset is None, weights=weights, frequency=frequency)
     training = []
     test = []
     failures = []
-    for i, selection in enumerate(indices):
+    test_weights = [] if method == ".632" else None
+    for i, (selection, outcomes, held, weight) in enumerate(indices):
         try:
             draw_weights = weights[selection] if weights is not None else None
-            lp = _validation_predictor(x, y, selection, draw_weights, offset)
-            train_metrics = _performance(y[selection], lp[selection], emax_grid,
+            lp = _validation_predictor(x, y[outcomes], selection, draw_weights, offset)
+            train_metrics = _performance(y[outcomes], lp[selection], emax_grid,
                                          apparent=offset is None, weights=draw_weights, frequency=frequency)
-            test_metrics = _performance(y, lp, emax_grid, apparent=False, weights=weights, frequency=frequency)
+            test_metrics = _performance(y[held], lp[held], emax_grid, apparent=False,
+                                        weights=None if weights is None else weights[held], frequency=frequency)
         except (ValueError, np.linalg.LinAlgError):
             failures.append(i)
             continue
+        if test_weights is not None:
+            test_weights.append(weight)
         training.append(train_metrics)
         test.append(test_metrics)
-    return _validation_summary(original, training, test, confidence, failures)
+    return _validation_summary(original, training, test, confidence, failures, test_weights)
 
 
 @dataclass(frozen=True)
@@ -395,7 +441,7 @@ def _curve_resampling(n, method, bootstrap_indices, fold_order, permutation_indi
             if seed is not None:
                 raise ValueError("seed applies when fold_order is omitted")
             order = np.asarray(fold_order)
-            if order.dtype.kind not in "iu" or not np.array_equal(np.sort(order), all_rows):
+            if order.dtype.kind not in "iu" or not np.array_equal(np.sort(order, axis=None), all_rows) or order.ndim != 1:
                 raise ValueError("fold_order must be a permutation of all zero-based row indices")
         width = n / n_resamples
         validation = [
@@ -428,7 +474,7 @@ def _curve_resampling(n, method, bootstrap_indices, fold_order, permutation_indi
     counts = omitted.sum(axis=0)
     if np.any(counts == 0):
         raise ValueError(".632 requires every observation to be omitted at least once")
-    weights = (omitted / counts).sum(axis=1) / n
+    weights = np.einsum("ij,j->i", omitted, 1. / counts) / n
     return zip(bootstrap, map(np.flatnonzero, omitted), weights, strict=True)
 
 

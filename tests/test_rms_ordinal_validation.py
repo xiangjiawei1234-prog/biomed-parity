@@ -14,8 +14,11 @@ TERMS = {"marker": [0], "age": [1], "noise": [2]}
 
 
 def _check(data, case):
+    key = "permutation_indices" if case["method"] == "randomization" else "bootstrap_indices"
     result = validate_ordinal(data["x"], data["y"], family=case["family"], terms=TERMS if case["bw"] else None,
-                              bootstrap_indices=case["indices"], cluster=case["cluster"], confidence=.9)
+                              group=case["group"], method=case["method"], fold_order=case["order"],
+                              n_resamples=case["B"] if case["order"] is not None else None,
+                              cluster=case["cluster"], confidence=.9, **{key: case["indices"]})
     scores = result.validation
     assert not scores.failed_replicates
     assert scores.metric_names == tuple(case["names"])
