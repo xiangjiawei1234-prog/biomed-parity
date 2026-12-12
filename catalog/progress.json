@@ -268,6 +268,7 @@
         "标量或命名惩罚连续优化，及按标量或比例路径反解目标有效自由度",
         "fastbw 分类及样条组的 Wald 向后筛选、保留组、系数路径及 OLS R²",
         "validate.lrm 和 validate.orm 的交叉验证、.632 袋外加权、结局置换与分层组内重抽样",
+        "calibrate.orm 完整与右删失时间的固定时点校准，含移动 Kaplan–Meier、超平滑、LOWESS、自动网格与重复筛选",
         "validate.orm 右删失及混合删失结局的重采样、可比对秩统计量和逐项有效次数",
         "validate.orm 精确有序结局的五种链接、整群重抽样、分组筛选和六项校正指标",
         "validate.lrm 的重采样内重新筛选与重拟合，含仅截距、按指标有效抽样、病例与频数权重、已知偏移量及整群抽样"
@@ -289,12 +290,14 @@
         "docs/methods/rms-penalty-optimization.md",
         "docs/methods/rms-fastbw.md",
         "docs/methods/rms-ordinal-validation.md",
+        "docs/methods/rms-ordinal-calibration.md",
+        "validation/rms_ordinal_calibration/expected.json",
         "validation/rms_ordinal_validation/expected.json",
         "validation/rms_ordinal_validation/censoring-expected.json",
         "docs/methods/rms-backward-validation.md"
       ],
       "remaining": [
-        "有序结局的校准曲线"
+        "有序结局的 hare 平滑及扩展窗口选项"
       ]
     },
     "metafor-meta-analysis": {
