@@ -7,6 +7,7 @@ from scipy.optimize import minimize
 from scipy.sparse.linalg import LinearOperator, eigsh, splu
 
 from ._covariance_kernels import _kernel_scales
+from ._gaussian_inference import satterthwaite
 
 
 def _sparse_kernels(kernels, size):
@@ -106,7 +107,7 @@ class SparsePredictionError(LinearOperator):
         return variance
 
 
-def fit_sparse(response, fixed, random, kernels, ratios, weights, offset, method):
+def fit_sparse(response, fixed, random, kernels, ratios, weights, offset, method, small_sample):
     from .lmekin import GaussianKernelFit
 
     n, width = fixed.shape
@@ -130,7 +131,7 @@ def fit_sparse(response, fixed, random, kernels, ratios, weights, offset, method
     cross = design.T @ np.column_stack((x, y))
     log_noise = -np.log(weights).sum()
 
-    def profile(parameters, return_fit=False):
+    def profile(parameters, return_fit=False, inference=False):
         selected = ratios.copy()
         selected[estimate] = parameters / scales
         prior = sum(kernel * ratio for kernel, ratio in zip(kernels, selected, strict=True))
@@ -152,6 +153,8 @@ def fit_sparse(response, fixed, random, kernels, ratios, weights, offset, method
         if method == "REML":
             determinant += 2 * np.log(fixed_root[0].diagonal()).sum()
         objective = .5 * (divisor * (np.log(2 * np.pi * variance) + 1) + determinant)
+        if inference:
+            return objective, variance, inverse
         if not return_fit:
             return objective
         mean = offset + np.einsum("ij,j->i", fixed, beta)
@@ -159,9 +162,11 @@ def fit_sparse(response, fixed, random, kernels, ratios, weights, offset, method
         if prior.nnz == np.count_nonzero(prior.diagonal()) and gram.nnz == np.count_nonzero(gram.diagonal()):
             diagonal = prior.diagonal() / (1 + prior.diagonal() * gram.diagonal())
         joint = SparsePredictionError(inverse, adjustment, factor, prior, variance, diagonal)
+        correction = (satterthwaite(profile, parameters, divisor, variance, variance * inverse)
+                      if small_sample else None)
         return GaussianKernelFit(beta, variance * inverse, selected, variance * selected, float(variance),
                                  effect, variance * prior, mean, mean + random @ effect, -float(objective),
-                                 method, joint, None if estimate.any() else n - width)
+                                 method, joint, None if estimate.any() else n - width, correction)
 
     parameters = np.ones(len(scales))
     if len(parameters):

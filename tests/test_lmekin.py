@@ -16,6 +16,49 @@ EXPECTED = json.loads((REFERENCE / "expected.json").read_text())
 CASES = ("ml", "reml", "fixed", "crossed", "weighted_offset")
 
 
+def _compare_satterthwaite(reference):
+    data = reference["data"]
+    x = np.column_stack((np.ones(len(data["x"])), data["x"], data["z"]))
+    for case in reference["cases"]:
+        formula_fit = lmekin_formula(case["formula"], data, method=case["method"], small_sample=True)
+        groups = ["site", "lab"] if "lab" in case["formula"] else ["site"]
+        blocks = [np.eye(max(data[name]))[np.asarray(data[name]) - 1] for name in groups]
+        design = np.column_stack(blocks)
+        kernels = []
+        start = 0
+        for block in blocks:
+            diagonal = np.zeros(design.shape[1])
+            diagonal[start:start + block.shape[1]] = 1.
+            kernels.append(np.diag(diagonal))
+            start += block.shape[1]
+        dense = lmekin(data["y"], x, design, kernels, method=case["method"], small_sample=True)
+        for fit in (dense, formula_fit.fit):
+            result = fit.contrast(reference["contrasts"], null=reference["null"], confidence_level=.9)
+            expected = np.asarray(case["tests"])
+            actual = np.column_stack((result.estimate, result.standard_error, result.statistic,
+                                      result.lower, result.upper, result.pvalue))
+            np.testing.assert_allclose(actual, expected[:, [0, 1, 3, 4, 5, 6]], atol=3e-7, rtol=0)
+            np.testing.assert_allclose(result.df, expected[:, 2], atol=3e-5, rtol=0)
+            for hypothesis in case["joint"]:
+                matrix = np.asarray(reference["contrasts"])[hypothesis["rows"]]
+                test = fit.joint_test(matrix, null=hypothesis["rhs"])
+                actual = [test.numerator_df, test.denominator_df, test.statistic, test.pvalue]
+                np.testing.assert_allclose(actual, hypothesis["expected"], atol=3e-5, rtol=0)
+            with pytest.raises(ValueError, match="inconsistent"):
+                fit.joint_test([[0, 1, 0], [0, 2, 0]], null=[1, 3])
+
+
+def test_gaussian_contrasts_match_saved_lmertest():
+    _compare_satterthwaite(json.loads((REFERENCE / "satterthwaite.json").read_text()))
+
+
+@pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="set BIOMED_R_PARITY=1")
+def test_gaussian_contrasts_match_live_lmertest():
+    run = subprocess.run(["Rscript", "--vanilla", str(REFERENCE / "satterthwaite.R")],
+                         check=True, capture_output=True, text=True, timeout=60)
+    _compare_satterthwaite(json.loads(run.stdout))
+
+
 def _fit(reference, case, *, hold_ratios=False, method=None, compressed=False):
     data = reference["data"]
     n = len(data["x"])

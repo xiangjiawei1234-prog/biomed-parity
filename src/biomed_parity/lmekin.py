@@ -12,6 +12,7 @@ from scipy.optimize import minimize
 from scipy.special import ndtri, stdtrit
 
 from ._covariance_kernels import _kernel_components
+from ._gaussian_inference import GaussianContrast, GaussianJointTest, SatterthwaiteInference, satterthwaite
 from ._lmekin_sparse import SparsePredictionError, fit_sparse
 from ._survival_inputs import _numeric_vector
 
@@ -43,6 +44,19 @@ class GaussianKernelFit:
     method: str
     prediction_error_covariance: NDArray[np.float64] | SparsePredictionError | None = None
     known_ratio_df: int | None = None
+    inference: SatterthwaiteInference | None = None
+
+    def contrast(self, contrasts: ArrayLike, *, null: ArrayLike = 0., confidence_level: float = .95) -> GaussianContrast:
+        """Return separate Satterthwaite t tests for rows of a fixed contrast matrix."""
+        if self.inference is None:
+            raise ValueError("fit with small_sample=True for Satterthwaite contrasts")
+        return self.inference.contrasts(self, contrasts, null, confidence_level)
+
+    def joint_test(self, contrasts: ArrayLike, *, null: ArrayLike = 0.) -> GaussianJointTest:
+        """Test a joint linear hypothesis with a Satterthwaite denominator df."""
+        if self.inference is None:
+            raise ValueError("fit with small_sample=True for a Satterthwaite joint test")
+        return self.inference.joint_test(self, contrasts, null)
 
     def predict(self, covariates: ArrayLike, random_design: ArrayLike | None = None, *,
                 offset: ArrayLike = 0., observation_precision: ArrayLike | None = None,
@@ -115,6 +129,7 @@ def lmekin(
     weights: ArrayLike | None = None,
     offset: ArrayLike | None = None,
     method: Literal["ML", "REML"] = "ML",
+    small_sample: bool = False,
 ) -> GaussianKernelFit:
     """Fit a Gaussian mixed model by profiling the residual variance.
 
@@ -153,7 +168,7 @@ def lmekin(
     if (sparse.issparse(random) or sparse.issparse(covariance_kernels)
             or (isinstance(covariance_kernels, Sequence) and any(sparse.issparse(k) for k in covariance_kernels))):
         return fit_sparse(response, fixed, sparse.csr_matrix(random), covariance_kernels,
-                          kernel_ratios, weights, offset, method)
+                          kernel_ratios, weights, offset, method, small_sample)
     kernels, ratios, estimate = _kernel_components(covariance_kernels, random.shape[1], kernel_ratios,
                                                   scale_name="kernel_ratios")
     observed = np.einsum("ni,kij->knj", random, kernels)
@@ -176,7 +191,7 @@ def lmekin(
             raise ValueError("the residual and estimated covariance components are not separately identifiable")
     identity = np.eye(n)
 
-    def profile(parameters, *, return_fit=False):
+    def profile(parameters, *, return_fit=False, inference=False):
         covariance = fixed_covariance + np.einsum("k,kij->ij", parameters, variable)
         factor = cho_factor(covariance, lower=True)
         weighted_fixed = cho_solve(factor, fixed)
@@ -193,6 +208,8 @@ def lmekin(
         if method == "REML":
             determinant += 2 * np.log(fixed_root[0].diagonal()).sum()
         objective = .5 * (divisor * (np.log(2 * np.pi * residual_variance) + 1) + determinant)
+        if inference:
+            return objective, residual_variance, fixed_inverse
 
         if return_fit:
             selected = ratios.copy()
@@ -209,10 +226,12 @@ def lmekin(
             random_error = prior - np.einsum("ni,nj->ij", cross, cho_solve(factor, cross))
             random_error -= np.einsum("ki,kj->ij", adjustment, fixed_random)
             joint = np.block([[fixed_inverse, fixed_random], [fixed_random.T, random_error]])
+            correction = (satterthwaite(profile, parameters, divisor, residual_variance, residual_variance * fixed_inverse)
+                          if small_sample else None)
             return GaussianKernelFit(coefficients, residual_variance * fixed_inverse, selected,
                                      residual_variance * selected, residual_variance, effect,
                                      residual_variance * prior, mean, conditional, -float(objective), method,
-                                     residual_variance * joint, None if len(active) else n - width)
+                                     residual_variance * joint, None if len(active) else n - width, correction)
 
         precision = cho_solve(factor, identity)
         if method == "REML":

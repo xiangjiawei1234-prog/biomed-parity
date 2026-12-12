@@ -179,7 +179,7 @@ class GaussianFormulaFit:
 
 def lmekin_formula(formula: str, data, covariance_kernels=None, *, subset=None, weights=None,
                    factor_levels: Mapping | None = None, na_action: Literal["omit", "raise"] = "omit",
-                   method="ML", kernel_ratios=None) -> GaussianFormulaFit:
+                   method="ML", kernel_ratios=None, small_sample=False) -> GaussianFormulaFit:
     """Fit named fixed terms and (effects | group) blocks in formula order.
 
     Each random block orders effects first and group levels second. Supplied
@@ -249,5 +249,6 @@ def lmekin_formula(formula: str, data, covariance_kernels=None, *, subset=None, 
             covariance_kernels.append(sparse.csr_matrix((np.ones(len(indices)), (indices, indices)),
                                                         shape=(z.shape[1], z.shape[1])))
     fit = lmekin(y[keep], x[keep], z, covariance_kernels, offset=offset[keep], method=method,
-                 weights=None if weights is None else weights[keep], kernel_ratios=kernel_ratios)
+                 weights=None if weights is None else weights[keep], kernel_ratios=kernel_ratios,
+                 small_sample=small_sample)
     return GaussianFormulaFit(fit, rows.rows[keep], rows.rows[missing], fixed, tuple(random_terms))

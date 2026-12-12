@@ -66,4 +66,19 @@ future = fit.predict(new_fixed, new_random, offset=new_offset, observation_preci
 
 仅提供固定设计可估计总体均值或固定效应对比。随机设计的列与训练时一一对应，传入后按已拟合的随机效应预测。`prediction_error_covariance` 按固定、随机效应排列，包含两者的交叉误差。预测新观测时，额外加入残差方差除以新行相对精度。各结果均含 `estimate`、`standard_error`、`lower` 和 `upper`。
 
-默认使用 95% 逐点正态区间，方差分量取拟合值。如果所有核的相对尺度均事先给定，可指定 `interval="t"`，采用样本量减固定设计秩的自由度，ML 残差方差同步作自由度校正。估计核尺度时的小样本校正仍待验证。独立 R 对照用混合模型方程计算三种目标的误差，用白化后的 `lm` 核对固定对比的 t 区间。 [R 对照脚本](../../validation/lmekin/oracle.R)
+默认使用 95% 逐点正态区间，方差分量取拟合值。如果所有核的相对尺度均事先给定，可指定 `interval="t"`，采用样本量减固定设计秩的自由度，ML 残差方差同步作自由度校正。独立 R 对照用混合模型方程计算三种目标的误差，用白化后的 `lm` 核对固定对比的 t 区间。 [R 对照脚本](../../validation/lmekin/oracle.R)
+
+## 固定效应的小样本推断
+
+```python
+model = lmekin_formula(
+    "y ~ x + z + (1 | site) + (1 | lab)", data, method="REML", small_sample=True,
+)
+slopes = [[0, 1, 0], [0, 0, 1]]
+individual = model.fit.contrast(slopes, null=[0.2, -0.1], confidence_level=.90)
+joint = model.fit.joint_test(slopes, null=[0.2, -0.1])
+```
+
+数组和公式入口都支持 `small_sample=True`。单行对比用 Satterthwaite 自由度计算双侧 t 检验和逐项区间。联合检验按对比协方差的有效秩确定分子自由度，用正交对比的方差不确定性近似分母自由度。线性相关的假设行必须有一致的零假设值。 [lmerTest 对比方法](https://github.com/runehaubo/lmerTestR/blob/master/R/contest.R)
+
+在对数相对方差和对数残差方差尺度上，使用观测信息和固定系数协方差的数值导数。计算量随估计分量数近似二次增长。方差估计落在零边界或信息矩阵非正定时，该近似不可用。此校正针对固定效应。三组不平衡数据在稀疏与稠密入口均与 `lmerTest` 的 ML、REML 结果核对。 [R 小样本对照](../../validation/lmekin/satterthwaite.R)
