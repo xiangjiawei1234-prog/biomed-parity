@@ -367,7 +367,7 @@
         "复制权重 Cox 的系数与设计方差，含起止时间、调查域、零权重和 survey 4.5 兼容",
         "复制权重 Cox 固定协变量曲线、对数生存联合协方差及跨曲线使用的有效复制",
         "twophase 两阶段均值与总量估计",
-        "两相 Cox 的系数、分相方差和生存预测，含第二相整群、调查域及同一抽样单位多条起止时间记录",
+        "两相 Cox 的系数、分相方差和生存预测，含第二相整群、调查域、同一抽样单位多条起止时间记录及按段缺失筛选",
         "三类调查 Cox 的新对象时变协变量和风险层轨迹、设计标准误与复制联合协方差",
         "svrepdesign 九种已有重复权重设计的均值、总量、协方差及调查域",
         "线性、raking、logit 有界校准、重复权重再校准和一阶段 Taylor 总量",
@@ -430,13 +430,14 @@
         "已知对数风险偏移量进入 Taylor 影响量及重复权重重拟合",
         "复杂抽样的显式随机设计，含相关中心斜率和交叉实验室效应的 Taylor 亚总体及整簇剔除复制",
         "两相抽样和精确 PPS 条件与边际生存区间，按人或 PSU 汇总记录导数",
+        "按区间剔除缺失模型记录、保留原抽样框与协方差核顺序，含患者和记录两级纳入掩码",
         "完整两相抽样方差，含分层有限总体、第二相整簇抽样、亚总体及每单位多条 Cox 风险记录",
         "无放回 PPS 的精确联合纳入概率，含 PSU 内影响量汇总、Horvitz–Thompson 与 Yates–Grundy 方差",
         "Overton 与 Hartley–Rao 单阶段近似、总体或样本汇总量、HT 和 YG 方差及生存区间",
         "Brewer PPS 近似，含逐单位边际纳入概率、PSU 内再抽样、首阶段和完整递归方差"
       ],
       "evidence": ["docs/methods/survey-mixed-cox.md", "validation/survey_mixed_cox/README.md", "validation/survey_mixed_cox/expected.json", "validation/survey_mixed_cox/expected-random-design.json", "validation/survey_mixed_cox/expected-two-phase.json", "validation/survey_mixed_cox/expected-pps.json"],
-      "remaining": ["更复杂的两相抽样及缺失记录规则"]
+      "remaining": ["更复杂的两相抽样及设计变量缺失的处理"]
     },
     "mice-multiple-imputation": {
       "status": "native_validated",

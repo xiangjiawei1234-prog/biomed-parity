@@ -120,3 +120,35 @@ def test_invalid_record_sampling_indices_and_mismatched_records_are_rejected():
         svycoxph_twophase(**dict(data, unit_index=invalid))
     with pytest.raises(ValueError, match="one row per record"):
         svycoxph_twophase(**dict(data, covariates=data["covariates"][1:]))
+
+
+@pytest.mark.parametrize("case_id", ["iid-stratified", "multiple-records-domain"])
+def test_record_omission_keeps_sampling_design_and_curve_variance(case_id):
+    data = next(c["input"] for c in EXPECTED["cases"] if c["id"] == case_id)
+    phase2 = np.asarray(data["phase2"])
+    units = np.arange(len(phase2)) if data["unit_index"] is None else np.asarray(data["unit_index"])
+    keep = np.arange(len(units)) % 9 != 1
+    design = np.ma.array(data["covariates"], mask=False)
+    design.mask[~keep, 0] = True
+    observed = svycoxph_twophase(**dict(data, covariates=design), missing="omit", keep_model=True)
+    if data["unit_index"] is None:
+        baseline = svycoxph_twophase(**dict(data, subset=keep), keep_model=True)
+    else:
+        options = dict(data)
+        for name in ("time", "start", "status", "covariates", "unit_index"):
+            options[name] = np.asarray(data[name])[keep]
+        baseline = svycoxph_twophase(**options, keep_model=True)
+    domain = np.ones(len(phase2), bool) if data["subset"] is None else np.asarray(data["subset"])
+    np.testing.assert_array_equal(observed.record_included, (keep & domain[units])[phase2[units]])
+    np.testing.assert_array_equal(observed.included, baseline.included)
+    for field in ("coefficients", "phase1_covariance", "phase2_covariance"):
+        np.testing.assert_allclose(getattr(observed, field), getattr(baseline, field), atol=1e-11, rtol=0)
+    args = dict(covariates=[[.4, 0.]], times=[2, 5])
+    np.testing.assert_allclose(observed.predict_survival(**args).variance_log_survival,
+                               baseline.predict_survival(**args).variance_log_survival, atol=1e-12, rtol=0)
+
+
+def test_all_missing_records_fail_explicitly():
+    data = EXPECTED["cases"][0]["input"]
+    with pytest.raises(ValueError, match="no complete"):
+        svycoxph_twophase(**dict(data, time=[None] * len(data["time"])), missing="omit")

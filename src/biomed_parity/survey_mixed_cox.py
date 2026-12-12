@@ -18,7 +18,7 @@ from ._survey_taylor import _design_codes, _design_df, _recursive_variance
 from ._survival_inputs import _encode_labels, _event_vector, _numeric_vector
 from .coxme_covariance import CoxCovarianceFit, coxme_covariance, coxme_covariance_design
 from .survey_cox import _domain
-from .survey_cox_twophase import _phase2_cox_rows
+from .survey_cox_twophase import _missing_rows, _phase2_cox_rows
 from .survey_replicates import SurveyReplicateDesign, _replicate_covariance, _replicate_deviations
 from .survey_twophase import _two_phase_mask, _two_phase_sample
 
@@ -96,6 +96,7 @@ class SurveyTwoPhaseMixedCoxFit(SurveyMixedCoxFit):
 
     phase1_covariance: NDArray[np.float64]
     phase2_covariance: NDArray[np.float64]
+    record_included: NDArray[np.bool_]
 
 
 class _SurveyMixedCoxData:
@@ -373,6 +374,7 @@ def svycoxme_twophase(
     rescale: bool = True,
     keep_prediction_data: bool = False,
     ties: str = "efron",
+    missing: Literal["raise", "omit"] = "raise",
 ) -> SurveyTwoPhaseMixedCoxFit:
     """Fit mixed Cox regression with full two-phase sampling covariance.
 
@@ -381,6 +383,8 @@ def svycoxme_twophase(
     records per unit, supply a zero-based ``unit_index`` into the phase-one
     frame. The result reports influence aggregated to each phase-one unit.
     ``rescale`` normalizes the model weights to mean one in the fitted domain.
+    missing="omit" filters incomplete model records, keeping the survey frame.
+    record_included follows phase-two records before model exclusions.
     Set keep_prediction_data=True for survival intervals across both phases.
     """
     if not isinstance(rescale, (bool, np.bool_)):
@@ -389,16 +393,42 @@ def svycoxme_twophase(
     sample = _two_phase_sample(phase2, phase1_population, phase1_strata, phase2_strata, phase2_psu)
     inputs, records, units, included = _phase2_cox_rows(
         phase2, subset, unit_index, time, status, covariates, cluster, start, model_strata, offset, random_design,
+        missing=missing,
     )
+    fit_rows = records
+    if missing == "omit":
+        # Keep the full sampling frame for covariance but validate only
+        # complete model inputs. Subset kernels in their original order.
+        cluster_values = inputs[3]
+        if cluster_values is not None and (cluster_order is not None or covariance_kernels is not None):
+            observed = cluster_values[~_missing_rows(cluster_values)]
+            original = (tuple(cluster_order) if cluster_order is not None
+                        else _encode_labels(observed, None, len(observed), "cluster")[0])
+            if len(set(original)) != len(original) or not set(observed).issubset(original):
+                raise ValueError("cluster_order must cover observed cluster labels")
+            active = set(cluster_values[records])
+            indices = [k for k, label in enumerate(original) if label in active]
+            cluster_order = tuple(original[k] for k in indices)
+            if covariance_kernels is not None:
+                kernels = np.asarray(covariance_kernels)
+                if kernels.shape[-2:] != (len(original), len(original)):
+                    raise ValueError("each covariance kernel must use the full random-effect order")
+                covariance_kernels = kernels[..., indices, :][..., indices]
+        inputs = tuple(None if a is None else a[records] for a in inputs)
+        fit_rows = np.ones(records.sum(), dtype=bool)
     time, status, covariates, cluster, start, model_strata, offset, random_design = inputs
+    if missing == "omit":
+        covariates = np.asarray(covariates, dtype=float)
+        if random_design is not None:
+            random_design = np.asarray(random_design, dtype=float)
     data = _SurveyMixedCoxData(time, status, covariates, cluster, covariance_kernels, kernel_scales,
-                               cluster_order, start, model_strata, ties, len(records), offset, random_design, random_effect_ids)
+                               cluster_order, start, model_strata, ties, len(fit_rows), offset, random_design, random_effect_ids)
     frame_rows = np.flatnonzero(phase2)
     record_weights = sample.weights if units is None else sample.weights[units]
     weights = record_weights[records]
     if rescale:
         weights /= weights.mean()
-    result, group = data.fit(records, weights)
+    result, group = data.fit(fit_rows, weights)
     width = len(result.coefficients)
     linearized = np.zeros((phase2.size, width))
     record_units = frame_rows if units is None else frame_rows[units]
@@ -406,14 +436,14 @@ def svycoxme_twophase(
     if keep_prediction_data:
         sampled_units = np.searchsorted(frame_rows, record_units[records])
         evaluator = partial(_two_phase_variance, units=sampled_units, sample=sample)
-    block, curves = data.influence(records, weights, result, group, covariance=evaluator,
+    block, curves = data.influence(fit_rows, weights, result, group, covariance=evaluator,
                                    normalization=weights if rescale else None)
     np.add.at(linearized, record_units[records], block)
     first, second = sample.covariances(linearized[phase2])
     design_clusters, design_strata, _ = _design_codes(phase2_psu, phase2_strata, None, phase2.size)
     degrees = _design_df(design_clusters, design_strata, included)
     return SurveyTwoPhaseMixedCoxFit(result, first + second, degrees, degrees - width + 1, included,
-                                      linearized=linearized, phase1_covariance=first, phase2_covariance=second,
+                                      record_included=records, linearized=linearized, phase1_covariance=first, phase2_covariance=second,
                                       _taylor_curves=curves)
 
 

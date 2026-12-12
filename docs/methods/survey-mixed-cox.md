@@ -68,6 +68,8 @@ population = fit.predict_marginal_survival(
 
 `phase1_covariance` 和 `phase2_covariance` 给出两相各自的方差贡献。`linearized` 按第一相抽样框排列，重复记录先在单位内汇总。支持第一相分层有限总体、第二相分层或整簇抽样，以及相关随机斜率和交叉效应。 [两相抽样混合 Cox 基准](../../validation/survey_mixed_cox/README.md#两相抽样)
 
+`missing="omit"` 可[按随访记录处理缺失](survey-cox-twophase.md#按随访记录处理缺失)。`record_included` 标记第二相内保留的具体区间，`included` 标记第一相抽样框中仍有有效随访的单位。域内权重按保留的记录归一化。
+
 ## 无放回 PPS
 
 `svycoxme_pps` 用抽中 PSU 的联合纳入概率矩阵估计方差。对角线给出各 PSU 的边际纳入概率，用于模型权重。矩阵默认按排序后的 PSU 标签排列，`psu_order` 可声明其他顺序。`variance="HT"` 使用 Horvitz–Thompson 方差，`variance="YG"` 使用 Yates–Grundy 方差。每个抽中 PSU 的记录影响量先在 PSU 内汇总。支持单阶段整群、分层和亚总体。 [R 联合纳入概率接口](https://search.r-project.org/CRAN/refmans/survey/html/HR.html) · [PPS 混合 Cox 基准](../../validation/survey_mixed_cox/README.md#无放回-pps)

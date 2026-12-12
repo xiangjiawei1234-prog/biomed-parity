@@ -36,3 +36,5 @@ R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 .venv/bin/python -m pytest -q -W err
 [Python 方法说明](../../docs/methods/survey-mixed-cox.md) · [CRAN svycoxme 1.0.0](https://cran.r-project.org/web/packages/svycoxme/index.html)
 
 同一单阶段样本还对照了 Overton、样本估计的 Hartley–Rao 和使用总体平方概率汇总量的 Hartley–Rao。每种近似分别用 HT 与 YG，核对回归系数、模型协方差、设计协方差、行影响量及条件与边际生存曲线标准误。总体汇总量由两层各 7 个 PSU 的真实边际概率计算。另用独立稠密矩阵核对概率和恰为 1 的单位对、单单位层及必入样单位。
+
+[两相对照](two-phase.R) 另在患者编号为 13 的倍数时置空偏移，在编号为 7 的倍数时置空首段记录的第二个协变量。R 先构造完整抽样设计，再用 `complete.cases` 选取模型记录。每人一条记录时保留 112 人。分段随访时保留 127 人、233 条记录，包含只保留后段随访的患者。逐项对照纳入掩码、权重扰动所得曲线标准误、随机效应、逐人影响量及两相方差分量。

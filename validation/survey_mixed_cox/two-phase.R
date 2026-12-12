@@ -20,7 +20,7 @@ data$in_domain <- data$patient %% 7L != 1L
 strata <- survival::strata
 control <- coxme::coxme.control(eps = 1e-11, toler.chol = 1e-12)
 
-fit_case <- function(clustered) {
+fit_case <- function(clustered, with_na=FALSE) {
     frame <- data
     if (clustered) {
         frame$phase2 <- site_index %% 3L != 1L
@@ -44,7 +44,12 @@ fit_case <- function(clustered) {
     } else {
         records <- frame
     }
-    analysis <- records[records$phase2 & records$in_domain, ]
+    if (with_na) {
+        records$known_offset[records$patient %% 13 == 0] <- NA_real_
+        records$z[records$patient %% 7 == 0 & records$start == records$entry] <- NA_real_
+    }
+    used <- records$phase2 & records$in_domain & complete.cases(records[c("known_offset", "z")])
+    analysis <- records[used, ]
     analysis$case_weight <- analysis$design_weight / mean(analysis$design_weight)
     random_term <- if (clustered) paste0("(", paste(labels, collapse = " + "), " | 1)") else "(1 | site)"
     model <- reformulate(c("x", "z", "offset(known_offset)", "strata(phase1_stratum)", random_term),
@@ -74,14 +79,16 @@ fit_case <- function(clustered) {
     influence[as.integer(rownames(aggregate)), ] <- aggregate
     covariance <- survey::twophase2var(influence[frame$phase2, ], design)
     phases <- attr(covariance, "phases")
-    list(curve_se = unname(curve_se), phase2 = frame$phase2, phase2_stratum = frame$phase2_stratum, start = records$start, stop = records$stop,
+    list(included=frame$patient %in% analysis$patient, record_included=used[records$phase2],
+         curve_se = unname(curve_se), phase2 = frame$phase2, phase2_stratum = frame$phase2_stratum, start = records$start, stop = records$stop,
          event = records$event, unit_index = if (clustered) records$patient - 1L else NULL, kernel_scales = scale,
          beta = unname(coef(mixed)), covariance = unname(covariance), phase1_covariance = unname(phases$phase1),
          phase2_covariance = unname(phases$phase2), naive_covariance = unname(vcov(mixed)), influence = influence,
          random = unname(coxme::ranef(mixed)[[1L]]))
 }
 
-cases <- list(grouped = fit_case(FALSE), crossed_records = fit_case(TRUE))
+cases <- list(grouped = fit_case(FALSE), crossed_records = fit_case(TRUE),
+              grouped_na = fit_case(FALSE, TRUE), crossed_na = fit_case(TRUE, TRUE))
 cat(jsonlite::toJSON(list(R = as.character(getRversion()), survey = as.character(packageVersion("survey")),
     phase1_stratum = data$phase1_stratum, population = as.list(population), in_domain = data$in_domain, cases = cases),
     auto_unbox = TRUE, null = "null", digits = 17, pretty = TRUE), "\n", sep = "")

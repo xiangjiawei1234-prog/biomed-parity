@@ -195,7 +195,7 @@ Cox 快照 `da604d6` 完成 2,831 项实时对照，跳过 24 项绘图测试。
 | [混合 Cox Taylor 生存区间](methods/survey-mixed-cox.md#taylor-生存区间) | coxme 2.2-22 逐行权重扰动与 survey 4.5 多阶段递归方差 | 固定核尺度、亚总体、延迟入组、条件与边际曲线。另测 Efron 并列、模型分层与权重归一化。两套环境各通过 42 项相关检查，含实时 R |
 | [混合 Cox 重复权重生存区间](methods/survey-mixed-cox.md#重复权重生存区间) | coxme 2.2-22、survey 4.5 `svrVar`、R 正态积分 | 七次整簇剔除，核对条件与边际生存、两种方差中心、累计风险和生存标准误及 90% 区间。两套环境各通过 477 项抽样及目录检查，含实时 R |
 | [显式随机设计的复杂抽样混合 Cox](methods/survey-mixed-cox.md) | coxme 2.2-22、svycoxme 1.0.0、survey 4.5 | 含相关中心随机斜率及交叉实验室效应的 Taylor 亚总体与整簇复制。两套环境各通过 25 项混合 Cox 检查，含实时 R |
-| [两相抽样混合 Cox](methods/survey-mixed-cox.md#两相抽样) | coxme 2.2-22、survival 3.8-6、survey 4.5 | 两相方差分量与重复记录影响量，覆盖分层单位和整簇抽样。两套环境各通过 28 项混合 Cox 和普通两相 Cox 检查，含实时 R |
+| [两相抽样混合 Cox](methods/survey-mixed-cox.md#两相抽样) | coxme 2.2-22、survival 3.8-6、survey 4.5 | 两相方差分量与重复记录影响量，覆盖分层单位、整簇抽样、缺失记录与两级纳入掩码。两套环境各通过 123 项混合 Cox、调查加权 Cox 与目录检查，含实时 R |
 | [PPS 混合 Cox](methods/survey-mixed-cox.md#无放回-pps) | coxme 2.2-22、survival 3.8-6、survey 4.5 | 精确联合纳入概率、聚合单位影响量、两种方差和 PSU 顺序。两套环境各通过 31 项混合 Cox 检查，含实时 R |
 | [单阶段 PPS 方差近似](methods/survey-mixed-cox.md#单阶段边际概率近似) | survey 4.5 | Overton、样本或总体汇总的 Hartley–Rao 分别核验 HT 与 YG，含按 PSU 汇总的系数协方差和曲线标准误。两套环境各通过 117 项检查，含实时 R |
 | [Brewer PPS 混合 Cox](methods/survey-mixed-cox.md#无放回-pps) | survey 4.5 `svydesign`、`svyrecvar` | 第一阶段和多阶段递归方差、逐单位纳入概率、亚总体与逆序记录。两套环境各通过 103 项抽样检查，含实时 R |

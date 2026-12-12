@@ -20,6 +20,7 @@ class SurveyTwoPhaseCoxResult(SurveyCoxResult):
     phase1_covariance: NDArray[np.float64]
     phase2_covariance: NDArray[np.float64]
     included: NDArray[np.bool_]
+    record_included: NDArray[np.bool_]
 
 
 @dataclass(frozen=True)
@@ -65,7 +66,18 @@ class SurveyTwoPhaseCoxModel(SurveyTwoPhaseCoxResult):
         )
 
 
-def _phase2_cox_rows(phase2, subset, unit_index, time, *model_inputs):
+def _missing_rows(values):
+    if values.dtype.kind == "O":
+        missing = np.fromiter((v is None or v != v for v in values.flat), bool, count=values.size)
+        return missing.reshape(len(values), -1).any(axis=1)
+    if values.dtype.kind == "f":
+        return np.isnan(values).reshape(len(values), -1).any(axis=1)
+    return np.zeros(len(values), dtype=bool)
+
+
+def _phase2_cox_rows(phase2, subset, unit_index, time, *model_inputs, missing="raise"):
+    if missing not in ("raise", "omit"):
+        raise ValueError("missing must be raise or omit")
     n_phase2 = int(phase2.sum())
     if subset is not None and np.shape(subset) == (n_phase2,):
         domain = _domain(subset, n_phase2)
@@ -90,14 +102,29 @@ def _phase2_cox_rows(phase2, subset, unit_index, time, *model_inputs):
     def phase2_values(values):
         if values is None:
             return None
-        values = np.asarray(values)
+        if np.ma.isMaskedArray(values):
+            values = values.astype(object).filled(np.nan)
+        elif np.asarray(values).dtype.kind in "US":
+            values = np.asarray(values, dtype=object)
+        else:
+            values = np.asarray(values)
         if units is not None and (not values.ndim or len(values) != observed.size):
             raise ValueError("model inputs must have one row per record when supplying unit_index")
         return values[observed] if values.ndim and len(values) == observed.size else values
 
+    inputs = tuple(phase2_values(values) for values in (time, *model_inputs))
+    if missing == "omit":
+        records = records.copy()
+        for values in inputs:
+            if values is not None:
+                if not values.ndim or len(values) != len(records):
+                    raise ValueError("model inputs must align with phase-two records")
+                records &= ~_missing_rows(values)
+        if not records.any():
+            raise ValueError("no complete phase-two records in the domain")
     included = phase2.copy()
-    included[phase2] = domain if units is None else np.bincount(units[records], minlength=n_phase2) > 0
-    return tuple(phase2_values(values) for values in (time, *model_inputs)), records, units, included
+    included[phase2] = records if units is None else np.bincount(units[records], minlength=n_phase2) > 0
+    return inputs, records, units, included
 
 
 def svycoxph_twophase(
@@ -117,6 +144,7 @@ def svycoxph_twophase(
     ties: str = "efron",
     confidence_level: float = 0.95,
     keep_model: bool = False,
+    missing: str = "raise",
 ) -> SurveyTwoPhaseCoxResult:
     """Fit a Cox model with full two-phase sampling covariance.
 
@@ -126,6 +154,8 @@ def svycoxph_twophase(
     influence is zero within the original two-phase sampling design.
     Supply unit_index for record-level inputs when a phase-one unit has
     several records. It maps each record to a zero-based phase-one row.
+    missing="omit" excludes incomplete model records within the design.
+    record_included follows phase-two records before model exclusions.
     """
     _check_cox_options(ties, confidence_level)
     if not isinstance(keep_model, (bool, np.bool_)):
@@ -133,7 +163,7 @@ def svycoxph_twophase(
     phase2 = _two_phase_mask(phase2)
     sample = _two_phase_sample(phase2, phase1_population, phase1_strata, phase2_strata, phase2_psu)
     model_inputs, records, units, included = _phase2_cox_rows(phase2, subset, unit_index, time, status, covariates,
-                                                              start, model_strata)
+                                                              start, model_strata, missing=missing)
     rows = _cox_rows(*model_inputs, selected=records)
     weights = sample.weights
     if units is not None:
@@ -151,7 +181,7 @@ def svycoxph_twophase(
     summary = _cox_result(beta / rows.scales, covariance1 + covariance2, naive / np.outer(rows.scales, rows.scales),
                           likelihood, null, design_df, confidence_level)
     result = SurveyTwoPhaseCoxResult(**vars(summary), phase1_covariance=covariance1, phase2_covariance=covariance2,
-                                     included=included)
+                                     included=included, record_included=records)
     if not keep_model:
         return result
     state = _TwoPhasePredictionState(rows.time, rows.event, rows.covariates, weights, rows.levels, rows.model_codes,

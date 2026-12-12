@@ -211,11 +211,18 @@ def two_phase_fits():
         start, stop, event = (np.asarray(values[key]) for key in ("start", "stop", "event"))
         if not repeated:
             start, stop, event = start[phase2], stop[phase2], event[phase2]
+        case_x = x[rows].copy()
+        case_offset = offset[rows].copy()
+        if name.endswith("_na"):
+            patient = (rows if repeated else np.flatnonzero(rows)) + 1
+            case_x[(patient % 7 == 0) & (start == np.asarray(data["entry"])[rows]), 1] = np.nan
+            case_offset[patient % 13 == 0] = np.nan
         cases[name] = svycoxme_twophase(
-            stop, event, x[rows], None if repeated else np.asarray(data["site"])[phase2], phase2,
+            stop, event, case_x, None if repeated else np.asarray(data["site"])[phase2], phase2,
             phase1_population=reference["population"], phase1_strata=strata, phase2_strata=values["phase2_stratum"],
             phase2_psu=data["site"] if repeated else None, subset=reference["in_domain"],
-            keep_prediction_data=True, start=start, unit_index=units, model_strata=strata[rows], offset=offset[rows],
+            keep_prediction_data=True, start=start, unit_index=units, model_strata=strata[rows], offset=case_offset,
+            missing="omit" if name.endswith("_na") else "raise",
             covariance_kernels=RANDOM_DESIGN["kernels"] if repeated else None,
             random_design=random_design[rows] if repeated else None,
             random_effect_ids=RANDOM_DESIGN["labels"] if repeated else None,
@@ -235,7 +242,8 @@ def _check_design_curves(fit, expected, strata=None):
 def _check_two_phase(fit, reference, name):
     case = reference["cases"][name]
     _check_design_curves(fit, case["curve_se"], "north")
-    np.testing.assert_array_equal(fit.included, np.asarray(case["phase2"]) & np.asarray(reference["in_domain"]))
+    np.testing.assert_array_equal(fit.included, case["included"])
+    np.testing.assert_array_equal(fit.record_included, case["record_included"])
     np.testing.assert_allclose(fit.coefficients, case["beta"], rtol=0, atol=1e-8)
     np.testing.assert_allclose(fit.fit.covariance, case["naive_covariance"], rtol=0, atol=1e-8)
     np.testing.assert_allclose(fit.fit.random_effects, case["random"], rtol=0, atol=1e-8)
@@ -245,7 +253,7 @@ def _check_two_phase(fit, reference, name):
     np.testing.assert_allclose(fit.phase2_covariance, case["phase2_covariance"], rtol=0, atol=1e-8)
 
 
-@pytest.mark.parametrize("name", ["grouped", "crossed_records"])
+@pytest.mark.parametrize("name", list(TWO_PHASE["cases"]))
 def test_two_phase_survey_mixed_cox_matches_saved_r(two_phase_fits, name):
     _check_two_phase(two_phase_fits[name], TWO_PHASE, name)
 
@@ -418,3 +426,21 @@ def test_marginal_pps_factors_match_dense_with_complementary_pairs(method, varia
 def test_invalid_marginal_design(options):
     with pytest.raises(ValueError, match="inclusion|hr_psum"):
         svycoxme_pps([1, 2], [1, 0], [[1], [0]], ["a", "b"], **options)
+
+
+def test_missing_entire_cluster_preserves_original_kernel_order():
+    data = RANDOM_DESIGN["data"]
+    x, _, _ = _crossed_random_design(data)
+    phase2 = np.asarray(TWO_PHASE["cases"]["grouped"]["phase2"])
+    site = np.asarray(data["site"], dtype=object)
+    labels = np.unique(site[phase2])[::-1]
+    kernel = np.diag(np.linspace(.5, 1.5, len(labels)))
+    keep = (site != labels[2]) & (np.arange(len(site)) % 12 != 1)
+    options = dict(phase2=phase2, covariance_kernels=kernel, cluster_order=labels, kernel_scales=[.65])
+    baseline = svycoxme_twophase(data["time"], data["event"], x, site, subset=keep, **options)
+    site[site == labels[2]] = None
+    x[~keep, 1] = np.nan
+    observed = svycoxme_twophase(data["time"], data["event"], x, site, missing="omit", **options)
+    np.testing.assert_array_equal(observed.record_included, keep[phase2])
+    np.testing.assert_allclose(observed.coefficients, baseline.coefficients, atol=1e-12, rtol=0)
+    np.testing.assert_allclose(observed.covariance, baseline.covariance, atol=1e-12, rtol=0)

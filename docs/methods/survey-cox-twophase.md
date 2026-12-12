@@ -34,3 +34,13 @@ print(fit.hazard_ratios, curve.standard_errors)
 R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 .venv/bin/python -m pytest -q -W error \
     tests/test_survey_cox_twophase.py tests/test_survey_twophase.py
 ```
+
+## 按随访记录处理缺失
+
+`svycoxph_twophase` 和 [`svycoxme_twophase`](survey-mixed-cox.md#两相抽样) 默认使用 `missing="raise"`。可显式指定 `missing="omit"`，在第二相已抽中的记录内，对时间、事件、协变量、模型分层等输入按行检查。混合模型同时检查随机效应设计、簇标签和已知偏移。支持 NaN、None 和 NumPy 掩码。无穷值和不合法的时间区间仍按输入错误处理。
+
+- `record_included` 对应第二相的记录顺序。若输入全框多条记录，先用 `phase2[unit_index]` 筛出第二相记录，再对齐这个掩码。
+- `included` 与第一相抽样框逐行对齐。只要还有一段有效随访，该受试者就保留在分析中。没有有效记录的单位影响量为零。
+- 缺失筛选不改变两相设计或纳入概率。系数估计只使用保留的区间，方差按原抽样单位汇总。该选项不填补随访空档，也不调整与结局有关的缺失机制。
+
+抽样层、抽样单位、第二相纳入指示和记录映射应事先完整。混合模型的协方差核按原簇顺序提供。若某簇的全部标签都缺失，需提供完整的 `cluster_order` 才能定位原核矩阵中的行列。
