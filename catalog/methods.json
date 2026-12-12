@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "as_of": "2026-12-09",
+  "as_of": "2026-12-12",
   "categories": [
     {
       "id": "survival",
@@ -216,7 +216,7 @@
         "comprisk",
         "cmprsk（R 桥接）"
       ],
-      "gap": "pycmprsk 1.0.0（Python ≥3.13）与 R 的累积发生率曲线、分层 Gray 检验和 Fine–Gray 拟合在本地案例一致。其 timepoints 跃点取值和并列目标事件残差不同。仓库提供两处适配，验证 82 个字段均在容差内。comprisk 也提供 Gray 检验、Aalen–Johansen 和 Fine–Gray。",
+      "gap": "pycmprsk 1.0.0（Python ≥3.13）与 R 的累积发生率曲线、分层 Gray 检验和 Fine–Gray 拟合在本地案例一致。其 timepoints 跃点取值和并列目标事件残差不同。仓库提供两处适配，验证 82 个字段均在容差内。仓库另有 Python 3.11 起可用的原生比例亚分布风险回归，覆盖分组删失与并列事件。comprisk 也提供 Gray 检验、Aalen–Johansen 和 Fine–Gray。",
       "validation_targets": [
         "累积发生率与方差、分层 Gray 检验",
         "Fine–Gray 系数、方差矩阵、残差和预测",

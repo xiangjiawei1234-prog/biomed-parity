@@ -1,6 +1,24 @@
-# cmprsk 竞争风险适配
+# cmprsk 竞争风险分析
 
 `pycmprsk` 提供 Fine–Gray 模型、累积发生率和 Gray 检验。仓库补齐本地对照中发现的两种输出行为。两个接口接受 NumPy 可读数组，可独立用于已有的累积发生率曲线或事件残差。
+
+## Fine–Gray 回归
+
+```python
+from biomed_parity.fine_gray import fine_gray
+
+fit = fine_gray(time, status, x, cengroup=site, failcode=3, cencode=9)
+if fit.converged:
+    incidence = fit.predict(new_x, times=[1, 3, 5])
+```
+
+原生实现支持 Python 3.11 和 3.12，无需 R 或 pycmprsk。每人一行，协变量矩阵省略截距。向量代表单列，单个多变量预测对象需要传入二维矩阵。除目标事件和删失外的编码均视为竞争事件。组内独立估计删失分布。分析前应确认各组有足够的删失随访支持。输入需完整且有限。
+
+对时间排序后，以反向累加计算仍在随访者的风险矩，以正向累加计算更早竞争事件的加权贡献。删失生存曲线按 R 的左侧查询规则取值。每个删失组分别累积方差校正项。组数与协变量数固定时，每轮无需构建个体与事件时点的二维风险表。当前内存随删失组数和唯一时点数的乘积增长，应避免把每人标识作为删失组。
+
+`coefficients` 为对数亚分布风险比，`covariance` 是含删失校正的三明治协方差，`information` 是信息矩阵。指定 `variance=False` 可跳过三明治计算。`event_times`、`jumps` 和 `residuals` 每个不同目标事件时点一行，残差按并列事件求和。`predict` 返回个体 × 时点的右连续累积发生率。最后一个目标事件之后保持末值，不能据此推断更远期风险。模型收敛前应先检查 `converged`。本接口尚未实现时变效应。
+
+[cmprsk 手册](https://cran.r-project.org/web/packages/cmprsk/refman/cmprsk.html#crr) · [R 方差计算](https://github.com/cran/cmprsk/blob/master/src/crr.f) · [Python 版本要求](https://pypi.org/project/pycmprsk/) · [本地 R 对照](../../validation/fine_gray/oracle.R)
 
 ## 给定时点的累计发生率与方差
 
