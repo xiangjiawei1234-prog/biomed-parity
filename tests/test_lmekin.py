@@ -93,6 +93,21 @@ def test_lmekin_formula_matches_recorded_r(case):
     _compare_formula(EXPECTED, case)
 
 
+def _compare_nested(reference):
+    data = reference["data"]
+    expected = reference["cases"]["nested"]
+    model = lmekin_formula("y ~ x + z + (1 | site/lab)", data, method="REML", kernel_ratios=[.6, .3])
+    assert [column.split("=")[1] for column in model.random_columns] == expected["labels"]
+    np.testing.assert_allclose(model.fit.coefficients, expected["beta"], atol=1e-11, rtol=0)
+    np.testing.assert_allclose(model.fit.random_effects, expected["random"], atol=1e-11, rtol=0)
+    np.testing.assert_allclose(model.fit.log_likelihood, expected["loglik"], atol=1e-10, rtol=0)
+    np.testing.assert_allclose(model.predict(data).estimate, model.fit.conditional_mean, atol=1e-12)
+
+
+def test_nested_gaussian_formula_matches_saved_lmekin():
+    _compare_nested(EXPECTED)
+
+
 def test_formula_filters_missing_and_reuses_treatment_groups():
     data = dict(EXPECTED["data"])
     data["arm"] = ["active" if value else "control" for value in data["x"]]
@@ -187,6 +202,7 @@ def test_gaussian_kernel_model_matches_live_lmekin(explicit):
     run = subprocess.run(["Rscript", "--vanilla", str(REFERENCE / "oracle.R"), *arguments], check=True,
                          capture_output=True, text=True, env=dict(os.environ, R_LIBS_USER=paths))
     reference = json.loads(run.stdout)
+    _compare_nested(reference)
     ml = {key: value for key, value in reference["cases"]["ml"].items() if key != "prediction"}
     assert reference["cases"]["weighted_raw"] == reference["cases"]["offset_raw"] == ml
     for case in CASES if explicit else CASES[:3]:

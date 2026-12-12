@@ -94,6 +94,12 @@ for (name in intersect(names(cases), c("ml", "reml", "fixed", "crossed", "weight
     }
 }
 columns <- c("x", "z", "site", "lab", "y", "y_crossed", "weights", "known_offset")
+nested <- coxme::lmekin(y ~ x + z + (1 | site/lab), data, method = "REML",
+                        vfixed = c(.6, .3), control = control)
+effects <- coxme::ranef(nested)
+cases$nested <- list(beta = unname(coxme::fixef(nested)), residual = nested$sigma^2,
+                     labels = unlist(lapply(effects, names), use.names = FALSE),
+                     random = unlist(effects, use.names = FALSE), loglik = unname(nested$loglik))
 output <- list(R = as.character(getRversion()), coxme = as.character(packageVersion("coxme")), data = as.list(data[columns]),
                kernels = list(site = unname(k), crossed = list(unname(kin), unname(labs))), labels = labels, cases = cases)
 cat(jsonlite::toJSON(output, auto_unbox = TRUE, digits = 17, pretty = TRUE), "\n", sep = "")

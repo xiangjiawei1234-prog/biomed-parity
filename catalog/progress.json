@@ -226,10 +226,11 @@
         "固定对比、潜在均值及新观测区间，含联合预测误差及已知相对尺度的 t 区间",
         "稀疏随机设计与协方差核的 ML、REML、批量预测和联合误差算子",
         "分组截距、随机斜率、交叉效应及显式列的公式设计，含水平顺序、缺失筛选和预测",
+        "按最内层优先编码的嵌套随机截距，含跨中心重复的组标识",
         "statsmodels 多核候选、glimix-core 单核候选及 REML 似然归一差异"
       ],
       "evidence": ["docs/methods/lmekin.md", "validation/lmekin/expected.json", "validation/lmekin/candidate-results.json"],
-      "remaining": ["嵌套分组公式、估计相对尺度时的小样本推断、强交叉结构下稀疏分解的性能"]
+      "remaining": ["估计相对尺度时的小样本推断、强交叉结构下稀疏分解的性能"]
     },
     "rms-clinical-modeling": {
       "status": "native_validated",

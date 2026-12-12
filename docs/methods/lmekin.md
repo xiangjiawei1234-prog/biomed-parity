@@ -34,7 +34,9 @@ population = model.predict(new_data, conditional=False)
 
 随机项按公式顺序拼接，各项内按效应再按组别排列。示例的随机设计依次为全部中心截距、全部中心斜率和全部实验室截距。传入的每个核均覆盖完整随机设计，可在无关列块填零。省略核时，每类随机系数使用一个独立方差分量，相关截距与斜率需显式提供核。`(a + b | 1)` 可直接使用两列随机设计。 [R 公式接口](https://search.r-project.org/CRAN/refmans/coxme/html/lmekin.html)
 
-按 `subset` 选择行，缺失行默认剔除。`used_rows` 和 `omitted_rows` 使用原表零基行号。可在 `factor_levels` 指定组别与分类变量的顺序。固定设计支持主效应、层级交互和去截距。新数据默认使用已拟合组的随机效应，新组的总体均值可用 `conditional=False` 预测。多层嵌套分组须预先生成联合组别列。
+按 `subset` 选择行，缺失行默认剔除。`used_rows` 和 `omitted_rows` 使用原表零基行号。可在 `factor_levels` 指定组别与分类变量的顺序。固定设计支持主效应、层级交互和去截距。新数据默认使用已拟合组的随机效应，新组的总体均值可用 `conditional=False` 预测。
+
+`(1 | site/lab)` 为每个中心内的实验室和每个中心分别设置随机截距。同一实验室编号在不同中心对应不同效应。标签按多列组合匹配，核尺度顺序与 R 的嵌套截距一致，从最内层开始。`kernel_ratios=[.6, .3]` 分别给定中心内实验室和中心的相对方差。 [R 嵌套对照](../../validation/lmekin/oracle.R)
 
 ## 稀疏随机设计与协方差核
 

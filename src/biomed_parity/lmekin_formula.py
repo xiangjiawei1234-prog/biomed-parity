@@ -33,7 +33,15 @@ def _extract_terms(expression):
             pieces = _split(part[1:-1], "|")
             if sign != "+" or len(pieces) != 2 or not all(pieces):
                 raise ValueError("expected an additive (effects | group) term")
-            random.append(tuple(pieces))
+            effects, group = pieces
+            path = _split(group, "/")
+            if group == "1":
+                random.append((effects, ()))
+            else:
+                names = tuple(_column_name(key) for key in path)
+                if len(set(names)) != len(names):
+                    raise ValueError("nested grouping columns must be distinct")
+                random.extend((effects, names[:depth]) for depth in range(len(names), 0, -1))
         else:
             fixed.extend((sign, part))
     return "".join(fixed).removeprefix("+") or "1", intercept, random
@@ -81,20 +89,47 @@ def _model_matrix(expression, intercept, rows, levels, excluded):
     return _ModelMatrix(design, intercept)
 
 
+def _group_labels(rows, group):
+    columns = [rows.read(key) for key in group]
+    labels = np.empty(len(rows.rows), dtype=object)
+    missing = np.zeros(len(labels), dtype=bool)
+    for column in columns:
+        missing |= np.ma.getmaskarray(column)
+    if group:
+        labels[:] = list(zip(*(column.data for column in columns), strict=True))
+    else:
+        labels.fill(())
+    return labels, missing
+
+
+def _group_order(group, observed, rows, levels):
+    ranks = []
+    for i, key in enumerate(group):
+        values = {item[i] for item in observed}
+        order = levels.get(key, rows.categories.get(key, (None, False))[0])
+        ordered = sorted(values) if order is None else [v for v in order if v in values]
+        if len(ordered) != len(values) or set(ordered) != values:
+            raise ValueError("group levels must uniquely cover the observed labels")
+        ranks.append({value: index for index, value in enumerate(ordered)})
+    return tuple(sorted(observed, key=lambda item: tuple(rank[value] for rank, value in zip(ranks, item))))
+
+
 @dataclass(frozen=True)
 class _RandomTerm:
     matrix: _ModelMatrix
-    group: str
+    group: tuple[str, ...]
     levels: tuple
 
     @property
     def columns(self):
-        if self.group == "1":
+        if not self.group:
             return self.matrix.columns
-        return tuple(f"{name} | {self.group}={label}" for name in self.matrix.columns for label in self.levels)
+        group = "/".join(self.group)
+        return tuple(f"{name} | {group}={'/'.join(map(str, label))}"
+                     for name in self.matrix.columns for label in self.levels)
 
     def encode(self, values, labels):
-        if self.group == "1":
+        if not self.group:
             return sparse.csr_matrix(values)
         lookup = {label: i for i, label in enumerate(self.levels)}
         try:
@@ -134,10 +169,10 @@ class GaussianFormulaFit:
             blocks = []
             for term in self._random:
                 values, _ = term.matrix.encode(rows)
-                labels = rows.expression(term.group)
-                if np.ma.getmaskarray(labels).any():
+                labels, missing = _group_labels(rows, term.group)
+                if missing.any():
                     raise ValueError("group labels must be present for conditional prediction")
-                blocks.append(term.encode(values, labels.data))
+                blocks.append(term.encode(values, labels))
             random = sparse.hstack(blocks, format="csr")
         return self.fit.predict(fixed, random, offset=offset, **options)
 
@@ -168,8 +203,7 @@ def lmekin_formula(formula: str, data, covariance_kernels=None, *, subset=None, 
     if isinstance(weights, str):
         excluded.add(weights)
     for _, group in random_parts:
-        if group != "1":
-            excluded.add(_column_name(group))
+        excluded.update(group)
     fixed = _model_matrix(fixed_terms, intercept, rows, levels, excluded)
     x, offset = fixed.encode(rows)
     missing = np.isnan(y) | np.isnan(x).any(axis=1) | np.isnan(offset)
@@ -188,28 +222,24 @@ def lmekin_formula(formula: str, data, covariance_kernels=None, *, subset=None, 
         expression, include, nested = _extract_terms(effects)
         if nested:
             raise ValueError("nested random specifications are unsupported")
-        matrix = _model_matrix(expression, include and group != "1", rows, levels, excluded)
+        matrix = _model_matrix(expression, include and bool(group), rows, levels, excluded)
         if matrix.design.offsets or not matrix.columns:
             raise ValueError("a random term needs design columns and cannot contain an offset")
         values, _ = matrix.encode(rows)
-        labels = rows.expression(group)
-        missing |= np.isnan(values).any(axis=1) | np.ma.getmaskarray(labels)
-        terms.append((matrix, group, values, labels.data))
+        labels, absent = _group_labels(rows, group)
+        missing |= np.isnan(values).any(axis=1) | absent
+        terms.append((matrix, group, values, labels))
     if missing.all() or (missing.any() and na_action == "raise"):
         raise ValueError("formula data contains missing values or no complete rows")
     keep = ~missing
     random_terms, blocks, sizes = [], [], []
     for matrix, group, values, labels in terms:
         observed = set(labels[keep].tolist())
-        key = _column_name(group) if group != "1" else None
-        order = levels.get(key, rows.categories.get(key, (None, False))[0])
-        labels_order = tuple(sorted(observed) if order is None else (v for v in order if v in observed))
-        if len(labels_order) != len(observed) or set(labels_order) != observed:
-            raise ValueError("group levels must uniquely cover the observed labels")
+        labels_order = _group_order(group, observed, rows, levels)
         term = _RandomTerm(matrix, group, labels_order)
         blocks.append(term.encode(values[keep], labels[keep]))
         random_terms.append(term)
-        sizes.extend([len(labels_order)] * len(matrix.columns) if key is not None else [len(matrix.columns)])
+        sizes.extend([len(labels_order)] * len(matrix.columns) if group else [len(matrix.columns)])
     z = sparse.hstack(blocks, format="csr")
     if covariance_kernels is None:
         boundaries = np.cumsum([0, *sizes])
