@@ -1,6 +1,6 @@
 """Clock-reset multi-state simulation from transition-specific survival splines."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from numbers import Integral
 
@@ -32,6 +32,17 @@ class _PathStepExhaustion(ValueError):
     """A simulated trajectory still needed a transition draw at the step limit."""
 
 
+_EntryProfile = Callable[[NDArray[np.float64]], RoystonParmarScenario]
+
+
+def _entry_profile(function, elapsed):
+    profile = function(elapsed.copy())
+    if (not isinstance(profile, RoystonParmarScenario) or profile.weights is not None
+            or profile.population_mortality is not None):
+        raise ValueError("entry profiles must return an unweighted design and ancillary scenario")
+    return profile
+
+
 @dataclass(frozen=True)
 class _ClockRates:
     gamma: NDArray[np.float64]
@@ -50,17 +61,27 @@ class _Clock:
     at_origin: float
     at_initial_age: float
     rates: _ClockRates | None = None
+    entry_profile: _EntryProfile | None = None
 
     def wait(self, uniforms, age, first, elapsed):
         gamma = self.cause.gamma
         predictor, slope = self.predictor, self.slope
         cumulative = self.at_initial_age if first else self.at_origin
-        updating = self.rates is not None and not first
-        if updating:
+        updating = not first and (self.rates is not None or self.entry_profile is not None)
+        if updating and self.entry_profile is not None:
+            fit = self.cause.fit
+            profile = _entry_profile(self.entry_profile, elapsed)
+            gamma, _, _, _ = _profiles(fit, profile)
+            if len(gamma) != len(elapsed):
+                raise ValueError("entry profiles require one design row per elapsed time")
+            gamma = _as_rp_gamma(gamma, fit.knots, fit.spline)
+            _, predictor, slope = _monotone_grid(gamma, fit.knots, fit.timescale)
+        elif updating:
             interval = elapsed[:, None]
             gamma = gamma + interval * self.rates.gamma
             predictor = predictor + interval * self.rates.predictor
             slope = slope + interval * self.rates.slope
+        if updating:
             origin = predictor[:, 0]
             if self.cause.fit.timescale == "log":
                 origin = np.where(slope[:, 0] > 0, -np.inf, origin)
@@ -129,11 +150,23 @@ def _clock_rates(fit, profile, gamma, grid, horizon):
     return _ClockRates(rate, predictor, slope)
 
 
-def _clocks(models, profiles, ages, covariate_rates, horizon):
+def _clocks(models, profiles, ages, covariate_rates, horizon, entry_profiles):
+    functions = {} if entry_profiles is None else entry_profiles
+    if not isinstance(functions, Mapping) or not all(callable(f) for f in functions.values()):
+        raise ValueError("entry_profiles must map fitted transitions to callable functions")
+    if functions:
+        if not isinstance(models, Mapping) or functions.keys() - models.keys():
+            raise ValueError("entry_profiles must be keyed by fitted transitions")
+        if profiles is not None and (not isinstance(profiles, Mapping) or functions.keys() & profiles.keys()):
+            raise ValueError("entry_profiles cannot replace explicit profiles on the same transition")
+        profiles = dict(profiles or {})
+        profiles.update({edge: _entry_profile(f, np.zeros(1)) for edge, f in functions.items()})
     intensities = sorted(_intensities(models, profiles, len(ages)), key=lambda x: (x.origin, x.destination))
     rates = {} if covariate_rates is None else covariate_rates
     if not isinstance(rates, Mapping) or set(rates) - models.keys():
         raise ValueError("covariate_rates must be keyed by fitted transitions")
+    if rates.keys() & functions.keys():
+        raise ValueError("choose covariate_rates or entry_profiles for each transition")
     grouped = [[] for _ in ages]
     for index, intensity in enumerate(intensities):
         cause = _Cause(intensity.fit, intensity.gamma)
@@ -146,7 +179,7 @@ def _clocks(models, profiles, ages, covariate_rates, horizon):
         edge = (intensity.origin, intensity.destination)
         updating = _clock_rates(fit, rates[edge], gamma, grid, horizon) if edge in rates else None
         grouped[intensity.origin].append(_Clock(intensity.destination, index, cause, grid, predictor, slope,
-                                               at_origin, at_initial_age, updating))
+                                               at_origin, at_initial_age, updating, functions.get(edge)))
     return grouped, len(intensities)
 
 
@@ -204,6 +237,7 @@ def simulate_royston_parmar_semimarkov(
     initial_durations: ArrayLike = 0.,
     profiles: Mapping[tuple[int, int], RoystonParmarScenario] | None = None,
     covariate_rates: Mapping[tuple[int, int], RoystonParmarScenario] | None = None,
+    entry_profiles: Mapping[tuple[int, int], _EntryProfile] | None = None,
     n_paths: int | None = None,
     max_steps: int = 1000,
     seed: int | np.random.Generator | None = None,
@@ -218,7 +252,9 @@ def simulate_royston_parmar_semimarkov(
     optional leading axis supplies different uniform arrays by starting state.
     Covariate rates give the change per unit elapsed time in each encoded
     design column. Covariate values update on arrival at a state and stay
-    fixed during its simulated stay.
+    fixed during its simulated stay. Alternatively, entry_profiles maps edges
+    to functions of elapsed calendar times returning one complete encoded
+    profile per time, including the initial profile at time zero.
     """
     if isinstance(states, str):
         raise ValueError("states must be a sequence of labels")
@@ -233,7 +269,7 @@ def simulate_royston_parmar_semimarkov(
         raise ValueError("initial_durations must be a nonnegative finite scalar or one value per state")
     ages = np.broadcast_to(ages, (len(labels),)).copy()
     grid, order = np.unique(elapsed, return_inverse=True)
-    clocks, count = _clocks(models, profiles, ages, covariate_rates, grid[-1])
+    clocks, count = _clocks(models, profiles, ages, covariate_rates, grid[-1], entry_profiles)
     if not isinstance(max_steps, Integral) or isinstance(max_steps, (bool, np.bool_)) or max_steps < 1:
         raise ValueError("max_steps must be a positive integer")
     if n_paths is not None and (not isinstance(n_paths, Integral) or isinstance(n_paths, (bool, np.bool_)) or n_paths < 1):

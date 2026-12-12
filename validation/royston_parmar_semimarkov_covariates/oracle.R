@@ -38,7 +38,7 @@ nonlinear <- list(
     make_edge(4L, c(-2.2, 1.05), c(.16, .06))
 )
 
-replay <- function(fitted_edges, initial, seed) {
+replay <- function(fitted_edges, initial, seed, transform = FALSE) {
     set.seed(seed)
     M <- 14L
     steps <- 11L
@@ -55,11 +55,12 @@ replay <- function(fitted_edges, initial, seed) {
             for (e in outgoing) {
                 edge <- fitted_edges[[e]]
                 gamma <- edge$gamma
-                gamma[1] <- gamma[1] + sum(edge$coefficients * (edge$design + now * edge$design_rates))
+                elapsed <- if (transform) log1p(now) + .4 * (now >= 2) else now
+                gamma[1] <- gamma[1] + sum(edge$coefficients * (edge$design + elapsed * edge$design_rates))
                 for (key in names(edge$ancillary_coefficients)) {
                     k <- as.integer(key) + 1L
                     gamma[k] <- gamma[k] + edge$ancillary_coefficients[[key]] *
-                        (edge$ancillary[[key]] + now * edge$ancillary_rates[[key]])
+                        (edge$ancillary[[key]] + (if (transform) sqrt(now) else now) * edge$ancillary_rates[[key]])
                 }
                 base_hazard <- if (duration == 0) 0 else Hsurvspline(duration, gamma, knots = edge$knots, scale = edge$scale)
                 wait <- qsurvspline(-base_hazard + log1p(-uniforms[path, step, e]), gamma,
@@ -98,5 +99,7 @@ result <- list(flexsurv_version = as.character(packageVersion("flexsurv")), stat
                                                time_in_state = stay),
                                  replay = replay(exp_edges, c(0, 0, 0), 1821L)),
                             list(id = "elapsed_ancillary_effects", edges = nonlinear,
-                                 replay = replay(nonlinear, c(.4, .9, 0), 226L))))
+                                 replay = replay(nonlinear, c(.4, .9, 0), 226L)),
+                            list(id = "nonlinear_entry", edges = nonlinear,
+                                 replay = replay(nonlinear, c(.4, .9, 0), 226L, TRUE))))
 cat(jsonlite::toJSON(result, auto_unbox = TRUE, digits = NA, pretty = TRUE, na = "null"))

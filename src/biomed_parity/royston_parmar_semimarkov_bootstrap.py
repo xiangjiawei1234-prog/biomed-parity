@@ -10,7 +10,7 @@ from numpy.typing import ArrayLike, NDArray
 from .royston_parmar_bootstrap import _bootstrap_curve, _coefficient_draws, _replace_coefficients
 from .royston_parmar_regression import RoystonParmarFit
 from .royston_parmar_semimarkov import (
-    RoystonParmarSemiMarkov, _PathStepExhaustion, simulate_royston_parmar_semimarkov,
+    RoystonParmarSemiMarkov, _EntryProfile, _PathStepExhaustion, simulate_royston_parmar_semimarkov,
 )
 from .royston_parmar_standardization import RoystonParmarScenario, StandardizedCurve
 
@@ -46,6 +46,7 @@ def bootstrap_royston_parmar_semimarkov(
     initial_durations: ArrayLike = 0.0,
     profiles: Mapping[tuple[int, int], RoystonParmarScenario] | None = None,
     covariate_rates: Mapping[tuple[int, int], RoystonParmarScenario] | None = None,
+    entry_profiles: Mapping[tuple[int, int], _EntryProfile] | None = None,
     coefficient_draws: Mapping[tuple[int, int], ArrayLike] | None = None,
     n_resamples: int | None = None,
     n_paths: int | None = None,
@@ -76,7 +77,8 @@ def bootstrap_royston_parmar_semimarkov(
     parameter_seed, path_seed = np.random.default_rng(seed).integers(0, 2**63, size=2)
     parameter_rng = np.random.default_rng(parameter_seed)
     path_rng = np.random.default_rng(path_seed)
-    options = dict(initial_durations=initial_durations, profiles=profiles, covariate_rates=covariate_rates, n_paths=n_paths,
+    options = dict(initial_durations=initial_durations, profiles=profiles, covariate_rates=covariate_rates,
+                   entry_profiles=entry_profiles, n_paths=n_paths,
                    max_steps=max_steps, uniforms=uniforms)
 
     def simulate(labels, fits, elapsed):

@@ -307,21 +307,28 @@ def _monotone_grid(gamma, knots, timescale, *, require_positive_tail=True):
     grid = knots if timescale == "log" else np.r_[0.0, knots[knots > 0]]
 
     def basis(x):
+        if gamma.ndim == 2:
+            # The knot grid is shared by all entry profiles. Compute its
+            # linear basis once instead of expanding all path-by-knot rows.
+            width = gamma.shape[1]
+            design = np.tile(np.eye(width), (len(x), 1))
+            values = _spline_at(np.repeat(x, width), design, np.broadcast_to(knots, design.shape))
+            return tuple(np.einsum("ni,ki->nk", gamma, a.reshape(len(x), width)) for a in values)
         return _spline_at(x, np.broadcast_to(gamma, (len(x), len(gamma))),
             np.broadcast_to(knots, (len(x), len(knots))))
 
     eta, endpoint_slopes = basis(grid)
     if not np.isfinite(eta).all() or not np.isfinite(endpoint_slopes).all():
         raise ValueError("the spline must be finite at the quantile brackets")
-    if require_positive_tail and endpoint_slopes[-1] <= 0:
+    if require_positive_tail and np.any(endpoint_slopes[..., -1] <= 0):
         raise ValueError("quantiles require a positive right-tail spline slope")
-    if endpoint_slopes[-1] < 0:
+    if np.any(endpoint_slopes[..., -1] < 0):
         raise ValueError("the spline must have a nonnegative right-tail slope")
-    if timescale == "log" and endpoint_slopes[0] < 0:
+    if timescale == "log" and np.any(endpoint_slopes[..., 0] < 0):
         raise ValueError("quantiles require a nondecreasing spline")
 
     # The derivative on an interval is quadratic. Check its endpoints and any interior minimum.
-    left, right = endpoint_slopes[:-1], endpoint_slopes[1:]
+    left, right = endpoint_slopes[..., :-1], endpoint_slopes[..., 1:]
     _, middle = basis(grid[:-1] + np.diff(grid) / 2)
     quadratic = 2 * (left + right - 2 * middle)
     linear = right - left - quadratic
