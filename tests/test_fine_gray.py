@@ -127,7 +127,7 @@ def _piecewise(t):
 def _check_varying(cases):
     for i, case in enumerate(cases):
         fit = fine_gray(case["time"], case["status"], case["x"], cengroup=case["group"],
-                        cov2=case["z"], tf=_piecewise if i >= 3 else lambda t: np.column_stack((t, np.log1p(t))))
+                        cov2=case["z"], tf=_piecewise if i in (3, 4) else lambda t: np.column_stack((t, np.log1p(t))))
         assert fit.converged
         for name in ("coefficients", "covariance", "information", "residuals", "jumps", "loglik"):
             np.testing.assert_allclose(getattr(fit, name), case[name], atol=2e-11, rtol=0)

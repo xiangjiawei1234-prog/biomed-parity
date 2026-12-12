@@ -30,5 +30,23 @@ def example(n, varying=False):
     print(n, len(fit.event_times), fit.iterations, round(elapsed, 3), round(duration, 3), round(peak, 1))
 
 
+def continuous(n):
+    rng = np.random.default_rng(5744)
+    x = rng.normal(size=(n, 24))
+    status = rng.integers(0, 3, n)
+    time = rng.exponential(size=n)
+    group = rng.integers(0, 3, n)
+    for width in (3, 24):
+        start = perf_counter()
+        model = fine_gray(time, status, x[:, :width - 2], cov2=x[:, -2:],
+                          tf=lambda t: np.column_stack((t, np.log1p(t))), cengroup=group)
+        elapsed = perf_counter() - start
+        assert model.converged and np.isfinite(model.covariance).all()
+        print(n, len(model.event_times), width, model.iterations, round(elapsed, 3), model.loglik)
+
+
 if __name__ == "__main__":
-    example(int(sys.argv[1]) if len(sys.argv) > 1 else 100_000, "--varying" in sys.argv[2:])
+    if "--continuous" in sys.argv[2:]:
+        continuous(int(sys.argv[1]))
+    else:
+        example(int(sys.argv[1]) if len(sys.argv) > 1 else 100_000, "--varying" in sys.argv[2:])

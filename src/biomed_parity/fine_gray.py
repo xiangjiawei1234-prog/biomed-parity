@@ -262,10 +262,11 @@ class _VaryingRisk(_SubdistributionRisk):
         return value, residuals, information, log_jumps, beta, means, jumps
 
     def _steps(self, beta):
+        width = self.width
+        fixed = np.einsum("ij,j->i", self.x[:, :-width], beta[:-width])
+        slopes = self.x[:, -width:] * beta[-width:]
         for k, t in enumerate(np.flatnonzero(self.events)):
-            design = self.x.copy()
-            design[:, -self.width:] *= self.functions[k]
-            eta = np.einsum("ij,j->i", design, beta)
+            eta = fixed + np.einsum("ij,j->i", slopes, self.functions[k])
             log_weight = np.where(self.index >= t, eta, -np.inf)
             for _, competing, survival, _, _ in self.strata:
                 if survival[t] > 0:
@@ -274,28 +275,50 @@ class _VaryingRisk(_SubdistributionRisk):
             shift = log_weight.max()
             weight = np.exp(log_weight - shift)
             total = weight.sum()
-            deaths = self.target & (self.index == t)
-            yield t, deaths, design, eta[deaths].sum(), np.log(total) + shift, weight / total
+            yield k, t, np.log(total) + shift, weight / total
 
     def evaluate(self, beta, *, likelihood_only=False):
         if self.patterns is not None:
             return self._block_evaluate(beta, likelihood_only)
-        value = 0.
+        size, width = len(self.functions), self.width
+        p = len(beta) - width
+        log_total = np.empty(size)
+        deaths = self.deaths[self.events]
+        deaths[:, p:] *= self.functions
+        count = self.count[self.events]
         if not likelihood_only:
-            information = np.zeros((len(beta), len(beta)))
-            residuals = np.empty((len(self.functions), len(beta)))
-            log_jumps = np.empty(len(self.functions))
-        for k, (t, deaths, design, numerator, log_total, weight) in enumerate(self._steps(beta)):
-            count = self.count[t]
-            value += numerator - count * log_total
-            if not likelihood_only:
-                centered = design - np.einsum("n,ni->i", weight, design)
-                residuals[k] = centered[deaths].sum(axis=0)
-                information += count * np.einsum("n,ni,nj->ij", weight, centered, centered)
-                log_jumps[k] = np.log(count) - log_total
+            means = np.empty_like(deaths)
+            exposure = np.zeros(len(self.x))
+            cross = np.zeros((len(self.x), width))
+            varying = np.zeros((width, width))
+            z = self.x[:, p:]
+        for k, _, denominator, weight in self._steps(beta):
+            log_total[k] = denominator
+            if likelihood_only:
+                continue
+            basis = self.functions[k]
+            means[k] = np.einsum("n,ni->i", weight, self.x)
+            means[k, p:] *= basis
+            # Integrate the fixed and fixed-by-varying blocks before taking
+            # products. Only the varying-by-varying block needs a time loop.
+            mass = weight * count[k]
+            exposure += mass
+            if p:
+                cross += mass[:, None] * basis
+            second = np.einsum("ni,nj->ij", z * mass[:, None], z)
+            varying += second * np.outer(basis, basis)
+        value = np.dot(deaths.sum(axis=0), beta) - np.dot(count, log_total)
         if likelihood_only:
             return value
-        return value, residuals, information, log_jumps, beta, None, None
+        fixed = self.x[:, :p]
+        information = np.empty((len(beta), len(beta)))
+        information[:p, :p] = np.einsum("ni,nj->ij", fixed * exposure[:, None], fixed)
+        information[:p, p:] = np.einsum("ni,nj->ij", fixed, z * cross)
+        information[p:, :p] = information[:p, p:].T
+        information[p:, p:] = varying
+        expectation = count[:, None] * means
+        information -= np.einsum("ni,nj->ij", expectation, means)
+        return value, deaths - expectation, information, np.log(count) - log_total, beta, means, None
 
     def sandwich(self, information, beta, means, jumps):
         scores = np.zeros_like(self.x)
@@ -308,8 +331,11 @@ class _VaryingRisk(_SubdistributionRisk):
             influence = np.linalg.solve(information, scores.T)
             return np.einsum("ik,jk->ij", influence, influence)
         changes = np.zeros((len(self.strata), len(self.times) + 1, len(beta)))
-        for t, deaths, design, _, _, weight in self._steps(beta):
-            centered = design - np.einsum("n,ni->i", weight, design)
+        for k, t, _, weight in self._steps(beta):
+            deaths = self.target & (self.index == t)
+            centered = self.x.copy()
+            centered[:, -self.width:] *= self.functions[k]
+            centered -= means[k]
             scores[deaths] += centered[deaths]
             weighted = centered * weight[:, None]
             scores -= self.count[t] * weighted

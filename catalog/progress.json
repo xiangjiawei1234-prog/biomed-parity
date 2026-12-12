@@ -93,6 +93,7 @@
         "Hist 公式、因子参考水平、交互、子集与新数据预测",
         "cov2 与 tf 时变效应，含无固定项、分组删失修正、并列事件和 FGR 时变预测",
         "分段时变效应的风险矩合并、跨时段稳健协方差与指定时点批量预测，含 20 万行验收",
+        "连续时变效应按固定项和时变项分块累计信息矩阵，含 24 个系数的 R 对照",
         "cmprsk_timepoints",
         "cmprsk_residuals_by_time"
       ],
@@ -104,7 +105,7 @@
         "validation/fine_gray/varying-expected.json"
       ],
       "remaining": [
-        "更复杂的删失机制及高维连续时变效应性能"
+        "更复杂的删失机制及大量时变项下的性能"
       ]
     },
     "coxme-mixed-cox": {
