@@ -33,7 +33,7 @@ print(regression.coefficients, regression.predict([1.0, 3.0], design=[[0.5]]).ha
 - `design` 的列作为回归作用在第一个样条系数（flexsurv 的位置参数 `gamma0`）上；`ancillary` 是以样条系数下标（从 1 开始）为键的映射，键 `j` 的设计作用在 `gamma_j` 上。设计矩阵不含截距，同一组变量可以同时出现在主设计和 ancillary 设计中。参数估计按基线、位置系数、ancillary 系数（下标升序）排列。主设计和每个 ancillary 设计都必须满秩（连同类间截距），否则拒绝拟合。
 - `entry` 为左截断的进入时间。每个观测的似然是在 `T > entry` 条件下的概率，即用无条件概率除以 `S(entry)`；进入时间必须晚于 0、严格早于区间上界（右删失时不得晚于观测时间）。`predict` 传入 `entry` 时返回同样的条件分布。
 - `weights` 为非负频数权重：似然为 `sum(w_i * log p_i)`，协方差为加权观测信息矩阵的逆，权重为 0 的行被丢弃且不计入 `n_observations`。
-- 优化使用解析梯度与 BFGS，从线性时间的多个初值启动，要求缩放后的梯度足够小；协方差由解析梯度中心差分得到的观测信息求逆。`initial` 可按上述参数顺序提供固定初值。
+- 优化使用解析梯度与 BFGS，从线性时间的多个初值启动，要求缩放后的梯度足够小；协方差由观测信息求逆，采用解析曲率或解析梯度的中心差分。`initial` 可按上述参数顺序提供固定初值。
 - `covariance` 是自然参数尺度上的估计协方差；结点、`scale` 和 `timescale` 原样保存在拟合结果中，供 `predict` 复用。
 
 `RoystonParmarFit` 字段：`gamma`、`coefficients`、`ancillary_coefficients`、`covariance`、`knots`、`scale`、`timescale`、`log_likelihood`、`n_observations`。`predict(time, design=None, *, ancillary=None, entry=None)` 返回 [RoystonParmarResult](royston-parmar.md)，包含生存率、累积风险、瞬时风险、密度、累积分布及对应对数值。
@@ -77,4 +77,8 @@ R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 .venv/bin/python -m pytest -q -W err
 - 协方差的最大差异出现在区间删失拟合（相对 `3.6e-3`）和 `normal` 尺度拟合（相对 `4.3e-4`）：flexsurv 在这两种情形用数值 Hessian 计算协方差，Python 用解析梯度的差分构造观测信息。右删失的 `hazard`/`odds` 尺度、权重、协变量、ancillary 与 Weibull 特例的协方差相对差异在 `1e-7` 量级或更小。Weibull 对照中 `flexsurvreg` 的协方差在对数形状/对数尺度上估计，oracle 用 delta 方法映射到 gamma 参数化后再比较。
 - 无内部结点的 Weibull 特例中，Python 的 `knots=(-10, 10)` 只影响边界而不进入预测量；flexsurv 侧用显式边界结点拟合零内部结点样条，结果与 `flexsurvreg(dist = "weibull")` 的映射一致。
 - 带 `entry` 的条件预测无法由 `summary.flexsurvreg` 直接给出，oracle 用 `psurvspline`/`hsurvspline`/`dsurvspline` 按条件公式构造；非条件预测已与 `summary()` 逐值核对（本脚本生成的快照中两条路径完全一致）。
-- 初始回归基准之外，另有[多辅助设计与 splines2ns 基底](royston-parmar-splines2ns.md)及[含背景死亡率的相对生存](royston-parmar-relative.md)验证。当前仍需核对更复杂的结点配置、近奇异设计及优化失败处理。
+- 初始回归基准之外，另有[多辅助设计与 splines2ns 基底](royston-parmar-splines2ns.md)及[含背景死亡率的相对生存](royston-parmar-relative.md)验证。另在 [228 人肺癌队列](../../validation/adoption/lifelines/README.md) 上核对四个内部结点、不同初值及 lifelines 模型转换。近奇异设计和优化失败处理仍需进一步验证。
+
+## 比例风险模型的观测信息
+
+无背景死亡率且只含精确事件和右删失时，风险尺度拟合直接计算解析信息矩阵。各行按权重累加退出时点累计风险的二阶导数，减去延迟入组时点的相应贡献。精确事件另加入样条导数取负对数后的曲率。其他路径继续使用解析梯度的中心差分。两种路径都先在缩放后的参数上求逆，再还原原始系数尺度。

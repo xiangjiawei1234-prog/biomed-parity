@@ -250,6 +250,7 @@ Cox 快照 `da604d6` 完成 2,831 项实时对照，跳过 24 项绘图测试。
 | [空间距离与参数区间](methods/meta-spatial.md#本地验证) | metafor 5.0-1，sp 2.2-3 | 7 组最大距离、曼哈顿距离、WGS84、带名称距离矩阵和自定义距离，含 4 组空间方差、距离或额外方差分量的剖面似然区间 |
 | [空间模型删除诊断](methods/meta-influence.md) | metafor 5.0-1，sp 2.2-3 | 2 组共 20 次逐组删除，核对重估的距离、方差分量、系数、Cook 距离、DFBETAS 与删除残差 |
 | [Royston–Parmar 样条分布](methods/royston-parmar.md) | flexsurv 2.3.2 | 10 组分布与 9 组分位数，含三种链接、两种时间尺度与逐行参数 |
+| [公开肺癌队列的样条拟合与转换](../validation/adoption/lifelines/README.md) | flexsurv 2.4.0、lifelines 0.30.3 | 228 人、165 个事件、4 个内部结点。核对原生多初值拟合及候选包系数、协方差和两条曲线。两套环境各通过 219 项样条、死亡率与目录测试，含实时 R |
 | [Royston–Parmar 样条回归](methods/royston-parmar-regression.md) | flexsurv 2.3.2 | 10 组拟合与 7 组给定系数似然，含三种尺度、区间删失、左截断、权重与 ancillary |
 | [自动选结点](methods/royston-parmar-regression.md#自动选结点) | flexsurv 2.3.2 | 4 组结点、系数及似然，含两种时间尺度、分数权重与不同删失形式 |
 | [样条生存的边际标准化](methods/royston-parmar-standardization.md) | flexsurv 2.3.2 | 3 组、9 个估计量组合，核对加权生存、风险、RMST、分位数、对比与 delta 区间 |

@@ -307,11 +307,30 @@ def _observed_information(loss, parameters, parameter_scale, total):
     columns = [(loss(parameters + delta)[1] - loss(parameters - delta)[1]) / (2 * step)
         for delta, step in zip(perturbations, steps, strict=True)]
     information = np.column_stack(columns)
+    return _inverse_information(information, parameter_scale, total)
+
+
+def _hazard_information(beta, low, entry, derivative, exact, weights):
+    # Right censoring contributes H(t) - H(entry) to negative log likelihood.
+    # An exact event adds the curvature of -log(d eta / d transformed time).
+    def cumulative(time):
+        mass = weights * np.exp(time.predictor(beta))
+        return np.einsum("n,ni,nj->ij", mass, time.basis, time.basis)
+
+    with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
+        event = derivative[exact]
+        slope = np.einsum("ni,i->n", event, beta)
+        scaled = event / slope[:, None]
+        return (cumulative(low) - cumulative(entry)
+                + np.einsum("n,ni,nj->ij", weights[exact], scaled, scaled))
+
+
+def _inverse_information(information, parameter_scale, total):
     information = (information + information.T) / 2
     if not np.isfinite(information).all():
         return None
     try:
-        inverse = cho_solve(cho_factor(information), np.eye(len(parameters)))
+        inverse = cho_solve(cho_factor(information), np.eye(len(parameter_scale)))
     except np.linalg.LinAlgError:
         return None
     return inverse / total / parameter_scale[:, None] / parameter_scale[None, :]
@@ -501,7 +520,11 @@ def fit_royston_parmar(
     if best is None:
         raise ValueError("Royston–Parmar likelihood optimization did not converge")
 
-    covariance = _observed_information(loss, best.x, parameter_scale, total)
+    if scale == "hazard" and background is None and np.all(intervals.exact | np.isposinf(intervals.right)):
+        info = _hazard_information(best.x, low, at_entry, derivative, intervals.exact, relative_weights)
+        covariance = _inverse_information(info, parameter_scale, total)
+    else:
+        covariance = _observed_information(loss, best.x, parameter_scale, total)
     parameters = best.x / parameter_scale
     location_stop = knots.size + designs[0].shape[1]
     ancillary_coefficients = {}
