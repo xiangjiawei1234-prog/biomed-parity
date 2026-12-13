@@ -133,6 +133,7 @@ def weighted_logrank_design(
     information_fractions: ArrayLike | None = None,
     hazard_ratios: ArrayLike | None = None,
     weight: str | FlemingHarringtonWeight | ModestLogrankWeight = "logrank",
+    approx: Literal["asymptotic", "generalized_schoenfeld", "event_driven"] = "asymptotic",
     information_scale: Literal["null", "alternative", "separate"] = "null",
     upper_boundaries: ArrayLike | None = None,
     lower_boundaries: ArrayLike | None = None,
@@ -178,7 +179,7 @@ def weighted_logrank_design(
         raise ValueError("information_scale must be 'null', 'alternative' or 'separate'")
 
     def project(schedule):
-        return weighted_logrank_information(trial, analysis_times=schedule, hazard_ratios=hazard_ratios, weight=weight)
+        return weighted_logrank_information(trial, analysis_times=schedule, hazard_ratios=hazard_ratios, weight=weight, approx=approx)
 
     baseline = _planned_timing(project, times, fractions, information_scale == "alternative")
     options = dict(upper_boundaries=upper_boundaries, lower_boundaries=lower_boundaries,
@@ -203,7 +204,7 @@ def weighted_logrank_design(
     with np.errstate(over="ignore", under="ignore"):
         scaled_trial = _with_accrual_scale(trial, multiplier)
     information = weighted_logrank_information(
-        scaled_trial, analysis_times=baseline.analysis_times, hazard_ratios=hazard_ratios, weight=weight,
+        scaled_trial, analysis_times=baseline.analysis_times, hazard_ratios=hazard_ratios, weight=weight, approx=approx,
     )
     achieved = weighted_logrank_power(information, **options, harm_boundaries=harm_boundaries,
                                      harm_spending=harm_spending, test_harm=test_harm)

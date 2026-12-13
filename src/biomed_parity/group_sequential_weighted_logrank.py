@@ -192,7 +192,7 @@ def _weight_at(weight, fractions, cumulative_hazard):
     )
 
 
-def _weighted_moments(time, accrual, curves, fractions, points, weight):
+def _weighted_moments(time, accrual, curves, fractions, points, weight, approx):
     equal = np.array([0.5, 0.5])
 
     def integrand(age):
@@ -218,6 +218,16 @@ def _weighted_moments(time, accrual, curves, fractions, points, weight):
         null_variance = null_weight**2 * null_share.prod(axis=0) * (other_risk * failure[2:]).sum(axis=0)
         equal_mean = equal_weight * equal_share[0] * equal_risk[1] * gap
         normalizer = equal_weight * equal_share.prod(axis=0) * (equal_risk * failure[:2]).sum(axis=0)
+        if approx == "generalized_schoenfeld":
+            log_ratio = np.log(failure[1]) - np.log(failure[0])
+            mean = alternative_weight * log_ratio * share.prod(axis=0) * (risk * failure[:2]).sum(axis=0)
+            equal_mean = log_ratio * normalizer
+        elif approx == "event_driven":
+            log_ratio = np.log(failure[1]) - np.log(failure[0])
+            variance = fractions.prod() * (risk * failure[:2]).sum(axis=0)
+            null_variance = fractions.prod() * (other_risk * failure[2:]).sum(axis=0)
+            mean = log_ratio * variance
+            equal_mean = log_ratio * .25 * (equal_risk * failure[:2]).sum(axis=0)
         return np.array([mean.sum(), variance.sum(), null_variance.sum(), equal_mean.sum(), normalizer.sum()])
 
     internal = np.unique(points[(points > 0) & (points < time)])
@@ -233,13 +243,17 @@ def weighted_logrank_information(
     event_targets: ArrayLike | None = None,
     weight: str | FlemingHarringtonWeight | ModestLogrankWeight = "logrank",
     max_time: float = 1000.0,
+    approx: Literal["asymptotic", "generalized_schoenfeld", "event_driven"] = "asymptotic",
 ) -> WeightedLogrankInformation:
-    """Integrate asymptotic weighted log-rank moments at planned calendar looks.
+    """Integrate weighted log-rank moments at planned calendar looks.
 
     Hazard ratios follow the failure and dropout periods of the trial.
     For each look the calendar time is the later of its minimum analysis
     time and its projected event target. Each stratum has its own risk
     balance and weights. The null uses a common allocation-weighted hazard.
+    Both log-ratio approximations require positive hazards. Event-driven
+    moments additionally require unit weights and proportional hazards
+    within each stratum. Their information includes the enrollment fraction.
     """
     if not isinstance(trial, SurvivalTrial):
         raise ValueError("trial must be a SurvivalTrial")
@@ -253,6 +267,15 @@ def weighted_logrank_information(
     )
     with np.errstate(over="ignore"):
         experimental = control * ratios
+    if approx not in ("asymptotic", "generalized_schoenfeld", "event_driven"):
+        raise ValueError("unknown log-rank approximation")
+    if approx != "asymptotic" and (np.any(control <= 0) or np.any(experimental <= 0)):
+        raise ValueError("log hazard ratios require positive hazards")
+    if approx == "event_driven":
+        if weight != "logrank" and weight != FlemingHarringtonWeight():
+            raise ValueError("event_driven requires a constant unit weight")
+        if not np.all(ratios == ratios[0]):
+            raise ValueError("event_driven requires proportional hazards within each stratum")
     if not np.isfinite(experimental).all():
         raise ValueError("experimental hazards must be finite")
     with np.errstate(over="ignore"):
@@ -274,12 +297,18 @@ def weighted_logrank_information(
     truncation = weight.truncation_age if isinstance(weight, ModestLogrankWeight) else None
     breakpoints = hazard_ends if truncation is None else np.r_[hazard_ends, truncation]
     moments = [
-        _weighted_moments(time, accrual, curves, fractions, np.r_[breakpoints, time - accrual_ends], weight)
+        _weighted_moments(time, accrual, curves, fractions, np.r_[breakpoints, time - accrual_ends], weight, approx)
         for time in times
     ]
     score, information, null_information, equal_mean, normalizer = np.array(moments).T
     enrolled = stacked_counts.total_enrollment
     sigma2 = np.divide(information, enrolled, where=enrolled > 0, out=np.full_like(enrolled, np.nan))
+    if approx == "event_driven":
+        # The event-driven variance uses event probability per planned
+        # participant, then multiplies by accrued enrollment at each look.
+        sigma2 = information / planned
+        information = sigma2 * enrolled
+        null_information = null_information * (enrolled / planned)
     theta = np.divide(-score / planned, sigma2, where=sigma2 > 0, out=np.full_like(sigma2, np.nan))
     ahr = np.exp(np.divide(equal_mean, normalizer, where=normalizer > 0, out=np.full_like(normalizer, np.nan)))
     return WeightedLogrankInformation(

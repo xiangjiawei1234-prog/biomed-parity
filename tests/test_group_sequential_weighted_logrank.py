@@ -126,6 +126,11 @@ def test_live_reference():
     expected = json.loads(result.stdout)
     for case, outcome in zip(CASES, expected["cases"], strict=True):
         _assert_case(case, outcome)
+    result = subprocess.run(
+        ["Rscript", "--vanilla", str(REFERENCE_DIR / "approximations.R")],
+        check=True, capture_output=True, text=True, env=env, timeout=90,
+    )
+    _check_approximations(json.loads(result.stdout))
 
 
 def test_constant_null_information_matches_event_share_analytically():
@@ -188,3 +193,63 @@ def test_binding_futility_rejects_unreachable_efficacy_budget():
     info = weighted_logrank_information(SurvivalTrial(), analysis_times=[8, 12])
     with pytest.raises(ValueError, match="insufficient probability"):
         weighted_logrank_power(info, lower_boundaries=[4.0, 0.0], binding=True)
+
+
+def _approx_trial(ratio=1):
+    return SurvivalTrial(
+        control_hazards=[.07, .09], hazard_durations=[4], accrual_rates=[15],
+        accrual_durations=[12], control_dropout=.001, allocation_ratio=ratio,
+    )
+
+
+def _check_approximations(cases):
+    for case in cases:
+        fit = weighted_logrank_information(
+            _approx_trial(case["ratio"]), analysis_times=[6, 15, 26], hazard_ratios=case["hr"],
+            approx=case["approx"], weight=FlemingHarringtonWeight(0, 1) if case["weighted"] else "logrank",
+        )
+        fields = dict(delta=fit.delta, sigma2=fit.sigma2, theta=fit.theta, info=fit.information,
+                      info0=fit.null_information, ahr=fit.average_hazard_ratio)
+        for key, values in fields.items():
+            ref = [row[key] for row in case["precise"]]
+            np.testing.assert_allclose(values, ref, atol=1e-11, rtol=0)
+            public = [row[key] for row in case["info"]]
+            if case["weighted"] and key in ("delta", "theta"):
+                assert .16 < values[0] / public[0] - 1 < .17
+                values, public = values[1:], public[1:]
+            np.testing.assert_allclose(values, public, atol=0, rtol=.0013 if case["weighted"] else .00022)
+        if case["approx"] == "event_driven":
+            np.testing.assert_allclose(fit.theta, np.log(2), atol=1e-14, rtol=0)
+            np.testing.assert_allclose(fit.information, fit.counts.total_events * case["ratio"]
+                                       / (1 + case["ratio"])**2 * np.array([.5, 1, 1]))
+        else:
+            np.testing.assert_allclose([r["unsplit_delta"] for r in case["precise"]],
+                                       [r["delta"] for r in case["info"]], rtol=0, atol=1e-12)
+
+
+def test_approximation_references():
+    _check_approximations(json.loads((REFERENCE_DIR / "approximations.json").read_text()))
+
+
+@pytest.mark.parametrize("approx", ["event_driven", "generalized_schoenfeld"])
+def test_approximation_design(approx):
+    from biomed_parity.group_sequential_weighted_logrank_design import weighted_logrank_design
+
+    options = dict(approx=approx, hazard_ratios=[.5, .5] if approx == "event_driven" else [1.15, .56])
+    design = weighted_logrank_design(_approx_trial(2), analysis_times=[15, 26], enrollment_multiple=10, **options)
+    assert design.planned_enrollment % 10 == 0
+    projected = weighted_logrank_information(design.trial, analysis_times=[15, 26], **options)
+    np.testing.assert_allclose(design.information.information, projected.information)
+    np.testing.assert_allclose(design.information.theta, projected.theta)
+    with pytest.raises(ValueError, match="positive"):
+        weighted_logrank_information(_approx_trial(), analysis_times=[15], approx=approx, hazard_ratios=[0, 0])
+
+
+def test_event_driven_restrictions():
+    options = dict(analysis_times=[15], approx="event_driven")
+    with pytest.raises(ValueError, match="proportional"):
+        weighted_logrank_information(_approx_trial(), hazard_ratios=[.8, .6], **options)
+    with pytest.raises(ValueError, match="unit weight"):
+        weighted_logrank_information(_approx_trial(), weight=FlemingHarringtonWeight(1, 0), **options)
+    with pytest.raises(ValueError, match="approximation"):
+        weighted_logrank_information(_approx_trial(), analysis_times=[15], approx="unknown")
