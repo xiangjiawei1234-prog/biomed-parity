@@ -235,6 +235,7 @@ Cox 快照 `da604d6` 完成 2,831 项实时对照，跳过 24 项绘图测试。
 | [多个结局随机协方差项](methods/meta-multivariate.md#联合拟合与固定参数) | metafor 5.2-1 | 6 组交叉双项，含联合估计、选择性固定方差和成对相关、全部固定与 CAR |
 | [多结局协方差参数区间](methods/meta-multivariate.md#剖面似然区间) | metafor 5.2-1 | 3 组交叉双项模型的 6 个似然比区间，含部分固定的 UN 相关与 CAR 单位时间相关 |
 | [多结局删除重估](methods/meta-multivariate.md#删除重估) | metafor 5.2-1 | 3 组共 10 次删除，覆盖两个协方差项、整结局删除、固定相关、Cook 距离、DFBETAS 和删除残差 |
+| [随机斜率稀疏拟合](methods/meta-random-slopes.md#稀疏拟合) | metafor | 4 组拟合、3 组剖面区间和 3 组删除诊断。12,000 行单线程 REML 用时 0.32 秒，边际协方差 48,000 个非零元素，进程峰值约 183 MiB |
 | [汇总分析的随机斜率](methods/meta-random-slopes.md) | metafor 5.0-1 | 4 组 GEN/GDIAG，核对交叉协方差、固定整块、系数、对数似然与包含性自由度 |
 | [随机斜率删除重估](methods/meta-random-slopes.md) | metafor 5.2-1 | 3 组共 12 次站点删除，含自由随机截距、两个斜率项与整块固定协方差 |
 | [随机斜率参数约束和区间](methods/meta-random-slopes.md) | metafor 5.2-1 | 3 组、5 个似然比区间，含部分固定方差或相关、零边界和预测列单位换算 |

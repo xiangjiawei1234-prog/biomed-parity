@@ -7,11 +7,12 @@ from typing import Literal
 
 import numpy as np
 from numpy.typing import ArrayLike
+from scipy.sparse import csc_matrix, issparse
 
 from ._meta_outcome_constraints import constrain_outcome_structure, outcome_fixed_parameters, outcome_parameter_groups
 from ._meta_outcome_profiles import MetaOutcomeInterval, OutcomeParameter, outcome_profile_intervals
 from .meta_multilevel import (
-    Array, MetaMultilevelResult, _codes, _covariance, _degrees_of_freedom, _design_matrix, _random_components,
+    Array, MetaMultilevelResult, _codes, _covariance, _degrees_of_freedom, _design_matrix, _structured_inputs,
     _real_array, _variance_objective, meta_multilevel,
 )
 from .meta_multivariate import (
@@ -49,6 +50,7 @@ class _SlopeRefit:
     terms: dict[str, MetaRandomSlopeTerm]
     scaled_designs: dict[str, tuple[Array, Array]]
     fixed_variances: dict[str, float]
+    sparse: bool = False
 
     def subset(self, keep):
         return {
@@ -61,7 +63,7 @@ class _SlopeRefit:
         for name, (design, scale) in self.scaled_designs.items():
             covariance = covariances[name] * scale[:, None] * scale
             groups = self.terms[name].groups
-            kernels[name] = _grouped_covariance(design, covariance, groups[:, None] == groups)
+            kernels[name] = _grouped_covariance(design, covariance, _within_groups(groups, self.sparse))
         return kernels
 
     def __call__(self, fit, effects, keep):
@@ -129,7 +131,26 @@ def _unscale_slope_intervals(intervals, designs):
                 )
 
 
+def _within_groups(code, sparse):
+    if sparse:
+        from ._meta_sparse import sparse_group_kernel
+
+        return sparse_group_kernel(code).tocoo()
+    return code[:, None] == code
+
+
 def _slope_components(design, within, model):
+    if issparse(within):
+        r, c = within.row, within.col
+        kernels = []
+        for i, j in zip(model.rows, model.cols, strict=True):
+            data = design[r, i] * design[c, j]
+            if i != j:
+                data += design[r, j] * design[c, i]
+            kernel = csc_matrix((data, (r, c)), shape=within.shape)
+            kernel.eliminate_zeros()
+            kernels.append(kernel)
+        return tuple(kernels)
     result = []
     for i, j in zip(model.rows, model.cols, strict=True):
         kernel = np.outer(design[:, i], design[:, j])
@@ -155,6 +176,7 @@ def meta_random_slopes(
     confidence_level: float = 0.95,
     tested_coefficients: ArrayLike | None = None,
     profile: bool | Mapping[str, Sequence[OutcomeParameter]] = False,
+    sparse: bool = False,
 ) -> MetaRandomSlopesResult:
     """Fit independent grouped random-coefficient vectors jointly by ML or REML.
 
@@ -169,6 +191,8 @@ def meta_random_slopes(
     estimate equal parameters in the original predictor units.
     A term's random intercept is independent of the fixed-effect intercept
     option. Additional scalar variance terms follow meta_multilevel.
+    Set sparse=True or supply a sparse covariance to construct only
+    within-group pairs and use sparse ML or REML factorization.
     """
     y = _real_array(effects, "effects")
     if y.ndim != 1 or len(y) < 2:
@@ -182,8 +206,10 @@ def meta_random_slopes(
     needs_profile = isinstance(profile, Mapping) or bool(profile)
     n = len(y)
     design, design_scale = _design_matrix(moderators, n, intercept)
-    sampling = _covariance(sampling_covariance, n, "sampling_covariance", vector=True)
-    names, groups, extra, fixed = _random_components(n, random_intercepts, covariance_components, fixed_variances)
+    sampling, names, groups, extra, fixed = _structured_inputs(
+        n, sampling_covariance, random_intercepts, covariance_components, fixed_variances, sparse,
+    )
+    sparse = issparse(sampling)
     if any(not isinstance(name, str) or not name or name in names for name in random_slopes):
         raise ValueError("random-slope names must be nonempty and unique across variance terms")
 
@@ -194,7 +220,7 @@ def meta_random_slopes(
     for name, term in random_slopes.items():
         term, z, z_scale, model, source = _prepare_slope_term(name, term, n)
         code = term.groups
-        within = code[:, None] == code
+        within = _within_groups(code, sparse)
         slope_groups.append(code)
         term_inputs[name] = (z, z_scale, within)
         refit_terms[name] = source
@@ -216,7 +242,7 @@ def meta_random_slopes(
         fitted_sampling = sampling.copy()
         for kernel in random_kernels.values():
             fitted_sampling += kernel
-        components = np.concatenate((*slopes, extra))
+        components = tuple(k for block in (*slopes, extra) for k in block) if sparse else np.concatenate((*slopes, extra))
         objective, scale = _variance_objective(y, fitted_sampling, components, design / design_scale, method)
         profile_terms = fitted_terms
         models = [
@@ -252,7 +278,7 @@ def meta_random_slopes(
     fit_inputs = fit._fit_inputs
     original_fixed = {name: float(value) for name, value in zip(names, fixed, strict=True) if np.isfinite(value)}
     if models:
-        refit = _SlopeRefit(refit_terms, scaled_designs, original_fixed)
+        refit = _SlopeRefit(refit_terms, scaled_designs, original_fixed, sparse)
     elif needs_profile:
         fit_inputs = replace(fit_inputs, fixed_variances={**original_fixed, **dict.fromkeys(random_kernels, 1.0)})
     fit = replace(
@@ -278,5 +304,11 @@ def meta_random_slopes(
 
 
 def _grouped_covariance(design, covariance, within):
+    if issparse(within):
+        r, c = within.row, within.col
+        transformed = np.einsum("ij,jk->ik", design, covariance)
+        data = np.einsum("ij,ij->i", transformed[r], design[c])
+        kernel = csc_matrix((data, (r, c)), shape=within.shape)
+        return ((kernel + kernel.T) * .5).tocsc()
     kernel = within * np.einsum("ij,jk,lk->il", design, covariance, design)
     return (kernel + kernel.T) / 2

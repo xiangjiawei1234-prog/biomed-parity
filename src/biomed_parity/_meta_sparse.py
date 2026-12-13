@@ -111,6 +111,9 @@ class SparseVarianceObjective(_VarianceOptimizer):
 
     def require_estimable(self, fixed):
         kernels = [kernel for kernel, variance in zip(self.components, fixed, strict=True) if np.isnan(variance)]
+        self.require_estimable_kernels(kernels)
+
+    def require_estimable_kernels(self, kernels):
         compact = [] if self.basis is None else [kernel.dot(self.basis) for kernel in kernels]
         gram = np.empty((len(kernels), len(kernels)))
         norms = np.array([np.linalg.norm(kernel.data) for kernel in kernels])

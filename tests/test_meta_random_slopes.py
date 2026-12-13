@@ -41,7 +41,7 @@ def _inputs():
     return y, v, study, centre, site, np.column_stack((time, dose, between))
 
 
-def _fit(case, *, constraints=None, profile=False):
+def _fit(case, *, constraints=None, profile=False, sparse=False):
     y, v, study, centre, site, x = _inputs()
     terms = {"study": MetaRandomSlopeTerm(study, x[:, 0])}
     scalar, fixed = None, None
@@ -62,12 +62,15 @@ def _fit(case, *, constraints=None, profile=False):
     return meta_random_slopes(
         y, v, terms, moderators=x, random_intercepts=scalar, fixed_variances=fixed,
         method=case["method"], test=case["test"], dfs=case["dfs"],
-        confidence_level=.9 if constraints is not None else .95, profile=profile,
+        confidence_level=.9 if constraints is not None else .95, profile=profile, sparse=sparse,
     )
 
 
-def _check(case, expected):
-    result = _fit(case)
+def _check(case, expected, *, sparse=False):
+    from scipy.sparse import issparse
+
+    result = _fit(case, sparse=sparse)
+    assert issparse(result.fit.marginal_covariance) == sparse
     assert result.random_covariances.keys() == expected["covariances"].keys()
     for name, covariance in result.random_covariances.items():
         reference = expected["covariances"][name]
@@ -93,8 +96,9 @@ def _check(case, expected):
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case["id"])
-def test_random_slopes_match_r_snapshot(case):
-    _check(case, EXPECTED[case["id"]])
+@pytest.mark.parametrize("sparse", [False, True])
+def test_random_slopes_match_r_snapshot(case, sparse):
+    _check(case, EXPECTED[case["id"]], sparse=sparse)
 
 
 @pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="live R parity is opt-in")
@@ -106,9 +110,10 @@ def test_random_slopes_match_live_r():
     expected = json.loads(run.stdout)["results"]
     for case in CASES:
         _check(case, expected[case["id"]])
+        _check(case, expected[case["id"]], sparse=True)
 
 
-def _check_profiles(case, reference):
+def _check_profiles(case, reference, sparse=False):
     constraints = PROFILE_CASES[case["id"]]
     parameters = {
         "tau2": ("study", "variance"), "rho": ("study", "correlation"),
@@ -121,7 +126,7 @@ def _check_profiles(case, reference):
         key = kind, int(index) - 1
         targets.setdefault(name, []).append(key)
         intervals[name, key] = entry
-    result = _fit(case, constraints=constraints, profile=targets)
+    result = _fit(case, constraints=constraints, profile=targets, sparse=sparse)
     for field, name in (("first", "study"), ("second", "centre")):
         if name in result.random_covariances:
             np.testing.assert_allclose(result.random_covariances[name], reference[field], atol=2e-6, rtol=0)
@@ -151,9 +156,9 @@ def test_partial_slope_constraints_and_profiles_match_live_r():
             _check_profiles(case, expected[case["id"]])
 
 
-def _check_influence(case, reference):
+def _check_influence(case, reference, sparse=False):
     _, _, _, _, site, _ = _inputs()
-    result = meta_influence(_fit(case).fit, cluster=site)
+    result = meta_influence(_fit(case, sparse=sparse).fit, cluster=site)
     assert result.labels == tuple(reference["labels"])
     assert not result.failed_cases
     checks = {
@@ -269,3 +274,14 @@ def test_fixed_random_slope_covariance_allows_estimation_of_scalar_terms():
     np.testing.assert_array_equal(fit.random_covariances["study"], g)
     np.testing.assert_allclose(fit.fit.coefficients, ordinary.coefficients, atol=1e-11)
     np.testing.assert_allclose(fit.fit.marginal_covariance, ordinary.marginal_covariance, atol=1e-11)
+
+@pytest.mark.parametrize("case", [case for case in CASES if case["id"] in PROFILE_CASES],
+                         ids=lambda case: case["id"])
+def test_sparse_slope_profiles_match_recorded_r(case):
+    _check_profiles(case, PROFILE_EXPECTED[case["id"]], sparse=True)
+
+
+@pytest.mark.parametrize("case", [case for case in CASES if case["id"] in INFLUENCE_EXPECTED],
+                         ids=lambda case: case["id"])
+def test_sparse_slope_deletions_match_recorded_r(case):
+    _check_influence(case, INFLUENCE_EXPECTED[case["id"]], sparse=True)

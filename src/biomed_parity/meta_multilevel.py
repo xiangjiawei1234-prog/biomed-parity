@@ -357,6 +357,11 @@ def _variance_objective_base(y, sampling, x_scaled, method):
 
 
 def _variance_objective(y, sampling, components, x_scaled, method):
+    if issparse(sampling):
+        from ._meta_sparse import SparseVarianceObjective
+
+        objective = SparseVarianceObjective(y, sampling, components, x_scaled, method)
+        return objective, objective.scale
     base, scale, projection = _variance_objective_base(y, sampling, x_scaled, method)
     return base.with_components(components, projection), scale
 
@@ -392,6 +397,21 @@ def _random_component_inputs(size, random_intercepts, covariance_components, fix
                 raise ValueError("fixed variances must be finite and nonnegative")
             fixed[i] = value
     return names, groups, extra, fixed
+
+
+def _structured_inputs(size, sampling, intercepts, kernels, fixed, sparse):
+    if not isinstance(sparse, (bool, np.bool_)):
+        raise ValueError("sparse must be Boolean")
+    if sparse or issparse(sampling) or any(issparse(x) for x in (kernels or {}).values()):
+        from ._meta_sparse import sparse_covariance, sparse_group_kernel
+
+        sampling = sparse_covariance(sampling, size, "sampling_covariance", vector=True)
+        names, groups, extra, fixed = _random_component_inputs(size, intercepts, kernels, fixed)
+        components = [sparse_group_kernel(code) for code in groups.values()]
+        components.extend(sparse_covariance(x, size, name) for name, x in extra.items())
+        return sampling, names, groups, tuple(components), fixed
+    sampling = _covariance(sampling, size, "sampling_covariance", vector=True)
+    return (sampling, *_random_components(size, intercepts, kernels, fixed))
 
 
 def _random_components(size, random_intercepts, covariance_components, fixed_variances):
@@ -547,7 +567,7 @@ def meta_multilevel(
     except np.linalg.LinAlgError as exc:
         raise ValueError("fitted marginal covariance must be positive definite") from exc
     beta = beta_scaled * np.sqrt(scale) / column_scale
-    residual = y - design @ beta
+    residual = y - np.einsum("ij,j->i", design, beta)
     if test in ("knha", "adhoc"):
         adjustment = 0.0 if rss <= np.finfo(float).eps else rss / (size - count)
         covariance *= max(1.0, adjustment) if test == "adhoc" else adjustment

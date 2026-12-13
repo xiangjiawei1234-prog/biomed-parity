@@ -359,7 +359,17 @@ def _fit_structured_covariances(
             tangent.append(np.einsum("ij,jkl->ikl", derivative[:, model.rows, model.cols], kernels[span]))
         return np.concatenate((*tangent, kernels[n_cells:][free]))
 
-    if check_identifiability:
+    if check_identifiability and isinstance(components, tuple):
+        # Combine sparse kernels only for estimable directions on the
+        # constrained covariance surface. Avoid dense REML projection.
+        tangent = []
+        for model, span in zip(models, covariance_slices, strict=True):
+            _, derivative = model.evaluate(model.start(.7, .35))
+            for coefficients in derivative[:, model.rows, model.cols]:
+                tangent.append(sum(a * k for a, k in zip(coefficients, components[span], strict=True)))
+        tangent.extend(k for k, active in zip(components[n_cells:], free, strict=True) if active)
+        objective.require_estimable_kernels(tangent)
+    elif check_identifiability:
         observed = tangent_kernels(components)
         projected = tangent_kernels(objective.components)
         for probe in ((.55, .32, .8) if spatial else (.55,)):

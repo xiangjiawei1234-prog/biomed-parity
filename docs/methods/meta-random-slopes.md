@@ -46,3 +46,20 @@ print(result.fit.inference.confidence_intervals)
 R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 .venv/bin/python -m pytest -q -W error \
     tests/test_meta_random_slopes.py tests/test_meta_slope_parameter_groups.py
 ```
+
+## 稀疏拟合
+
+`meta_random_slopes(..., sparse=True)` 可在 ML 和 REML 中使用稀疏矩阵。传入 SciPy 稀疏抽样协方差或额外协方差核也会启用该路径。组内任意两个效应量之间的协方差由两行随机设计和该组的随机系数协方差计算。组外元素无需分配。随机系数自身的低维协方差仍返回普通数组，`result.fit.marginal_covariance` 返回 SciPy 稀疏矩阵。
+
+```python
+from biomed_parity.meta_random_slopes import MetaRandomSlopeTerm, meta_random_slopes
+
+result = meta_random_slopes(
+    effects, sampling_variances, {"study": MetaRandomSlopeTerm(study, followup)},
+    moderators=followup, sparse=True,
+)
+```
+
+剖面似然每次重拟合时保留稀疏计算。删除诊断在剩余记录上重新估计参数，并按原始分组恢复协方差。大组或强交叉结构仍可能生成很多非零元素，稀疏分解的中间矩阵也可能比输入更密集。
+
+[基准脚本](../../validation/meta_random_slopes/benchmark.py) 生成 3,000 个独立组，每组 4 条记录，核对模拟参数和稀疏存储规模。该场景的性能不能直接外推到单个大组。
