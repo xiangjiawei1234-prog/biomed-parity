@@ -31,9 +31,9 @@ print(result.trial.accrual_rates)
 - 得分的均值和协方差与入组量成比例，标准化备择均值与入组量的平方根成比例。用固定的观察期和边界求解累计疗效概率达到 `1 - beta` 的最小入组倍数。至少一项受监测的漂移须为正。支持同一期不同组件的漂移符号相反，也支持各期之间变号。两条停止边界均为无穷且方向相反的期次可完全跳过。
 - `sample_size` 是末次分析时已入组的人数。末次分析早于入组结束时，`information.planned_enrollment` 仍表示全计划入组量。分层、分段与两臂脱落的相对结构保留。可在 `information` 查看同一方案的逐期计数和得分矩。
 - 默认 `convention="separate"` 使用两种假设各自的得分协方差。`convention="gsdesign2"` 使用 gsDesign2 1.2.0 的共享相关及早期漂移换算。
-- `enrollment_multiple` 要求末次分析前的总入组量为指定的分配倍数。`planned_enrollment` 给出最先达到目标的整数方案。漂移变号时直接检查整数格点。用相同的固定日历重新预测事件、得分协方差及越界概率。按事件进度或信息量调整分析时间仍待对照。
+- `enrollment_multiple` 要求末次分析前的总入组量为指定的分配倍数。`planned_enrollment` 给出最先达到目标的整数方案。固定边界且漂移变号时直接检查整数格点。用相同的固定日历重新预测事件、得分协方差及越界概率。按事件进度或信息量调整分析时间仍待对照。
 
-`FutilitySpending(..., hypothesis="null")` 可以在入组反算中自动校准无效界。固定日历下，共同入组倍数保留零假设的相关矩阵和花费分数，所得边界可以直接用于搜索。备择花费下界会随规模变化，这一反算尚待验证。 [把握度与无效花费](group-sequential-maxcombo.md#效能与停止规则)
+`FutilitySpending(..., hypothesis="null")` 可以在入组反算中自动校准无效界。固定日历下，共同入组倍数保留零假设的相关矩阵和花费分数，所得边界可以直接用于搜索。备择假设花费时，每个候选规模都更新备择均值和无效界。若采用约束性无效停止且未预先指定疗效界，后续疗效界同步重算。末期无效判断不改变此前的疗效越界概率，搜索时省略此项，返回结果时按最终规模完整计算。 [把握度与无效花费](group-sequential-maxcombo.md#效能与停止规则)
 
 漂移变号的搜索利用固定边界下疗效概率对各得分均值的单调性。对每段入组规模分别提高所有组件的均值到各自可能最大值，用最大统计量的越界概率估计该段可达到的上界。连续搜索及可行性判定的精度取决于多元正态积分的 `integration_tolerance` 和 `max_points`。目标非常接近峰值时，可以收紧容差并增加积分点数。
 
@@ -50,3 +50,9 @@ R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 \
   BIOMED_WLR_REFERENCE_LIB="$PWD/.r-lib/wlr-reference" \
   .venv/bin/python -m pytest -q -W error tests/test_group_sequential_maxcombo_design.py
 ```
+
+## 随规模变化的无效界
+
+`FutilitySpending(.16, hypothesis="alternative", parameter=-1, timing=[.4, 1])` 可传给两期设计。程序按入组倍数的平方根调整均值，扩大搜索区间直至目标被夹住，再求根。整批设计先把该根对应的规模向上取整，再重新计算实际把握度和上下界。与固定边界路径不同，若动态设计存在多个根或局部峰值，此算法不能保证全局最小规模。应复核返回的把握度。
+
+在每期启用不同组件的独立 R 对照中，目标把握度 70%，非约束性和约束性方案的连续入组倍数分别约为 1.41003 和 1.39084，按 10 人一批均需 260 人。另在早期不利、后期有利的单组件方案中以一维条件正态积分独立核对。早期尚未完成入组时，MaxCombo 默认用标准化得分，加权 log-rank 的备择均值另含当期入组占计划入组的比例，参考计算分别处理。[R 对照](../../validation/group_sequential_maxcombo/futility.R)

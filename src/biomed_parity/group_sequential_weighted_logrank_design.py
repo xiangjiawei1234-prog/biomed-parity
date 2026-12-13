@@ -87,9 +87,7 @@ def _accrual_multiplier(
     direction = drift / maximum
     baseline_enrollment = information.counts.total_enrollment[-1]
 
-    if np.any(drift < 0):
-        if recalibrate is not None:
-            raise ValueError("alternative futility spending requires nonnegative drift at all active analyses")
+    if recalibrate is None and np.any(drift < 0):
 
         def fixed_power(shift):
             adjusted_lower = np.subtract(lower, shift, out=lower.copy(), where=np.isfinite(lower))
@@ -163,7 +161,7 @@ def weighted_logrank_design(
 
     At least one efficacy analysis must have positive drift. With fixed
     boundaries, nonmonotone power is searched for its earliest crossing.
-    Alternative-based futility spending requires nonnegative drift.
+    Alternative spending recalibrates the boundaries at each trial size.
     With an enrollment_multiple, select the first feasible integer multiple.
     """
     _validate_enrollment_multiple(enrollment_multiple)

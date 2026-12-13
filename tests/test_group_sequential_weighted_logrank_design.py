@@ -194,10 +194,11 @@ def test_initial_harm_with_or_without_early_efficacy_monitoring():
     trial = SurvivalTrial(control_hazards=[0.06, 0.09], hazard_durations=[4])
     monitored = weighted_logrank_design(trial, analysis_times=[3, 30], hazard_ratios=[1.15, 0.56])
     assert monitored.power == pytest.approx(0.9, abs=1e-11)
-    with pytest.raises(ValueError, match="nonnegative drift"):
-        weighted_logrank_design(
-            trial, analysis_times=[3, 30], hazard_ratios=[1.15, 0.56], futility_spending=FutilitySpending(.1),
-        )
+    dynamic = weighted_logrank_design(
+        trial, analysis_times=[3, 30], hazard_ratios=[1.15, 0.56], futility_spending=FutilitySpending(.1),
+    )
+    assert dynamic.power == pytest.approx(.9, abs=1e-10)
+    assert dynamic.operating_characteristics.alternative.lower.sum() == pytest.approx(.1, abs=1e-10)
     design = weighted_logrank_design(
         trial, analysis_times=[3, 30], hazard_ratios=[1.15, 0.56], upper_boundaries=[np.inf, 2],
     )

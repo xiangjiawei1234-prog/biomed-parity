@@ -1,7 +1,7 @@
 """Enrollment and event targets for fixed-calendar MaxCombo trials."""
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 import numpy as np
@@ -13,7 +13,7 @@ from .group_sequential_maxcombo import (
     MaxComboInformation, MaxComboPower, _MaximumDistribution, _maximum_crossings,
     maxcombo_information, maxcombo_power,
 )
-from .group_sequential_spending import FutilitySpending
+from .group_sequential_spending import FutilitySpending, _testing_mask
 from .group_sequential_survival import (
     SurvivalTrial, _integer_accrual_multiplier, _scalar, _validate_enrollment_multiple, _with_accrual_scale,
 )
@@ -109,6 +109,44 @@ def _solve_scale(info, operating, target, convention, max_points, tolerance, enr
     return _integer_accrual_multiplier(multiplier, baseline_enrollment, enrollment_multiple)
 
 
+def _alternative_scale(info, options, target, multiple):
+    """Recompute alternative lower spending and any binding alpha spending."""
+    # The final lower crossing follows final efficacy. It cannot affect
+    # power and its integral need only be computed in the returned design.
+    mask = _testing_mask(options["test_futility"], len(info.analysis_times), "test_futility").copy()
+    mask[-1] = False
+    search = dict(options, test_futility=mask)
+    initial = maxcombo_power(replace(info, mean_score=np.zeros_like(info.mean_score)), **search)
+    if not options["binding"]:
+        search["upper_boundaries"] = initial.upper_boundaries
+    look, _ = np.nonzero(info.active)
+    largest = np.max(info.drift[np.isfinite(initial.upper_boundaries[look])], initial=0.)
+    if largest <= 0:
+        raise ValueError("sample-size search requires positive drift at a monitored analysis")
+    base = info.counts.total_enrollment[-1]
+
+    def gap(strength):
+        # Multiplying the score mean alone gives the same standardized
+        # Gaussian shifts as multiplying all event moments by strength².
+        shifted = replace(info, mean_score=info.mean_score * (strength / largest))
+        return maxcombo_power(shifted, **search).power - target
+
+    if initial.power >= target:
+        raise ValueError("target power must exceed the efficacy probability at zero drift")
+    low, high = 0., 1.
+    for _ in range(80):
+        if gap(high) >= 0:
+            break
+        low, high = high, 2 * high
+    else:
+        raise ValueError("the stopping boundaries cannot attain the target power")
+    root = brentq(gap, low, high, xtol=max(1e-8, options["integration_tolerance"]))
+    multiplier = (root / largest) ** 2
+    if not np.isfinite(multiplier) or multiplier <= 0:
+        raise ValueError("the required accrual multiplier is outside the representable range")
+    return _integer_accrual_multiplier(multiplier, base, multiple)
+
+
 def maxcombo_design(
     trial: SurvivalTrial,
     weights: Iterable[FlemingHarringtonWeight],
@@ -139,17 +177,15 @@ def maxcombo_design(
     boundaries for the first feasible enrollment. With an enrollment_multiple,
     select the first feasible whole multiple and recompute the projections.
     Null futility spending has enrollment-independent boundaries and can be
-    calibrated before the search.
+    calibrated before the search. Alternative spending is recalibrated
+    at every candidate enrollment and after rounding.
     """
     _validate_enrollment_multiple(enrollment_multiple)
     beta = _scalar(beta, "beta", positive=True)
     target = 1 - beta
     if not 0 < target < 1:
         raise ValueError("beta must be in (0, 1) and yield a representable target power")
-    if futility_spending is not None and (
-        not isinstance(futility_spending, FutilitySpending) or futility_spending.hypothesis != "null"
-    ):
-        raise ValueError("sample-size search requires null futility spending for enrollment-independent boundaries")
+    dynamic = isinstance(futility_spending, FutilitySpending) and futility_spending.hypothesis == "alternative"
     baseline = maxcombo_information(
         trial, weights, analysis_times=analysis_times, hazard_ratios=hazard_ratios, active=active,
     )
@@ -158,18 +194,23 @@ def maxcombo_design(
         futility_spending=futility_spending, test_futility=test_futility,
         binding=binding, convention=convention, max_points=max_points, integration_tolerance=integration_tolerance,
     )
-    operating = maxcombo_power(
-        baseline, upper_boundaries=upper_boundaries, alpha=alpha, spending=spending, parameter=parameter,
-        **power_options,
-    )
-    multiplier, enrollment = _solve_scale(
-        baseline, operating, target, convention, max_points, integration_tolerance, enrollment_multiple,
-    )
+    if dynamic:
+        power_options.update(upper_boundaries=upper_boundaries, alpha=alpha, spending=spending, parameter=parameter)
+        multiplier, enrollment = _alternative_scale(baseline, power_options, target, enrollment_multiple)
+    else:
+        operating = maxcombo_power(
+            baseline, upper_boundaries=upper_boundaries, alpha=alpha, spending=spending, parameter=parameter,
+            **power_options,
+        )
+        multiplier, enrollment = _solve_scale(
+            baseline, operating, target, convention, max_points, integration_tolerance, enrollment_multiple,
+        )
+        power_options["upper_boundaries"] = operating.upper_boundaries
     with np.errstate(over="ignore", under="ignore"):
         scaled_trial = _with_accrual_scale(trial, multiplier)
     information = maxcombo_information(
         scaled_trial, baseline.weights, analysis_times=baseline.analysis_times,
         hazard_ratios=hazard_ratios, active=baseline.active,
     )
-    achieved = maxcombo_power(information, upper_boundaries=operating.upper_boundaries, **power_options)
+    achieved = maxcombo_power(information, **power_options)
     return MaxComboDesign(scaled_trial, multiplier, information, achieved, target, enrollment)

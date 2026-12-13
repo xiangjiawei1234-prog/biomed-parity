@@ -135,6 +135,7 @@ def test_maxcombo_against_live_r():
     for case in expected["cases"]:
         _check_futility_case(case)
     _check_package_futility(expected["package"])
+    _check_recalibrated_mixed(expected)
 
 
 def _futility_projection():
@@ -227,3 +228,23 @@ def test_an_empty_look_is_rejected():
         maxcombo_information(
             SurvivalTrial(), [FlemingHarringtonWeight()], analysis_times=[12.], active=[[False]],
         )
+
+def _check_recalibrated_mixed(data):
+    from biomed_parity.group_sequential_weighted_logrank_design import weighted_logrank_design
+
+    trial, weights, _, _ = _futility_projection()
+    options = dict(analysis_times=[3, 26], hazard_ratios=[1.15, .56], beta=.30,
+                   upper_boundaries=[3.1, 2.3], futility_spending=FutilitySpending(.16, parameter=-1, timing=[.4, 1]))
+    for design, extra in ((weighted_logrank_design, dict(information_scale="separate")),
+                          (maxcombo_design, dict(weights=weights[:1]))):
+        reference = data["mixed_wlr" if design is weighted_logrank_design else "mixed"]
+        continuous = design(trial, **options, **extra)
+        assert continuous.accrual_multiplier == pytest.approx(reference["multiplier"], abs=2e-6, rel=0)
+        rounded = design(trial, enrollment_multiple=10, **options, **extra)
+        assert rounded.planned_enrollment == reference["enrollment"]
+        assert rounded.power == pytest.approx(reference["power"], abs=1e-6, rel=0)
+        assert rounded.operating_characteristics.lower_boundaries[0] == pytest.approx(reference["lower"], abs=1e-6)
+
+
+def test_alternative_futility_recalibrates_after_early_harm():
+    _check_recalibrated_mixed(json.loads((REFERENCE / "futility-expected.json").read_text()))
