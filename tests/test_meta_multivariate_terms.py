@@ -43,20 +43,21 @@ def _inputs(case):
     return sampling, moderators, terms, endpoint, visit, region
 
 
-def _fit_case(case, reference, *, profile=False):
+def _fit_case(case, reference, *, profile=False, sparse=False):
     sampling, moderators, terms, _, _, region = _inputs(case)
     return meta_multivariate_terms(
         reference["effects"], sampling, terms, moderators=moderators, method=case["method"],
-        test="t", dfs="contain", confidence_level=.9, profile=profile,
+        test="t", dfs="contain", confidence_level=.9, profile=profile, sparse=sparse,
         random_intercepts={"region": region} if case.get("extra") else None,
         fixed_variances={"region": .27} if case.get("extra") else None,
     )
 
 
-def _check(case, reference):
-    result = _fit_case(case, reference)
+def _check(case, reference, sparse=False):
+    result = _fit_case(case, reference, sparse=sparse)
     sampling, _, terms, endpoint, visit, region = _inputs(case)
     fit = result.fit
+    marginal = fit.marginal_covariance.toarray() if sparse else fit.marginal_covariance
     covariances = result.random_covariances
     assert result.structures == dict(zip(terms, case["structures"], strict=True))
     assert result.outcome_levels == {name: term.outcome_levels for name, term in terms.items()}
@@ -67,7 +68,7 @@ def _check(case, reference):
         "confidence_intervals": fit.inference.confidence_intervals,
         "dfs": fit.inference.degrees_of_freedom, "likelihood": fit.log_likelihood,
         "omnibus": fit.omnibus.statistic, "qe": fit.heterogeneity.statistic,
-        "marginal_entries": fit.marginal_covariance[rows, cols],
+        "marginal_entries": marginal[rows, cols],
     }
     for key, actual in checks.items():
         np.testing.assert_allclose(actual, reference[key], rtol=8e-6, atol=7e-7, err_msg=key)
@@ -77,12 +78,13 @@ def _check(case, reference):
     if case.get("extra"):
         assert fit.variance_components == {"region": .27}
         sampling += .27 * (region[:, None] == region)
-    np.testing.assert_allclose(fit.marginal_covariance, sampling, rtol=1e-13, atol=1e-13)
+    np.testing.assert_allclose(marginal, sampling, rtol=1e-13, atol=1e-13)
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case["id"])
 def test_joint_outcome_covariances_match_r_snapshots(case):
     _check(case, EXPECTED["results"][case["id"]])
+    _check(case, EXPECTED["results"][case["id"]], sparse=True)
 
 
 @pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="live R parity is opt-in")
@@ -96,7 +98,7 @@ def test_joint_outcome_covariances_match_live_r():
         _check(case, results[case["id"]])
 
 
-def _check_profile(case, reference):
+def _check_profile(case, reference, sparse=False):
     parameters = {
         "tau2": ("endpoint", "variance"), "rho": ("endpoint", "correlation"),
         "gamma2": ("visit", "variance"), "phi": ("visit", "correlation"),
@@ -108,7 +110,7 @@ def _check_profile(case, reference):
         target = kind, int(index) - 1
         selected.setdefault(name, []).append(target)
         comparisons.append((name, target, item))
-    result = _fit_case(case, EXPECTED["results"][case["id"]], profile=selected)
+    result = _fit_case(case, EXPECTED["results"][case["id"]], profile=selected, sparse=sparse)
     assert result.fit.variance_intervals == {}
     assert {name: set(entries) for name, entries in result.parameter_intervals.items()} == {
         name: set(entries) for name, entries in selected.items()
@@ -124,6 +126,7 @@ def _check_profile(case, reference):
                          ids=lambda case: case["id"])
 def test_joint_outcome_profile_intervals_match_r_snapshots(case):
     _check_profile(case, PROFILE_EXPECTED["results"][case["id"]])
+    _check_profile(case, PROFILE_EXPECTED["results"][case["id"]], sparse=True)
 
 
 @pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="live R parity is opt-in")
@@ -173,17 +176,17 @@ def test_correlation_profile_stops_at_the_local_crossing():
     assert (interval.lower, interval.upper) == pytest.approx(sorted((sign, sign * threshold)), abs=2e-9)
 
 
-def _influence_case(case):
+def _influence_case(case, sparse=False):
     case_id = case["id"]
     _, _, terms, endpoint, visit, _ = _inputs(case)
     groups = {
         "fold": terms["endpoint"].studies % 4, "endpoint": endpoint, "visit": visit,
     }[INFLUENCE_TARGETS[case_id]]
-    return meta_influence(_fit_case(case, EXPECTED["results"][case_id]).fit, cluster=groups)
+    return meta_influence(_fit_case(case, EXPECTED["results"][case_id], sparse=sparse).fit, cluster=groups)
 
 
-def _check_influence(case, reference):
-    result = _influence_case(case)
+def _check_influence(case, reference, sparse=False):
+    result = _influence_case(case, sparse=sparse)
     assert not result.failed_cases
     assert result.labels == tuple(reference["labels"])
     comparison = {
@@ -204,6 +207,7 @@ def _check_influence(case, reference):
                          ids=lambda case: case["id"])
 def test_joint_outcome_deletions_match_r_snapshots(case):
     _check_influence(case, INFLUENCE_EXPECTED["results"][case["id"]])
+    _check_influence(case, INFLUENCE_EXPECTED["results"][case["id"]], sparse=True)
 
 
 @pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="live R parity is opt-in")

@@ -30,7 +30,7 @@ def _inputs():
     return study, endpoint, centre, dose, x, sampling
 
 
-def _check(case, expected):
+def _check(case, expected, sparse=False):
     study, endpoint, centre, dose, x, sampling = _inputs()
     known = [[.58, .21], [.21, .37]] if case.get("known") else None
     outcome = MetaOutcomeTerm(study, endpoint, case["outcomes"], (1, 2, 3),
@@ -39,7 +39,7 @@ def _check(case, expected):
         centre, dose, case["slopes"], covariance=known, correlations=-.2 if case.get("partial") else None,
     )
     fit = meta_multivariate_terms(
-        expected["effects"], sampling, {"endpoint": outcome}, random_slopes={"centre": slope},
+        expected["effects"], sampling, {"endpoint": outcome}, sparse=sparse, random_slopes={"centre": slope},
         moderators=x, method=case["method"], test="t", dfs="contain", confidence_level=.9,
         profile={"centre": [("variance", 1)]} if case.get("profile") else False,
     )
@@ -61,7 +61,8 @@ def _check(case, expected):
         sampling + left[rows[:, None], rows] * (study[:, None] == study)
         + np.einsum("ij,jk,lk->il", z, right, z) * (centre[:, None] == centre)
     )
-    np.testing.assert_allclose(fit.fit.marginal_covariance, reconstructed, atol=5e-14, rtol=5e-14)
+    marginal = fit.fit.marginal_covariance.toarray() if sparse else fit.fit.marginal_covariance
+    np.testing.assert_allclose(marginal, reconstructed, atol=5e-14, rtol=5e-14)
     if case.get("profile"):
         interval = fit.parameter_intervals["centre"]["variance", 1]
         np.testing.assert_allclose([interval.estimate, interval.lower, interval.upper],
@@ -93,8 +94,9 @@ def _check(case, expected):
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case["id"])
-def test_outcomes_and_slopes_match_r_snapshots(case):
-    _check(case, EXPECTED[case["id"]])
+@pytest.mark.parametrize("sparse", [True, False])
+def test_outcomes_and_slopes_match_r_snapshots(case, sparse):
+    _check(case, EXPECTED[case["id"]], sparse=sparse)
 
 
 @pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="live R parity is opt-in")

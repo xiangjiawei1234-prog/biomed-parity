@@ -47,7 +47,7 @@ def _inputs(case):
     return y, V, study, np.asarray(levels)[outcome], levels, X
 
 
-def _check(case, reference):
+def _check(case, reference, sparse=False):
     y, V, study, endpoint, levels, X = _inputs(case)
     site = 3 * study % 7
     groups = {"site": site} if "extra" in case else None
@@ -57,11 +57,12 @@ def _check(case, reference):
         method=case["method"], test=case["test"], dfs=case.get("dfs", "residual"),
         moderators=X, intercept=False,
         random_intercepts=groups, fixed_variances=fixed,
-        tested_coefficients=[3], confidence_level=0.9,
+        tested_coefficients=[3], confidence_level=0.9, sparse=sparse,
     )
     assert result.outcome_levels == tuple(reference["levels"])
     assert result.structure == case["structure"]
     fit = result.fit
+    marginal = fit.marginal_covariance.toarray() if sparse else fit.marginal_covariance
     for name, actual in {
         "random_covariance": result.random_covariance,
         "coefficients": fit.coefficients,
@@ -85,7 +86,7 @@ def _check(case, reference):
         np.testing.assert_allclose(fit.variance_components["site"], reference["site_variance"],
                                    rtol=2e-5, atol=2e-7)
         expected_marginal += fit.variance_components["site"] * (site[:, None] == site)
-    np.testing.assert_allclose(fit.marginal_covariance, expected_marginal, rtol=2e-14, atol=1e-16)
+    np.testing.assert_allclose(marginal, expected_marginal, rtol=2e-14, atol=1e-16)
     np.testing.assert_allclose(result.random_correlation.diagonal(), 1, atol=2e-15)
     assert np.linalg.eigvalsh(result.random_covariance)[0] >= -1e-12
 
@@ -93,6 +94,7 @@ def _check(case, reference):
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case["id"])
 def test_multivariate_meta_matches_r_snapshot(case):
     _check(case, EXPECTED["results"][case["id"]])
+    _check(case, EXPECTED["results"][case["id"]], sparse=True)
 
 
 @pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="live R parity is opt-in")
@@ -168,3 +170,18 @@ def test_additional_known_kernel_and_inestimable_study_intercept():
     ref = meta_multivariate(y, V, studies, outcomes, random_intercepts={"site": site}, **kwargs)
     np.testing.assert_array_equal(result.random_covariance, ref.random_covariance)
     assert result.fit.variance_components == ref.fit.variance_components
+
+
+def test_sparse_balanced_outcomes_keep_only_within_study_pairs():
+    from scipy.sparse import diags, issparse
+
+    studies = 4000
+    rng = np.random.default_rng(812)
+    y = rng.normal(size=3 * studies)
+    model = meta_multivariate(y, diags(np.full(len(y), .1)), np.repeat(np.arange(studies), 3),
+                              np.tile(np.arange(3), studies), structure="UN",
+                              moderators=np.tile(np.eye(3), (studies, 1)), intercept=False)
+    assert issparse(model.fit.marginal_covariance)
+    assert model.fit.marginal_covariance.nnz == studies * 9
+    expected = np.cov(y.reshape(-1, 3), rowvar=False) - np.eye(3) * .1
+    np.testing.assert_allclose(model.random_covariance, expected, atol=2e-7, rtol=0)

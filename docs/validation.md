@@ -231,6 +231,7 @@ Cox 快照 `da604d6` 完成 2,831 项实时对照，跳过 24 项绘图测试。
 | [相关效应的抽样协方差](methods/meta-covariance.md) | metafor 5.0-1 | 11 组含命名相关、重复时点、共用臂、正定修正及显式相关块 |
 | [多层模型预测](methods/meta-prediction.md) | metafor 5.0-1 | 6 组平均效应和预测区间，含逐行自由度、Bonferroni 和新观测误差 |
 | [多层模型影响诊断](methods/meta-influence.md) | metafor 5.0-1 | 4 组逐行或逐研究删除、Cook 距离、DFBETAS、残差与杠杆值 |
+| [稀疏多结局模型](methods/meta-multivariate.md#稀疏多结局模型) | metafor 及平衡 REML 解析解 | 单项与联合协方差、交叉随机斜率、区间和删除重估。12,000 行平衡设计的边际协方差有 36,000 个非零元素。两套环境各通过 215 项非实时荟萃分析与目录检查 |
 | [多结局随机效应协方差](methods/meta-multivariate.md) | metafor 5.0-1 | 12 组，共八种结构，核对随机协方差、额外随机截距、系数、似然和 Wald 推断 |
 | [多个结局随机协方差项](methods/meta-multivariate.md#联合拟合与固定参数) | metafor 5.2-1 | 6 组交叉双项，含联合估计、选择性固定方差和成对相关、全部固定与 CAR |
 | [多结局协方差参数区间](methods/meta-multivariate.md#剖面似然区间) | metafor 5.2-1 | 3 组交叉双项模型的 6 个似然比区间，含部分固定的 UN 相关与 CAR 单位时间相关 |

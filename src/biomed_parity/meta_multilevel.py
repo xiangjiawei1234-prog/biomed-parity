@@ -441,6 +441,11 @@ def _group_variance_components(names, components, fixed, variance_groups):
     membership, group_count = _variance_group_membership(names, variance_groups)
     if group_count == len(names):
         return components, fixed, membership
+    if isinstance(components, tuple):
+        merged = [None] * group_count
+        for target, kernel in zip(membership, components, strict=True):
+            merged[target] = kernel if merged[target] is None else merged[target] + kernel
+        return tuple(merged), _group_fixed_values(fixed, membership, group_count), membership
     merged = np.zeros((group_count, *components.shape[1:]))
     for target, kernel in zip(membership, components, strict=True):
         merged[target] += kernel
@@ -513,34 +518,19 @@ def meta_multilevel(
             raise ValueError("tested_coefficients must contain unique zero-based coefficient indices")
         tested = tested.astype(np.intp)
 
-    sparse = sparse or issparse(sampling_covariance) or any(issparse(value) for value in (covariance_components or {}).values())
+    sampling, names, groups, individual_components, individual_fixed = _structured_inputs(
+        size, sampling_covariance, random_intercepts, covariance_components, fixed_variances, sparse,
+    )
+    sparse = issparse(sampling)
+    components, fixed, membership = _group_variance_components(
+        names, individual_components, individual_fixed, variance_groups,
+    )
+    objective, scale = _variance_objective(y, sampling, components, x_scaled, method)
     if sparse:
-        from ._meta_sparse import SparseVarianceObjective, _sparse_factor, sparse_covariance, sparse_gls, sparse_group_kernel
+        from ._meta_sparse import _sparse_factor, sparse_gls
 
-        sampling = sparse_covariance(sampling_covariance, size, "sampling_covariance", vector=True)
-        names, groups, extra, individual_fixed = _random_component_inputs(
-            size, random_intercepts, covariance_components, fixed_variances,
-        )
-        individual_components = [sparse_group_kernel(code) for code in groups.values()]
-        individual_components.extend(sparse_covariance(value, size, name) for name, value in extra.items())
-        membership, group_count = _variance_group_membership(names, variance_groups)
-        merged = [None] * group_count
-        for index, kernel in zip(membership, individual_components, strict=True):
-            merged[index] = kernel if merged[index] is None else merged[index] + kernel
-        components = tuple(merged)
-        fixed = _group_fixed_values(individual_fixed, membership, group_count)
-        objective = SparseVarianceObjective(y, sampling, components, x_scaled, method)
-        scale = objective.scale
         objective.require_estimable(fixed)
     else:
-        sampling = _covariance(sampling_covariance, size, "sampling_covariance", vector=True)
-        names, groups, individual_components, individual_fixed = _random_components(
-            size, random_intercepts, covariance_components, fixed_variances,
-        )
-        components, fixed, membership = _group_variance_components(
-            names, individual_components, individual_fixed, variance_groups,
-        )
-        objective, scale = _variance_objective(y, sampling, components, x_scaled, method)
         free = np.isnan(fixed)
         _require_estimable(objective.components[free], components[free])
     y_scaled = y / np.sqrt(scale)
@@ -598,7 +588,7 @@ def meta_multilevel(
     log_likelihood = -nll - 0.5 * likelihood_size * (np.log(2 * np.pi) + np.log(scale))
     diagonals = (np.array([kernel.diagonal() for kernel in components]).reshape(-1, size) if sparse
                  else np.diagonal(components, axis1=1, axis2=2))
-    random_variance = (fitted * scale) @ diagonals
+    random_variance = np.einsum("i,ij->j", fitted * scale, diagonals)
     fit_inputs = _MetaFitInputs(
         sampling, groups,
         {name: individual_components[i].copy() for i, name in enumerate(names) if name not in groups},

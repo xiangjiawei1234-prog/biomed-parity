@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Literal
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 from scipy.optimize import minimize
+from scipy.sparse import csc_matrix, issparse
 
 from ._meta_outcome_constraints import constrain_outcome_structure, outcome_fixed_parameters, outcome_parameter_groups
 from ._meta_outcome_profiles import (
@@ -16,8 +17,8 @@ from ._meta_outcome_profiles import (
 )
 from ._meta_spatial_joint import _JointSpatial, joint_spatial_intervals
 from .meta_multilevel import (
-    Array, MetaMultilevelResult, _codes, _covariance, _degrees_of_freedom, _design_matrix, _group_variance_components, _real_array,
-    _random_components, _require_estimable, _variance_objective_base, meta_multilevel,
+    Array, MetaMultilevelResult, _codes, _degrees_of_freedom, _design_matrix, _group_variance_components, _real_array,
+    _structured_inputs, _require_estimable, _variance_objective, _variance_objective_base, meta_multilevel,
 )
 from .meta_spatial import MetaSpatialParameters, MetaSpatialTerm
 
@@ -66,8 +67,37 @@ class _OutcomeLayout:
     outcomes: NDArray[np.intp]
     levels: tuple[str | Real, ...]
 
+    sparse: bool = False
+
     def within(self):
+        if self.sparse:
+            from ._meta_sparse import sparse_group_kernel
+
+            return sparse_group_kernel(self.studies).tocoo()
         return self.studies[:, None] == self.studies
+
+    def kernel(self, covariance):
+        mask = self.within()
+        if not self.sparse:
+            return mask * covariance[self.outcomes[:, None], self.outcomes]
+        values = covariance[self.outcomes[mask.row], self.outcomes[mask.col]]
+        return csc_matrix((values, (mask.row, mask.col)), shape=mask.shape)
+
+    def components(self, mask, model):
+        if self.sparse:
+            # Assign only within-study pairs to lower-triangle covariance cells.
+            r, c = mask.row, mask.col
+            high = np.maximum(self.outcomes[r], self.outcomes[c])
+            low = np.minimum(self.outcomes[r], self.outcomes[c])
+            cells = high * (high + 1) // 2 + low
+            order = np.argsort(cells, kind="stable")
+            counts = np.bincount(cells, minlength=len(model.rows))
+            return tuple(csc_matrix((np.ones(len(ix)), (r[ix], c[ix])), shape=mask.shape)
+                         for ix in np.split(order, np.cumsum(counts)[:-1]))
+        high = np.maximum(self.outcomes[:, None], self.outcomes)
+        low = np.minimum(self.outcomes[:, None], self.outcomes)
+        return (mask & (high[None] == model.rows[:, None, None])
+                & (low[None] == model.cols[:, None, None])).astype(float)
 
 
 @dataclass(frozen=True)
@@ -106,7 +136,7 @@ class _OutcomeRefit:
             confidence_level=fit.confidence_level, tested_coefficients=fit._tested,
         )
         kernels = {
-            name: layout.within() * model.random_covariances[name][layout.outcomes[:, None], layout.outcomes]
+            name: layout.kernel(model.random_covariances[name])
             for name, layout in self.layouts.items()
         }
         covariances = model.random_covariances
@@ -210,14 +240,15 @@ class _Structure:
                 with np.errstate(over="ignore"):
                     distances = np.abs(times[:, None] - times)
                     self.car_distances = distances
-                    observed = distances[outcome[:, None], outcome][within_study]
+                    r, c = within_study.nonzero()
+                    observed = distances[outcome[r], outcome[c]]
                     positive = observed[observed > 0]
                     self.car_unit = np.min(positive) if len(positive) else 1.0
                     self.lags = distances / self.car_unit
                 if not np.isfinite(self.lags).all():
                     raise ValueError("CAR outcome times exceed the supported numerical range")
                 self.observed_lags = np.zeros_like(self.lags, dtype=bool)
-                rows, cols = np.nonzero(within_study)
+                rows, cols = within_study.nonzero()
                 self.observed_lags[outcome[rows], outcome[cols]] = True
         self.scale_count = 1 if self.common_scale else size
         if self.structure == "UN":
@@ -468,6 +499,7 @@ def meta_multivariate(
     confidence_level: float = 0.95,
     tested_coefficients: ArrayLike | None = None,
     profile: bool | Sequence[OutcomeParameter] = False,
+    sparse: bool = False,
 ) -> MetaMultivariateResult:
     """Fit one correlated outcome random-effect term within independent studies.
 
@@ -496,7 +528,7 @@ def meta_multivariate(
         covariance_components=covariance_components, fixed_variances=fixed_variances, variance_groups=variance_groups,
         method=method,
         test=test, dfs=dfs, confidence_level=confidence_level, tested_coefficients=tested_coefficients,
-        profile=selected,
+        profile=selected, sparse=sparse,
     )
     return MetaMultivariateResult(
         result.outcome_levels[term_name], structure, result.random_covariances[term_name],
@@ -524,6 +556,7 @@ def meta_multivariate_terms(
     confidence_level: float = 0.95,
     tested_coefficients: ArrayLike | None = None,
     profile: bool | Mapping[str, Sequence[JointParameter]] = False,
+    sparse: bool = False,
 ) -> MetaMultivariateTermsResult:
     """Fit independent outcome, slope and spatial terms in a shared model.
 
@@ -565,10 +598,12 @@ def meta_multivariate_terms(
         raise ValueError("provide at least one named outcome, slope, or spatial term")
     size = len(y)
     design, design_scale = _design_matrix(moderators, size, intercept)
-    sampling = _covariance(sampling_covariance, size, "sampling_covariance", vector=True)
-    names, groups, individual_extra, individual_fixed = _random_components(
-        size, random_intercepts, covariance_components, fixed_variances,
+    sampling, names, groups, individual_extra, individual_fixed = _structured_inputs(
+        size, sampling_covariance, random_intercepts, covariance_components, fixed_variances, sparse,
     )
+    sparse = issparse(sampling)
+    if sparse and spatial_terms:
+        raise ValueError("spatial terms currently require dense input")
     extra, fixed, membership = _group_variance_components(names, individual_extra, individual_fixed, variance_groups)
     if any(not isinstance(name, str) or not name or name in names for name in outcome_terms):
         raise ValueError("outcome-term names must be nonempty and unique across variance terms")
@@ -587,16 +622,10 @@ def meta_multivariate_terms(
         levels, outcome = _outcomes(
             term.outcomes, term.outcome_levels, size, allow_unused=isinstance(term, _ReducedOutcomeTerm),
         )
-        layout = _OutcomeLayout(study, outcome, levels)
+        layout = _OutcomeLayout(study, outcome, levels, sparse)
         within = layout.within()
         model = _Structure(term.structure, levels, outcome, within)
-        rows, cols = model.rows, model.cols
-        outcome_high = np.maximum(outcome[:, None], outcome)
-        outcome_low = np.minimum(outcome[:, None], outcome)
-        outcome_components.append((
-            within & (outcome_high[None, :, :] == rows[:, None, None])
-            & (outcome_low[None, :, :] == cols[:, None, None])
-        ).astype(float))
+        outcome_components.append(layout.components(within, model))
         models.append(model)
         layouts[name] = layout
         if test != "z" and isinstance(dfs, str) and dfs == "contain":
@@ -609,13 +638,13 @@ def meta_multivariate_terms(
     original_fixed = {name: float(value) for name, value in zip(names, individual_fixed, strict=True) if np.isfinite(value)}
     if random_slopes:
         from .meta_random_slopes import (
-            _SlopeRefit, _grouped_covariance, _prepare_slope_term, _slope_components, _unscale_slope_intervals,
+            _SlopeRefit, _grouped_covariance, _prepare_slope_term, _slope_components, _unscale_slope_intervals, _within_groups,
         )
 
         fitted_sampling = sampling.copy()
         for name, raw_term in random_slopes.items():
             term, z, column_scale, model, source = _prepare_slope_term(name, raw_term, size)
-            within = term.groups[:, None] == term.groups
+            within = _within_groups(term.groups, sparse)
             slope_terms[name] = term
             source_slopes[name] = source
             contained.append(term.groups)
@@ -630,11 +659,17 @@ def meta_multivariate_terms(
                 slope_designs[name] = (z, column_scale)
                 slope_models.append(model)
                 slope_components.append(_slope_components(z, within, model))
-        slope_refit = _SlopeRefit(source_slopes, slope_designs, original_fixed)
+        slope_refit = _SlopeRefit(source_slopes, slope_designs, original_fixed, sparse)
 
-    components = np.concatenate((*outcome_components, *slope_components, extra))
-    objective, scale, projection = _variance_objective_base(y, fitted_sampling, design / design_scale, method)
-    objective = objective.with_components(components, projection)
+    blocks = (*outcome_components, *slope_components, extra)
+    if sparse:
+        components = tuple(kernel for block in blocks for kernel in block)
+        objective, scale = _variance_objective(y, fitted_sampling, components, design / design_scale, method)
+        projection = None
+    else:
+        components = np.concatenate(blocks)
+        objective, scale, projection = _variance_objective_base(y, fitted_sampling, design / design_scale, method)
+        objective = objective.with_components(components, projection)
     spatial = {name: _JointSpatial(term, size, scale) for name, term in spatial_terms.items()}
     if test != "z" and isinstance(dfs, str) and dfs == "contain":
         for component in spatial.values():
@@ -658,11 +693,12 @@ def meta_multivariate_terms(
         )
         if adapted.autoregressive:
             outcome = layout.outcomes
-            within = layout.within()
+            r, c = layout.within().nonzero()
             if hasattr(adapted, "active_levels"):
                 active = adapted.active_levels[outcome]
-                within = within & active[:, None] & active
-            observed_lags = model.lags[outcome[:, None], outcome][within]
+                keep = active[r] & active[c]
+                r, c = r[keep], c[keep]
+            observed_lags = model.lags[outcome[r], outcome[c]]
             if not np.any(observed_lags % 2):
                 if not isinstance(term, _ReducedOutcomeTerm):
                     raise ValueError("the AR correlation sign is not identifiable without an observed odd lag")
@@ -686,14 +722,13 @@ def meta_multivariate_terms(
     outcome_count = len(layouts)
     for (name, layout), covariance in zip(layouts.items(), fitted[:outcome_count], strict=True):
         covariances[name] = covariance * scale
-        outcome = layout.outcomes
-        random_kernels[name] = layout.within() * covariances[name][outcome[:, None], outcome]
+        random_kernels[name] = layout.kernel(covariances[name])
     if slope_refit is not None:
         for name, covariance in zip(free_slopes, fitted[outcome_count:], strict=True):
             z, column_scale = slope_designs[name]
             code = free_slopes[name].groups
             normalized = covariance * scale
-            random_kernels[name] = _grouped_covariance(z, normalized, code[:, None] == code)
+            random_kernels[name] = _grouped_covariance(z, normalized, _within_groups(code, sparse))
             covariances[name] = normalized / column_scale[:, None] / column_scale
     spatial_parameters = {}
     for (name, component), position in zip(spatial.items(), fitted_spatial, strict=True):

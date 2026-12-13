@@ -102,10 +102,18 @@ R 4.5.3、metafor 5.0-1 的十二组人工场景覆盖八种结构、两种似�
 
 另两个 `UN` 场景核对方差与相关同时共享、固定相关传播、一个相关区间和四次联合删除。 [R 脚本](../../validation/meta_outcome_variance_groups/oracle.R) · [参考结果](../../validation/meta_outcome_variance_groups/expected.json)
 
-估计参数无法识别时会报错，包括无结构模型缺少可用于识别相关的结局对、待估离散自回归的有效观测只有偶数滞后，以及无结构结局项与同分组的自由随机截距重合。稀疏求解仍在迁移范围内。
+估计参数无法识别时会报错，包括无结构模型缺少可用于识别相关的结局对、待估离散自回归的有效观测只有偶数滞后，以及无结构结局项与同分组的自由随机截距重合。
 
 ```sh
 R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 python -m pytest -q -W error \
     tests/test_meta_multivariate.py tests/test_meta_multivariate_terms.py \
     tests/test_meta_outcomes_and_slopes.py tests/test_meta_outcome_variance_groups.py
 ```
+
+## 稀疏多结局模型
+
+`meta_multivariate` 和 `meta_multivariate_terms` 接受 `sparse=True`，也可通过 SciPy 稀疏抽样协方差或已知核自动启用。每个研究内部的效应量对按结局编号映射到随机效应协方差的下三角。不同研究的结构化随机效应不形成跨研究配对。其他交叉随机项和已知抽样协方差仍能产生跨研究关联。
+
+返回的结局协方差、相关矩阵和回归系数协方差保留小型数组，拟合对象的 `marginal_covariance` 按效应量排列，使用稀疏存储。联合模型可包含多个结局项、随机斜率和共享方差的标量核。剖面区间与删除重拟合继续使用原模型的稀疏表示。
+
+验证包括 R 固定案例的单项拟合、联合拟合、随机斜率与结局组合、区间及删除诊断。另有 4,000 项研究、每项 3 个结局的平衡设计，按样本协方差扣除已知抽样方差独立核对 REML 估计。该例的 12,000 阶边际矩阵有 36,000 个非零元素。
