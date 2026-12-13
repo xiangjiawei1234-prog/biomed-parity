@@ -255,7 +255,7 @@ Cox 快照 `da604d6` 完成 2,831 项实时对照，跳过 24 项绘图测试。
 | [样条生存的边际标准化](methods/royston-parmar-standardization.md) | flexsurv 2.3.2 | 3 组、9 个估计量组合，核对加权生存、风险、RMST、分位数、对比与 delta 区间 |
 | [样条边际标准化的参数 Bootstrap](methods/royston-parmar-bootstrap.md) | flexsurv 2.3.2、2.4.0 | 3 组、972 个逐次预测，含两种对比、标准误和 80%、90%、95% 区间 |
 | [样条相对生存回归](methods/royston-parmar-relative.md) | flexsurv 2.4.0、独立 R 似然 | 2 组拟合加 1 组固定似然，含背景风险、延迟进入、区间删失和净生存 |
-| [人群死亡率表](methods/population-mortality.md) | survival 3.8-6 | 128 个逐人逐时点组合，含年龄、历年和分层，以及区间背景死亡概率。另核验 8 组 Hakulinen 和条件队列预期生存与风险人数。两套环境各通过 62 项相关检查，含实时 R |
+| [人群死亡率表](methods/population-mortality.md) | survival 3.8-6 | 128 个逐人逐时点组合，含年龄、历年和分层，以及区间背景死亡概率。另核验 8 组 Hakulinen 和条件队列预期生存与风险人数。另测美国生命表历年校正与旧式插值的 165 个合成值和 42 个公开表值。两套环境各通过 69 项相关检查，含实时 R |
 | [相对模型的全因标准化](methods/royston-parmar-population.md) | flexsurv 2.4.0、独立 R 积分 | 2 个全因加权场景，核对四种估计量、对比、解析梯度和区间 |
 | [多原因样条预测与驻留时间](methods/royston-parmar-competing.md) | flexsurv 2.3.2、2.4.0、独立 R | 3 组及 5 地标，含多个样条链接、背景死亡率与固定系数抽样 |
 | [个体条件样条预测与区间](methods/royston-parmar-prediction.md) | flexsurv 2.3.2、2.4.0、独立 R | 114 个点估计及 1,368 个参数抽样结果，含风险、RMST 和分位数 |

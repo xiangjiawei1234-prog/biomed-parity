@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "as_of": "2026-12-12",
+  "as_of": "2026-12-13",
   "categories": [
     {
       "id": "survival",
@@ -693,7 +693,7 @@
       "license": "GPL-3.0-or-later",
       "assessment": "workflow_gap",
       "python_candidates": ["svy", "surpyval.CoxMixedEffects", "biomed_parity.coxme_covariance"],
-      "gap": "抽样设计工具和病例加权混合 Cox 在候选包中分别可用。本仓库已连接固定效应影响量与 Taylor、重复权重、两相及精确 PPS 方差。",
+      "gap": "抽样设计工具和病例加权混合 Cox 在候选包中分别可用。本仓库已连接固定效应影响量与 Taylor、重复权重、两相及精确 PPS 方差，另覆盖 Brewer、Overton、Hartley–Rao 近似。",
       "validation_targets": [
         "多阶段有限总体修正、亚总体、延迟入组及 Breslow/Efron 并列",
         "合并与非合并重复权重、零权重省略及逐列参数",
@@ -1206,7 +1206,7 @@
         "lifelines.SplineFitter",
         "lifelines.CoxPHFitter(baseline_estimation_method='spline')"
       ],
-      "gap": "lifelines 提供样条累积风险和 PH 样条基线。仓库已对照三种变换尺度、辅助回归、超额风险拟合、相对和全因标准化、个体条件区间和可逆多状态转移与停留时间及其参数区间。其他样条基底和半 Markov 预测待核验。",
+      "gap": "lifelines 提供样条累积风险和 PH 样条基线。仓库已对照三种变换尺度、辅助回归、超额风险拟合、相对和全因标准化、个体条件区间和可逆多状态转移与停留时间及其参数区间。另已对照 splines2ns 基底、半 Markov 入状态协变量更新、按退出时间计算的队列生存及美国生命表历年校正。",
       "validation_targets": [
         "相同结点和系数下的对数风险、密度与生存",
         "分类型删失、左截断、样条调节项与拟合协方差",

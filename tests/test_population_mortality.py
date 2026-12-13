@@ -167,3 +167,32 @@ def test_conditional_integral_matches_direct_interval_means():
 def test_invalid_cohort_inputs(options):
     with pytest.raises(ValueError):
         PopulationMortality([], [[.1], [.3]]).cohort(**options)
+
+
+def _check_us_years(data):
+    for case in data["cases"]:
+        table = PopulationMortality.from_table(
+            data["age_axis"], data["calendar_axis"], data["hazards"], data["age"], data["year"],
+            us_year_intervals=case["intervals"], strata=data.get("strata", 0),
+        )
+        result = table.evaluate(data["times"])
+        np.testing.assert_allclose(result.cumulative_hazard, case["cumulative"], atol=2e-14, rtol=0)
+
+
+def test_us_birth_year_and_interpolation():
+    _check_us_years(json.loads((FIXTURES / "us-calendar.json").read_text()))
+
+
+@pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="live R parity is opt-in")
+@pytest.mark.parametrize("script", ["us-calendar.R", "us-public.R"])
+def test_us_birth_year_and_interpolation_live_r(script):
+    result = subprocess.run(["Rscript", "--vanilla", str(FIXTURES / script)],
+                            check=True, text=True, capture_output=True, timeout=30)
+    _check_us_years(json.loads(result.stdout))
+
+
+@pytest.mark.parametrize("intervals", [0, True, 2.3, 4])
+def test_invalid_us_year_intervals(intervals):
+    with pytest.raises(ValueError, match="us_year_intervals"):
+        PopulationMortality.from_table([0], [0, 365, 730], [[.01, .02, .03]], 2, 100,
+                                       us_year_intervals=intervals)

@@ -1,6 +1,7 @@
 """Population expected mortality from stepped age and calendar-year rates."""
 
 from dataclasses import dataclass
+from numbers import Integral
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
@@ -128,12 +129,16 @@ class PopulationMortality:
         calendar_time: ArrayLike,
         *,
         strata: ArrayLike = 0,
+        us_year_intervals: int | None = None,
     ) -> "PopulationMortality":
         """Trace profiles through a stepped age × calendar [× stratum] table.
 
         Table cutpoints give the lower bounds of the cells. The edge cells
         extend beyond the available grid. Age and calendar time advance at
         the same rate as follow-up, while the zero-based stratum stays fixed.
+        For US life tables use days since 1970 for calendar dates and age
+        in days. us_year_intervals=1 aligns to the birth year (type 4).
+        Larger integers reproduce survival's legacy interpolated year axis.
         """
         axes = []
         for values, name in ((age_breakpoints, "age_breakpoints"), (calendar_breakpoints, "calendar_breakpoints")):
@@ -160,6 +165,12 @@ class PopulationMortality:
             raise ValueError("age, calendar_time and strata must align by profile") from error
         if (age.ndim > 1 or not age.size or not np.isfinite(age).all() or not np.isfinite(calendar).all()):
             raise ValueError("age and calendar_time must be finite scalars or profile vectors")
+        if us_year_intervals is not None:
+            if (not isinstance(us_year_intervals, Integral) or isinstance(us_year_intervals, bool)
+                    or not 1 <= us_year_intervals <= len(calendar_axis)):
+                raise ValueError("us_year_intervals must be an integer from one to the calendar axis length")
+            calendar, calendar_axis, table = _us_years(age, calendar, calendar_axis, table,
+                                                       int(us_year_intervals))
         all_changes, all_rates = [], []
         for a, c, s in zip(np.atleast_1d(age), np.atleast_1d(calendar), np.atleast_1d(stratum), strict=True):
             with np.errstate(over="ignore"):
@@ -321,3 +332,25 @@ def _conditional_curve(paths, stops, times):
     mean = np.divide(rate, risk, out=np.zeros_like(rate), where=risk > 0)
     cumulative = np.r_[0., np.cumsum(np.maximum(mean[:-1], 0.) * np.diff(grid))]
     return np.exp(-cumulative[np.searchsorted(grid, times)])
+
+def _us_years(age, calendar, cuts, table, intervals):
+    """Map birth dates to January 1 and expand legacy interpolation cells."""
+    with np.errstate(over="ignore"):
+        birth = calendar - age
+    if np.any(age < 0) or np.any(np.abs(birth) >= 2**53):
+        raise ValueError("US calendar dates and ages must be representable day counts with nonnegative age")
+    year = np.floor(birth).astype("datetime64[D]").astype("datetime64[Y]")
+    january = year.astype("datetime64[D]").astype(np.int64)
+    aligned = age + january
+    if intervals == 1:
+        return aligned, cuts, table
+    # survival 3.8-6's legacy stepper uses 1 + (factor - 1) * nyear
+    # lower bounds. At the last bound it jumps straight to the final column.
+    index = np.arange(1 + (intervals - 1) * len(cuts))
+    bounds = np.rint(np.interp(index, intervals * np.arange(len(cuts)), cuts) - 1e-4)
+    if np.any(np.diff(bounds) <= 0):
+        raise ValueError("US year interpolation needs distinct day boundaries")
+    lower, remainder = np.divmod(index[:-1], intervals)
+    fraction = remainder[None, :, None] / intervals
+    cells = table[:, lower] * (1 - fraction) + table[:, lower + 1] * fraction
+    return aligned, bounds, np.concatenate((cells, table[:, -1:]), axis=1)

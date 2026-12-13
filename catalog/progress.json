@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "as_of": "2026-12-12",
+  "as_of": "2026-12-13",
   "methods": {
     "survival-survdiff": {
       "status": "native_validated",
@@ -668,6 +668,7 @@
         "standsurv 标准化生存、风险、RMST、分位数及跨场景 delta 区间",
         "加权自动结点、精确或区间中点分位数及完整似然拟合",
         "边际标准化的共享系数参数 Bootstrap、对比标准误及指定水平的百分位区间",
+        "美国生命表的出生年份校正和旧式历年分段插值，含闰日与公开 survexp.us 实时对照",
         "Ederer、Hakulinen 与条件队列预期生存，含分组、并列退出、逐时点风险人数及空风险集",
         "背景风险下的净生存拟合及年龄、历年和分层人群率表，含延迟进入与区间删失",
         "加权全因生存、风险、RMST、分位数、共享拟合对比及参数不确定性",
@@ -687,6 +688,8 @@
         "docs/methods/royston-parmar-bootstrap.md",
         "docs/methods/royston-parmar-relative.md",
         "docs/methods/population-mortality.md",
+        "validation/population_mortality/us-calendar.json",
+        "validation/population_mortality/us-public.R",
         "docs/methods/royston-parmar-population.md",
         "docs/methods/royston-parmar-competing.md",
         "docs/methods/royston-parmar-prediction.md",
@@ -697,7 +700,7 @@
         "docs/methods/royston-parmar-semimarkov-bootstrap.md"
       ],
       "remaining": [
-        "旧式插值死亡率表"
+        "多内部结点的真实队列重拟合及初值敏感性"
       ]
     },
     "jmbayes2-joint-model": {

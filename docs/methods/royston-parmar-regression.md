@@ -77,5 +77,4 @@ R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 .venv/bin/python -m pytest -q -W err
 - 协方差的最大差异出现在区间删失拟合（相对 `3.6e-3`）和 `normal` 尺度拟合（相对 `4.3e-4`）：flexsurv 在这两种情形用数值 Hessian 计算协方差，Python 用解析梯度的差分构造观测信息。右删失的 `hazard`/`odds` 尺度、权重、协变量、ancillary 与 Weibull 特例的协方差相对差异在 `1e-7` 量级或更小。Weibull 对照中 `flexsurvreg` 的协方差在对数形状/对数尺度上估计，oracle 用 delta 方法映射到 gamma 参数化后再比较。
 - 无内部结点的 Weibull 特例中，Python 的 `knots=(-10, 10)` 只影响边界而不进入预测量；flexsurv 侧用显式边界结点拟合零内部结点样条，结果与 `flexsurvreg(dist = "weibull")` 的映射一致。
 - 带 `entry` 的条件预测无法由 `summary.flexsurvreg` 直接给出，oracle 用 `psurvspline`/`hsurvspline`/`dsurvspline` 按条件公式构造；非条件预测已与 `summary()` 逐值核对（本脚本生成的快照中两条路径完全一致）。
-- 未覆盖：超过两个内部结点；更多主设计和辅助设计组合；除 `gamma1` 以外的 ancillary 下标、多个 ancillary 设计或多个 ancillary 协变量；`splines2ns` 基底与 `spline="ns"`；`initial` 只做了“到达同一最优点”的自洽检查，没有单独的 R 对照；左截断与区间删失同时出现的组合；删失/截断端点与 flexsurv 差异的边界情形；真实数据；优化失败、分离和近奇异设计；`bhazard` 相对生存模型。
-- 当前只验收点估计、协方差与分布预测，不包含 `summary()` 的置信区间、均值、中位数、RMST 或分位数；这些入口不在本模块范围内。
+- 初始回归基准之外，另有[多辅助设计与 splines2ns 基底](royston-parmar-splines2ns.md)及[含背景死亡率的相对生存](royston-parmar-relative.md)验证。当前仍需核对更复杂的结点配置、近奇异设计及优化失败处理。
