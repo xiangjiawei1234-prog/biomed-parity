@@ -668,6 +668,7 @@
         "standsurv 标准化生存、风险、RMST、分位数及跨场景 delta 区间",
         "加权自动结点、精确或区间中点分位数及完整似然拟合",
         "边际标准化的共享系数参数 Bootstrap、对比标准误及指定水平的百分位区间",
+        "Ederer、Hakulinen 与条件队列预期生存，含分组、并列退出、逐时点风险人数及空风险集",
         "背景风险下的净生存拟合及年龄、历年和分层人群率表，含延迟进入与区间删失",
         "加权全因生存、风险、RMST、分位数、共享拟合对比及参数不确定性",
         "原因别样条风险合并、条件累积发生率和驻留时间、背景死亡及参数 Bootstrap",
@@ -696,7 +697,7 @@
         "docs/methods/royston-parmar-semimarkov-bootstrap.md"
       ],
       "remaining": [
-        "旧式插值死亡率表、Hakulinen 与条件队列生存"
+        "旧式插值死亡率表"
       ]
     },
     "jmbayes2-joint-model": {

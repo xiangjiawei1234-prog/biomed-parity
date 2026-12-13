@@ -5,6 +5,8 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
+from ._survival_inputs import _encode_labels
+
 
 @dataclass(frozen=True)
 class PopulationMortalityPrediction:
@@ -13,6 +15,17 @@ class PopulationMortalityPrediction:
     cumulative_hazard: NDArray[np.float64]
     hazard: NDArray[np.float64]
     survival: NDArray[np.float64]
+
+
+@dataclass(frozen=True)
+class PopulationCohort:
+    """Expected survival and risk counts, indexed by time then group."""
+
+    times: NDArray[np.float64]
+    groups: tuple
+    survival: NDArray[np.float64]
+    at_risk: NDArray[np.int64]
+    method: str
 
 
 def _real_array(values, name):
@@ -177,6 +190,57 @@ class PopulationMortality:
         integrated = np.stack(cumulative, axis=-1)
         return PopulationMortalityPrediction(integrated, np.stack(rate, axis=-1), np.exp(-integrated))
 
+    def cohort(self, times=None, *, followup=None, group=None, method=None):
+        """Estimate cohort expected survival with survival::survexp conventions.
+
+        With no follow-up limits, average individual survival (Ederer).
+        With follow-up, use Hakulinen unless method="conditional" is set.
+        Group columns follow sorted labels. Subjects exiting at a positive
+        evaluation time contribute through that time, but not beyond it.
+        """
+        if method is None:
+            method = "ederer" if followup is None else "hakulinen"
+        if method not in ("ederer", "hakulinen", "conditional"):
+            raise ValueError("method must be ederer, hakulinen or conditional")
+        if (method == "ederer") != (followup is None):
+            raise ValueError("supply followup for hakulinen or conditional only")
+        if followup is not None:
+            followup = _real_array(followup, "followup")
+            if followup.shape != (len(self),) or not np.isfinite(followup).all() or np.any(followup < 0):
+                raise ValueError("followup requires one finite nonnegative duration per profile")
+        if times is None:
+            if followup is None:
+                raise ValueError("times are required without followup")
+            times = np.unique(followup)
+        requested = np.atleast_1d(_real_array(times, "times"))
+        if (requested.ndim != 1 or not requested.size or not np.isfinite(requested).all()
+                or np.any(requested < 0) or np.any(np.diff(requested) < 0)):
+            raise ValueError("times must be nondecreasing, finite and nonnegative")
+        if group is None:
+            labels, codes = (0,), np.zeros(len(self), dtype=int)
+        else:
+            labels, codes = _encode_labels(group, None, len(self), "group")
+        survival = np.empty((len(requested), len(labels)))
+        counts = np.empty(survival.shape, dtype=np.int64)
+        rows = np.argsort(codes, kind="stable")
+        for g, members in enumerate(np.split(rows, np.cumsum(np.bincount(codes))[:-1])):
+            paths = [self._paths[j] for j in members]
+            if followup is None:
+                counts[:, g] = len(members)
+                total = np.zeros(len(requested))
+                for path in paths:
+                    total += np.exp(-path.evaluate(requested)[0])
+                survival[:, g] = total / len(members)
+                continue
+            stop = followup[members]
+            limits = np.sort(stop[stop > 0])
+            counts[:, g] = len(limits) - np.searchsorted(limits, requested)
+            if method == "conditional":
+                survival[:, g] = _conditional_curve(paths, stop, requested)
+            else:
+                survival[:, g] = _hakulinen_curve(paths, stop, requested)
+        return PopulationCohort(requested.copy(), labels, survival, counts, method)
+
     def background_hazard(
         self,
         left: ArrayLike,
@@ -218,3 +282,42 @@ class PopulationMortality:
                 with np.errstate(over="ignore"):
                     result[i] = -np.expm1(-np.sum(width * path.rates))
         return result
+
+def _hakulinen_curve(paths, stops, times):
+    # The within-interval ratio telescopes between successive exit times.
+    grid = np.unique(np.r_[times, stops[stops < times[-1]]])
+    begin = np.zeros(len(grid))
+    end = np.zeros(len(grid))
+    for path, stop in zip(paths, stops, strict=True):
+        if stop <= 0:
+            continue
+        n = np.searchsorted(grid, stop, side="right")
+        values = np.exp(-path.evaluate(grid[:n])[0])
+        end[:n] += values
+        if n:
+            begin[0] += 1.
+            begin[1:n] += values[:-1]
+    ratios = np.divide(end, begin, out=np.zeros_like(end), where=begin > 0)
+    return np.cumprod(ratios)[np.searchsorted(grid, times)]
+
+
+def _conditional_curve(paths, stops, times):
+    # Integrate the mean hazard with a sweep over exits and rate changes.
+    # This avoids constructing a subjects-by-exits matrix.
+    events, changes = [], []
+    for path, stop in zip(paths, stops, strict=True):
+        if stop <= 0:
+            continue
+        n = np.searchsorted(path.starts, stop)
+        events.append(np.r_[path.starts[:n], stop])
+        changes.append(np.diff(np.r_[0., path.rates[:n], 0.]))
+    if not events:
+        return np.ones(len(times))
+    points = np.concatenate(events)
+    grid = np.unique(np.r_[times, points])
+    delta = np.bincount(np.searchsorted(grid, points), weights=np.concatenate(changes), minlength=len(grid))
+    rate = np.cumsum(delta)
+    risk = len(stops) - np.searchsorted(np.sort(stops), grid, side="right")
+    mean = np.divide(rate, risk, out=np.zeros_like(rate), where=risk > 0)
+    cumulative = np.r_[0., np.cumsum(np.maximum(mean[:-1], 0.) * np.diff(grid))]
+    return np.exp(-cumulative[np.searchsorted(grid, times)])

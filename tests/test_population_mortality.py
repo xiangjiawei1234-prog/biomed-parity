@@ -27,6 +27,14 @@ def _check_r(case, reference):
     for name in ("cumulative_hazard", "hazard", "survival"):
         np.testing.assert_allclose(getattr(value, name), reference[name], rtol=2e-13, atol=1e-14)
     np.testing.assert_allclose(value.survival.mean(axis=-1), reference["ederer"], atol=2e-14, rtol=0)
+    ederer = table.cohort(case["times"])
+    np.testing.assert_allclose(ederer.survival[:, 0], reference["ederer"], atol=2e-14, rtol=0)
+    for expected in reference["estimates"]:
+        group = reference["group"] if expected["grouped"] else None
+        cohort = table.cohort(case["times"], followup=reference["followup"], group=group, method=expected["method"])
+        assert cohort.groups == (("east", "west") if group else (0,))
+        np.testing.assert_array_equal(cohort.at_risk, expected["at_risk"])
+        np.testing.assert_allclose(cohort.survival, expected["survival"], atol=2e-14, rtol=0)
     weights = np.asarray(case["weights"])
     keep = weights > 0
     subset = table.subset(keep).evaluate(case["times"])
@@ -119,3 +127,43 @@ def test_invalid_evaluation_is_rejected():
         table.subset([False])
     with pytest.raises(ValueError, match="chronological"):
         table.background_hazard([1.2], [1.3], entry=1.3)
+
+
+@pytest.mark.parametrize("method", ["conditional", "hakulinen"])
+def test_exits_ties_and_extra_times(method):
+    table = PopulationMortality([], [[.1], [.3], [.5], [.9]])
+    limits = [0, 2, 2, 4]
+    result = table.cohort(followup=limits, method=method)
+    first = np.exp(-np.array([.3, .5, .9]) * 2).mean()
+    if method == "conditional":
+        first = np.exp(-np.mean([.3, .5, .9]) * 2)
+    np.testing.assert_array_equal(result.times, [0, 2, 4])
+    np.testing.assert_array_equal(result.at_risk[:, 0], [3, 3, 1])
+    np.testing.assert_allclose(result.survival[:, 0], [1., first, first * np.exp(-1.8)])
+    extra = table.cohort([0, 1, 2, 2, 3, 4, 5], followup=limits, method=method)
+    np.testing.assert_allclose(extra.survival[[0, 2, 5]], result.survival)
+    np.testing.assert_array_equal(extra.survival[2], extra.survival[3])
+    assert extra.at_risk[-1, 0] == 0
+    assert extra.survival[-1, 0] == (0 if method == "hakulinen" else extra.survival[-2, 0])
+
+
+def test_conditional_integral_matches_direct_interval_means():
+    rng = np.random.default_rng(143)
+    knots = np.arange(.5, 7., .5)
+    table = PopulationMortality(knots, rng.uniform(0, .5, (91, len(knots) + 1)))
+    stop = rng.uniform(0., 9., 91)
+    result = table.cohort(followup=stop, method="conditional")
+    integrated = table.evaluate(np.r_[0., result.times]).cumulative_hazard
+    increments = np.diff(integrated, axis=0)
+    means = [a[stop >= t].mean() for a, t in zip(increments, result.times, strict=True)]
+    np.testing.assert_allclose(result.survival[:, 0], np.exp(-np.cumsum(means)), atol=1e-14, rtol=0)
+
+
+@pytest.mark.parametrize("options", [
+    {}, dict(times=[2, 1]), dict(times=[1], method="conditional"), dict(followup=[1, 2], method="ederer"),
+    dict(followup=[1]), dict(followup=[0, np.nan]), dict(followup=[-1, 1]),
+    dict(times=[1], group=["a"]), dict(times=[1], method="unknown"),
+])
+def test_invalid_cohort_inputs(options):
+    with pytest.raises(ValueError):
+        PopulationMortality([], [[.1], [.3]]).cohort(**options)

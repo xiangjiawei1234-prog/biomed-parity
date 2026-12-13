@@ -54,6 +54,16 @@ check_case <- function(case) {
         ~1, data = subjects, ratetable = table, method = "ederer", times = times
     )
     stopifnot(identical(cohort$time, times))
+    subjects$followup <- rep(c(0, 7, 7, 19, 13, 21), length.out=nrow(subjects))
+    subjects$group <- rep(c("west", "east"), length.out=nrow(subjects))
+    expected <- function(method, grouped) {
+        formula <- if (grouped) followup ~ group else followup ~ 1
+        fit <- survival::survexp(formula, data=subjects, ratetable=table, method=method, times=times)
+        list(method=method, grouped=grouped, survival=unname(as.matrix(fit$surv)),
+             at_risk=unname(as.matrix(fit$n.risk)))
+    }
+    estimates <- list(expected("hakulinen", FALSE), expected("conditional", FALSE),
+                      expected("hakulinen", TRUE), expected("conditional", TRUE))
     weights <- num(case$weights)
     left <- nullable(case$left, 0)
     right <- nullable(case$right, Inf)
@@ -72,6 +82,7 @@ check_case <- function(case) {
         hazard = hazards,
         survival = survival,
         ederer = cohort$surv,
+        followup = subjects$followup, group = subjects$group, estimates = estimates,
         weighted = colSums(t(survival) * weights) / sum(weights),
         background_hazard = background
     )

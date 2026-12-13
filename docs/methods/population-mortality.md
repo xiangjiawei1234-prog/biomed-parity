@@ -31,7 +31,20 @@ print(background)
 - 随访从给定年龄和历年开始。遇到任意一个轴的边界时，移入新率格，两轴同时跨档时共同更新。率表的首尾格延伸到该轴观测范围之外。可直接传入共同或逐人的随访分段点和各段风险率，以使用其他人口分层以及已经算好的率路径。
 - 每条路径按各时段的经过时间乘以该段风险率，累加为背景累计风险 \(H^*(t)\)。预期生存为 \(\exp[-H^*(t)]\)。在边界处返回新时段的瞬时率。输出的最后一轴为个体，前面的轴保留所给随访时点形状。
 - `background_hazard` 的输入按率路径的个体顺序对齐。精确事件返回事件时点的背景风险率，有限宽度的事件区间返回存活至该区间下界条件下的背景死亡概率，若下界早于入组，则从入组算起。右删失行返回缺失值。该向量可供 Royston–Parmar 相对生存拟合使用。 [相对生存拟合](royston-parmar-relative.md)
-- 无删失的 Ederer 队列预测是各个体预期生存的算术均值。可对个体生存应用指定权重，或先用 `subset` 选择研究人群。R survival 3.8-6 的 `survexp` 对 Ederer 调用忽略权重，加权参考值由 R 的个体生存另行汇总。当前率表路径适用于现代分段率表。旧式美国生命表的历年插值及基于退出时间的 Hakulinen、条件队列估计仍待覆盖。
+- 无删失的 Ederer 队列预测是各个体预期生存的算术均值。可对个体生存应用指定权重，或先用 `subset` 选择研究人群。R survival 3.8-6 的 `survexp` 对 Ederer 调用忽略权重，加权参考值由 R 的个体生存另行汇总。当前率表路径适用于现代分段率表。
+
+## 按退出时间估计队列预期生存
+
+```python
+cohort = mortality.cohort([0, 2, 5, 10], followup=potential_followup, group=arm)
+conditional = mortality.cohort([0, 2, 5, 10], followup=observed_followup,
+                               group=arm, method="conditional")
+```
+
+- 不提供 `followup` 时用 Ederer 法，所有个体在每个时点均参与平均。
+- 提供随访上限时默认用 Hakulinen 法。输入各人潜在随访时长，分段计算仍在随访者的区间末与区间初预期生存总和之比，再连乘。缺省时点取去重后的退出时间。
+- 条件法输入实际随访时长，按退出和率变更时点分段，积分风险集中的平均死亡率。两种方法都使用人口率表。没有输入观察到的事件标记，输出不能用作观察生存率。
+- `survival` 和 `at_risk` 的行是请求时点，列对应 `groups` 中排序后的组标签。零随访者不计入风险集，在正时点退出者计入该时点。按 R 的约定，某组风险集变空后，Hakulinen 返回零，条件法延续末次结果。解读前请检查该组风险人数。[survexp 方法说明](https://stat.ethz.ch/R-manual/R-devel/library/survival/html/survexp.html)
 
 ## 本地验证
 
