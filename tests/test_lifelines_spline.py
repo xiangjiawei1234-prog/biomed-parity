@@ -88,3 +88,14 @@ def test_lung_cohort_identical_start_and_default_fit():
         model = fit_royston_parmar(left, right, rows[:, 2:], knots=np.log(knots),
                                    initial=None if case is None else case["initial"])
         _compare(model, reference, case or reference["cases"][0], native=True)
+    # Keep the same predictors but place the second one only 1e-7 away
+    # from the first. Recover the original effects for comparison to R.
+    age, female = rows[:, 2:].T
+    delta = 1e-7
+    encoded = np.column_stack((age, age + delta * female))
+    fit = fit_royston_parmar(left, right, encoded, knots=np.log(reference["knots"]))
+    expected = reference["cases"][0]
+    assert fit.diagnostics.orthogonalized == (0,)
+    recovered = [sum(fit.coefficients), delta * fit.coefficients[1]]
+    np.testing.assert_allclose(recovered, expected["coefficients"][-2:], atol=1e-6, rtol=0)
+    np.testing.assert_allclose(fit.log_likelihood, expected["loglik"], atol=1e-6, rtol=0)

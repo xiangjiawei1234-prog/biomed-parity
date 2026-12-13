@@ -663,6 +663,7 @@
     "flexsurv-parametric-spline": {
       "status": "native_and_adoption_validated",
       "covered": [
+        "样条回归分块条件数、近共线 QR 参数及全协方差还原、初值与优化失败诊断",
         "肺癌公开队列的四内部结点拟合、多初值复核及 lifelines 0.30.3 的显式和自动结点系数与协方差转换",
         "给定结点与系数的 Royston–Parmar 生存、风险、密度与分位数",
         "flexsurvspline 样条回归拟合、加权似然、协方差与条件预测",
@@ -702,9 +703,7 @@
         "docs/methods/royston-parmar-semimarkov.md",
         "docs/methods/royston-parmar-semimarkov-bootstrap.md"
       ],
-      "remaining": [
-        "近奇异设计和优化失败诊断"
-      ]
+      "remaining": []
     },
     "jmbayes2-joint-model": {
       "status": "native_validated",

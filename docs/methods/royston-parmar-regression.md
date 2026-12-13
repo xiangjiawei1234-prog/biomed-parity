@@ -77,8 +77,18 @@ R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 .venv/bin/python -m pytest -q -W err
 - 协方差的最大差异出现在区间删失拟合（相对 `3.6e-3`）和 `normal` 尺度拟合（相对 `4.3e-4`）：flexsurv 在这两种情形用数值 Hessian 计算协方差，Python 用解析梯度的差分构造观测信息。右删失的 `hazard`/`odds` 尺度、权重、协变量、ancillary 与 Weibull 特例的协方差相对差异在 `1e-7` 量级或更小。Weibull 对照中 `flexsurvreg` 的协方差在对数形状/对数尺度上估计，oracle 用 delta 方法映射到 gamma 参数化后再比较。
 - 无内部结点的 Weibull 特例中，Python 的 `knots=(-10, 10)` 只影响边界而不进入预测量；flexsurv 侧用显式边界结点拟合零内部结点样条，结果与 `flexsurvreg(dist = "weibull")` 的映射一致。
 - 带 `entry` 的条件预测无法由 `summary.flexsurvreg` 直接给出，oracle 用 `psurvspline`/`hsurvspline`/`dsurvspline` 按条件公式构造；非条件预测已与 `summary()` 逐值核对（本脚本生成的快照中两条路径完全一致）。
-- 初始回归基准之外，另有[多辅助设计与 splines2ns 基底](royston-parmar-splines2ns.md)及[含背景死亡率的相对生存](royston-parmar-relative.md)验证。另在 [228 人肺癌队列](../../validation/adoption/lifelines/README.md) 上核对四个内部结点、不同初值及 lifelines 模型转换。近奇异设计和优化失败处理仍需进一步验证。
+- 初始回归基准之外，另有[多辅助设计与 splines2ns 基底](royston-parmar-splines2ns.md)及[含背景死亡率的相对生存](royston-parmar-relative.md)验证。另在 [228 人肺癌队列](../../validation/adoption/lifelines/README.md) 上核对四个内部结点、不同初值及 lifelines 模型转换。近共线设计及无有限梯度的处理见下文。
 
 ## 比例风险模型的观测信息
 
 无背景死亡率且只含精确事件和右删失时，风险尺度拟合直接计算解析信息矩阵。各行按权重累加退出时点累计风险的二阶导数，减去延迟入组时点的相应贡献。精确事件另加入样条导数取负对数后的曲率。其他路径继续使用解析梯度的中心差分。两种路径都先在缩放后的参数上求逆，再还原原始系数尺度。
+
+## 近共线设计与拟合诊断
+
+`fit.diagnostics` 记录各设计块加入截距并按列幅度归一后的条件数。键 0 对应位置设计，正整数对应辅助系数编号。`orthogonalized` 给出实际执行 QR 分解的块。导入的模型和替换参数后的 Bootstrap 模型没有原生优化记录。
+
+当条件数超过双精度机器精度的负四分之一次方，交叉乘积可能损失约一半有效数字。拟合改用正交列，并在该系数块内同时变换对应的样条系数、用户初值及回归系数。拟合结束后将估计和全协方差还原到输入尺度，包括与其他块的协方差。完全线性相关或在数值精度下不可识别的列仍报错。
+
+`attempts`、`accepted` 分别记录初值尝试次数和达到梯度条件的次数。`iterations`、`scaled_gradient_max`、`optimizer_message` 描述最终选中的拟合。接受条件为目标函数有限且缩放后梯度最大绝对值小于 2e-7。`information_method` 记录使用解析信息还是梯度差分。所有初值都失败时，异常会显示尝试次数、最小梯度或没有有限梯度的提示，以及最后一次优化器消息。
+
+公开肺癌队列的压力测试把第二列替换为第一列加 1e-7 倍第二列，保持两列张成的空间不变。在原始尺度上核对恢复后的两个效应和 R 参考似然。另对位置和辅助设计分别施加平移及近线性变换，核对初值、全参数和全协方差。即使预测稳定，近共线输入的单个大系数仍可能很不精确。

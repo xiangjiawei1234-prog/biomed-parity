@@ -221,3 +221,48 @@ def test_supplied_initial_values_reach_the_same_optimum():
 def test_rejects_malformed_inputs(options, message):
     with pytest.raises(ValueError, match=message):
         fit_royston_parmar(np.array([0.5, 1.0]), np.array([0.5, np.inf]), **options)
+
+
+@pytest.mark.parametrize("index", [0, 1])
+def test_nearly_dependent_design_preserves_initial_values_and_full_covariance(index):
+    rng = np.random.default_rng(408)
+    x, z = rng.normal(size=(2, 240))
+    t = rng.exponential(np.exp(.2 * x + .4 * z))
+    right = np.where(t <= 3., t, np.inf)
+    left = np.minimum(t, 3.)
+    original = np.c_[x, z]
+    # The same model expressed in two nearly parallel columns with a shift.
+    eps = 1e-6
+    shifted = np.c_[x, .5 + x + eps * z]
+    change = np.eye(4)
+    change[index, 3] = -.5 / eps
+    change[2, 3] = -1 / eps
+    change[3, 3] = 1 / eps
+    initial = np.array([-.1, 1.15, .04, .02])
+
+    def fit(matrix, start):
+        kwargs = {"design": matrix} if not index else {"ancillary": {1: matrix}}
+        return fit_royston_parmar(left, right, initial=start, **kwargs)
+
+    reference = fit(original, initial)
+    alternate = fit(shifted, np.einsum("ij,j->i", change, initial))
+    audit = alternate.diagnostics
+    assert audit.orthogonalized == (index,)
+    assert audit.design_condition[index] > 1e6 and audit.accepted == audit.attempts == 1
+    assert audit.scaled_gradient_max < 2e-7 and audit.information_method == "analytic"
+    assert alternate.log_likelihood == pytest.approx(reference.log_likelihood, abs=1e-7, rel=0)
+    expected = np.einsum("ij,j->i", change, _fitted_parameters(reference))
+    np.testing.assert_allclose(_fitted_parameters(alternate), expected, atol=1e-6, rtol=1e-6)
+    expected_covariance = np.einsum("ij,jk,lk->il", change, reference.covariance, change)
+    np.testing.assert_allclose(alternate.covariance, expected_covariance, atol=1e-7, rtol=1e-5)
+
+
+def test_duplicated_columns_remain_unidentifiable():
+    x = np.arange(10.)
+    with pytest.raises(ValueError, match="full rank"):
+        fit_royston_parmar(x + 1, x + 1, np.c_[x, x])
+
+
+def test_failed_optimization_explains_nonfinite_gradient():
+    with pytest.raises(ValueError, match="did not converge in 1 attempt.*no finite gradient"):
+        fit_royston_parmar([1., 2., 3.], [1., 2., 3.], initial=[0., -1.])

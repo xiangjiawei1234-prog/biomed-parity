@@ -72,7 +72,7 @@ def _replace_coefficients(fit, draw):
         start = stop
     return replace(
         fit, gamma=draw[:baseline_stop], coefficients=draw[baseline_stop:location_stop],
-        ancillary_coefficients=ancillary,
+        ancillary_coefficients=ancillary, diagnostics=None,
     )
 
 

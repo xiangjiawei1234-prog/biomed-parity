@@ -20,6 +20,20 @@ from .royston_parmar import (
 
 
 @dataclass(frozen=True)
+class SplineFitDiagnostics:
+    """Numerical checks for the original design and selected optimizer run."""
+
+    design_condition: dict[int, float]
+    orthogonalized: tuple[int, ...]
+    attempts: int
+    accepted: int
+    iterations: int
+    scaled_gradient_max: float
+    optimizer_message: str
+    information_method: str
+
+
+@dataclass(frozen=True)
 class RoystonParmarFit:
     """Estimates in baseline, location, then ascending ancillary-index order."""
 
@@ -34,6 +48,7 @@ class RoystonParmarFit:
     n_observations: int
     relative_survival: bool = False
     spline: SplineBasis = "rp"
+    diagnostics: SplineFitDiagnostics | None = None
 
     def predict(
         self, time: ArrayLike, design: ArrayLike | None = None, *,
@@ -263,10 +278,39 @@ def _design_matrix(design, keep, name):
         matrix = matrix[:, None]
     if matrix.ndim != 2 or len(matrix) != len(keep) or not np.isfinite(matrix[keep]).all():
         raise ValueError(f"{name} must contain one finite design row per observation")
-    matrix = matrix[keep]
-    if np.linalg.matrix_rank(np.column_stack((np.ones(len(matrix)), matrix))) != matrix.shape[1] + 1:
-        raise ValueError(f"{name} must be full rank and exclude an intercept")
-    return matrix
+    return matrix[keep]
+
+
+def _condition_designs(designs, width):
+    """Whiten nearly dependent blocks, including their own gamma intercept."""
+    conditions, transforms = {}, {}
+    start = width
+    for j, matrix in designs.items():
+        if not matrix.shape[1]:
+            continue
+        stop = start + matrix.shape[1]
+        columns = np.r_[j, start:stop]
+        start = stop
+        name = "design" if j == 0 else f"ancillary[{j}]"
+        augmented = np.column_stack((np.ones(len(matrix)), matrix))
+        scales = np.max(np.abs(augmented), axis=0)
+        if np.any(scales == 0) or len(matrix) < len(scales):
+            raise ValueError(f"{name} must be full rank and exclude an intercept")
+        normalized = augmented / scales
+        singular = np.linalg.svd(normalized, compute_uv=False)
+        if singular[-1] <= singular[0] * max(normalized.shape) * np.finfo(float).eps:
+            raise ValueError(f"{name} must be full rank and exclude an intercept")
+        conditions[j] = float(singular[0] / singular[-1])
+        # A cross product squares the condition number. Trigger before
+        # half the significant digits of the information matrix are lost.
+        if conditions[j] > np.finfo(float).eps ** (-.25):
+            q, r = np.linalg.qr(normalized)
+            designs[j] = q[:, 1:] * np.sqrt(len(matrix))
+            forward = r * scales / np.sqrt(len(matrix))
+            forward[0] *= np.sign(r[0, 0])
+            forward[0, 0] = 1.
+            transforms[j] = (columns, forward)
+    return conditions, transforms
 
 
 def _time_basis(time, knots, timescale, transform=None):
@@ -461,6 +505,7 @@ def fit_royston_parmar(
         ):
             raise ValueError("ancillary must map gamma indices from 1 to len(knots) - 1 to designs")
         designs.update({j: _design_matrix(ancillary[j], intervals.keep, f"ancillary[{j}]") for j in sorted(ancillary)})
+    conditions, transforms = _condition_designs(designs, len(knots))
     body = []
     with np.errstate(over="ignore", invalid="ignore"):
         for values in (intervals.left, intervals.right, intervals.entry):
@@ -508,24 +553,47 @@ def fit_royston_parmar(
         start = _real_array(initial, "initial")
         if start.shape != parameter_scale.shape or not np.isfinite(start).all():
             raise ValueError("initial must be a finite vector with one element per fitted coefficient")
+        start = start.copy()
+        for indices, forward in transforms.values():
+            start[indices] = np.einsum("ij,j->i", forward, start[indices])
         starts = [start]
 
     best = None
+    accepted = 0
+    gradients = []
     for start in starts:
         result = minimize(loss, start * parameter_scale, jac=True, method="BFGS",
             options={"gtol": 1e-9, "maxiter": 1000})
-        if np.isfinite(result.fun) and np.max(np.abs(result.jac)) < 2e-7:
+        gradients.append(float(np.max(np.abs(result.jac))))
+        if np.isfinite(result.fun) and gradients[-1] < 2e-7:
+            accepted += 1
             if best is None or result.fun < best.fun:
                 best = result
     if best is None:
-        raise ValueError("Royston–Parmar likelihood optimization did not converge")
+        finite = [g for g in gradients if np.isfinite(g)]
+        detail = f"minimum scaled gradient {min(finite):.3g}" if finite else "no finite gradient"
+        attempts = "1 attempt" if len(starts) == 1 else f"{len(starts)} attempts"
+        raise ValueError(f"Royston–Parmar likelihood optimization did not converge in {attempts}, "
+                         f"{detail}. Last optimizer message was {result.message}")
 
     if scale == "hazard" and background is None and np.all(intervals.exact | np.isposinf(intervals.right)):
+        method = "analytic"
         info = _hazard_information(best.x, low, at_entry, derivative, intervals.exact, relative_weights)
         covariance = _inverse_information(info, parameter_scale, total)
     else:
+        method = "score_difference"
         covariance = _observed_information(loss, best.x, parameter_scale, total)
     parameters = best.x / parameter_scale
+    for indices, forward in transforms.values():
+        inverse = np.linalg.inv(forward)
+        parameters[indices] = np.einsum("ij,j->i", inverse, parameters[indices])
+        if covariance is not None:
+            covariance[indices] = np.einsum("ij,jk->ik", inverse, covariance[indices])
+            covariance[:, indices] = np.einsum("ij,kj->ik", covariance[:, indices], inverse)
+    if transforms and covariance is not None:
+        covariance = (covariance + covariance.T) / 2
+    diagnostics = SplineFitDiagnostics(conditions, tuple(transforms), len(starts), accepted,
+                                       int(best.nit), float(np.max(np.abs(best.jac))), str(best.message), method)
     location_stop = knots.size + designs[0].shape[1]
     ancillary_coefficients = {}
     start = location_stop
@@ -536,4 +604,4 @@ def fit_royston_parmar(
             start = stop
     return RoystonParmarFit(parameters[:knots.size], parameters[knots.size:location_stop], ancillary_coefficients,
         covariance, knots.copy(), scale, timescale, -total * float(best.fun), intervals.left.size,
-        background_hazard is not None, spline)
+        background_hazard is not None, spline, diagnostics)
