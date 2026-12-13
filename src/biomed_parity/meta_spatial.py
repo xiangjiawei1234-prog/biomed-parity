@@ -10,11 +10,12 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 from scipy.optimize import brentq, minimize_scalar
 from scipy.special import expit
+from scipy.sparse import csc_matrix, issparse, spmatrix, tril
 from scipy.stats import chi2
 
 from .meta_multilevel import (
-    Array, MetaMultilevelResult, _codes, _covariance, _degrees_of_freedom, _design_matrix,
-    _random_components, _real_array, _require_estimable, _variance_objective_base,
+    Array, MetaMultilevelResult, _codes, _degrees_of_freedom, _design_matrix,
+    _structured_inputs, _real_array, _require_estimable, _variance_objective_base, _variance_objective,
     _variance_profile_interval, meta_multilevel,
 )
 
@@ -55,8 +56,8 @@ class MetaSpatialResult:
     structure: str
     tau2: float
     rho: float
-    random_covariance: Array
-    random_correlation: Array
+    random_covariance: Array | spmatrix
+    random_correlation: Array | spmatrix | None
     fit: MetaMultilevelResult
     tau2_interval: tuple[float, float] | None = None
     rho_interval: tuple[float, float] | None = None
@@ -119,10 +120,18 @@ def _distance_matrix_inputs(distance_matrix, location_ids, distance_levels, size
 
 
 class _SpatialGeometry:
-    def __init__(self, sites, matrix, groups, structure, distance):
+    def __init__(self, sites, matrix, groups, structure, distance, sparse=False):
         self.structure = structure
-        self.within = groups[:, None] == groups
-        rows, cols = np.nonzero(np.tril(self.within, -1))
+        self.sparse = sparse
+        if sparse:
+            from ._meta_sparse import sparse_group_kernel
+
+            self.within = sparse_group_kernel(groups)
+            lower = tril(self.within, -1, format="coo")
+            rows, cols = lower.row, lower.col
+        else:
+            self.within = groups[:, None] == groups
+            rows, cols = np.nonzero(np.tril(self.within, -1))
         if matrix is not None:
             distances = matrix[sites[rows], sites[cols]]
         elif distance == "gcd":
@@ -147,9 +156,20 @@ class _SpatialGeometry:
         positive = distances > 0
         self.rows, self.cols = rows[positive], cols[positive]
         self.log_distances = np.log(distances[positive])
-        self.coincident = self.within.astype(float)
-        self.coincident[self.rows, self.cols] = 0
-        self.coincident[self.cols, self.rows] = 0
+        if sparse:
+            self.coincident = self.within - self.off_diagonal(np.ones(len(self.rows)))
+        else:
+            self.coincident = self.within.astype(float)
+            self.coincident[self.rows, self.cols] = 0
+            self.coincident[self.cols, self.rows] = 0
+
+    def off_diagonal(self, values):
+        if self.sparse:
+            lower = csc_matrix((values, (self.rows, self.cols)), shape=self.within.shape)
+            return (lower + lower.T).tocsc()
+        result = np.zeros_like(self.within, dtype=float)
+        result[self.rows, self.cols] = result[self.cols, self.rows] = values
+        return result
 
     def _correlation_entries(self, log_range, *, gradient):
         log_ratio = self.log_distances - log_range
@@ -180,16 +200,19 @@ class _SpatialGeometry:
         if log_range == -np.inf:
             return correlation
         values, _ = self._correlation_entries(log_range, gradient=False)
-        correlation[self.rows, self.cols] = values
-        correlation[self.cols, self.rows] = values
-        return correlation
+        return correlation + self.off_diagonal(values)
+
+    def psd_values(self, correlation):
+        for block in self.psd_blocks:
+            local = correlation[block]
+            yield np.linalg.eigvalsh(local.toarray() if self.sparse else local)[0]
 
     def require_psd(self, correlation):
-        if any(np.linalg.eigvalsh(correlation[block])[0] < -1e-10 for block in self.psd_blocks):
+        if any(value < -1e-10 for value in self.psd_values(correlation)):
             raise ValueError("the spatial correlation matrix must be positive semidefinite")
 
 
-def _prepare_spatial_term(term, size):
+def _prepare_spatial_term(term, size, sparse=False):
     structure, distance = term.structure, term.distance
     tau2, rho = term.tau2, term.rho
     if structure not in _SPATIAL_STRUCTURES:
@@ -226,7 +249,7 @@ def _prepare_spatial_term(term, size):
         if custom_distance:
             matrix, sites = _distance_matrix_inputs(distance(sites.copy()), None, None, size)
     blocks = np.zeros(size, dtype=np.intp) if term.groups is None else _codes(term.groups, size, "groups")
-    geometry = _SpatialGeometry(sites, matrix, blocks, structure, distance)
+    geometry = _SpatialGeometry(sites, matrix, blocks, structure, distance, sparse)
     normalized = replace(
         term, groups=blocks, coordinates=coordinates, distance_matrix=matrix if coordinates is None else None,
         location_ids=sites if term.location_ids is not None else None,
@@ -271,7 +294,8 @@ class _SpatialRefit:
         source_sites = self.coordinates
         if self.distance_matrix is not None:
             source_sites = np.arange(len(self.groups)) if self.matrix_indices is None else self.matrix_indices
-        geometry = _SpatialGeometry(source_sites, self.distance_matrix, self.groups, self.structure, self.distance)
+        geometry = _SpatialGeometry(source_sites, self.distance_matrix, self.groups, self.structure, self.distance,
+                                    issparse(inputs.sampling))
         log_range = -np.inf if model.rho == 0 or np.isnan(model.rho) else np.log(model.rho)
         correlation = geometry.correlation(log_range)
         if model.tau2 > 0:
@@ -290,6 +314,10 @@ def _range_evaluator(geometry, objective, projection, extra):
         correlation = geometry.correlation(log_range)
         try:
             geometry.require_psd(correlation)
+            if geometry.sparse:
+                candidate = objective.with_components((correlation, *extra))
+                candidate.require_estimable(fixed)
+                return candidate.fit(fixed)
             projected = projection.T.dot(correlation).dot(projection) if projection is not None else correlation
             if len(extra):
                 components = np.concatenate((projected[None], projected_extra))
@@ -445,6 +473,7 @@ def meta_spatial(
     confidence_level: float = 0.95,
     tested_coefficients: ArrayLike | None = None,
     profile: bool = False,
+    sparse: bool = False,
 ) -> MetaSpatialResult:
     """Fit one spatial covariance term from coordinates or a distance matrix.
 
@@ -470,14 +499,14 @@ def meta_spatial(
         raise ValueError("method must be ML or REML")
     size = len(y)
     design, design_scale = _design_matrix(moderators, size, intercept)
-    sampling = _covariance(sampling_covariance, size, "sampling_covariance", vector=True)
+    sampling, names, intercepts, extra, fixed = _structured_inputs(
+        size, sampling_covariance, random_intercepts, covariance_components, fixed_variances, sparse,
+    )
+    sparse = issparse(sampling)
     geometry, term, location_keys, matrix = _prepare_spatial_term(MetaSpatialTerm(
         coordinates, groups, structure, distance, distance_matrix, location_ids, distance_levels, tau2, rho,
-    ), size)
+    ), size, sparse)
     blocks = term.groups
-    names, intercepts, extra, fixed = _random_components(
-        size, random_intercepts, covariance_components, fixed_variances,
-    )
     original_fixed = {name: float(value) for name, value in zip(names, fixed, strict=True) if np.isfinite(value)}
     fixed_at_fit = original_fixed.copy()
     spatial_name = "spatial"
@@ -489,7 +518,11 @@ def meta_spatial(
     if estimated_range:
         if not len(geometry.log_distances):
             raise ValueError("rho is not identifiable without positive within-group distances")
-        objective, scale, projection = _variance_objective_base(y, sampling, design / design_scale, method)
+        if sparse:
+            objective, scale = _variance_objective(y, sampling, extra, design / design_scale, method)
+            projection = None
+        else:
+            objective, scale, projection = _variance_objective_base(y, sampling, design / design_scale, method)
         range_fixed = np.r_[np.nan if tau2 is None else tau2 / scale, fixed / scale]
         evaluate_range = _range_evaluator(geometry, objective, projection, extra)
         log_range, variances, profile_value = _profile_range(
@@ -542,5 +575,6 @@ def meta_spatial(
             tau2_interval = fit.variance_intervals.get(spatial_name)
     return MetaSpatialResult(
         structure, spatial_variance, fitted_range, spatial_variance * correlation,
-        correlation if spatial_variance > 0 else np.full_like(correlation, np.nan), fit, tau2_interval, rho_interval,
+        correlation if spatial_variance > 0 else (None if sparse else np.full_like(correlation, np.nan)),
+        fit, tau2_interval, rho_interval,
     )

@@ -21,7 +21,7 @@ def _weighted_distance(coordinates):
     return cdist(coordinates, coordinates, metric="minkowski", p=3, w=np.array([1, 2, .4])**3)
 
 
-def _fit_case(case, reference):
+def _fit_case(case, reference, sparse=False):
     groups = np.repeat(np.arange(1, 11), 6)
     position = np.tile([0, 1, 2, 0, 3, 4], 10)
     index = np.arange(1, len(groups) + 1)
@@ -47,12 +47,12 @@ def _fit_case(case, reference):
         moderators=np.column_stack(((groups % 4) / 3, (position + 1) / 5)),
         random_intercepts={"region": (groups + position) % 5} if case.get("extra") else None,
         method=case["method"], structure=case["structure"], tau2=case.get("tau2"), rho=case.get("rho"),
-        test="t", dfs="contain", confidence_level=.9, profile=case.get("profile", False), **options,
+        test="t", dfs="contain", confidence_level=.9, profile=case.get("profile", False), sparse=sparse, **options,
     )
 
 
-def _check(case, reference):
-    result = _fit_case(case, reference)
+def _check(case, reference, sparse=False):
+    result = _fit_case(case, reference, sparse=sparse)
     fit = result.fit
     checks = {
         "tau2": result.tau2,
@@ -62,13 +62,15 @@ def _check(case, reference):
         "confint": fit.inference.confidence_intervals,
         "dfs": fit.inference.degrees_of_freedom,
         "likelihood": fit.log_likelihood,
-        "random_covariance": result.random_covariance[:7, :7],
+        "random_covariance": result.random_covariance[:7, :7].toarray() if sparse else result.random_covariance[:7, :7],
     }
     if case.get("extra"):
         checks["sigma2"] = fit.variance_components["region"]
     for key, actual in checks.items():
         np.testing.assert_allclose(actual, reference[key], rtol=4e-6, atol=2e-7, err_msg=key)
     correlation = result.random_correlation[:6, :6]
+    if sparse:
+        correlation = correlation.toarray()
     if result.structure == "SPEXP":
         scaled_distances = -np.log(correlation)
     elif result.structure == "SPGAU":
@@ -121,8 +123,9 @@ def _check_influence(fit, reference, extra):
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case["id"])
-def test_spatial_distance_methods_match_snapshots(case):
-    _check(case, EXPECTED["results"][case["id"]])
+@pytest.mark.parametrize("sparse", [False, True])
+def test_spatial_distance_methods_match_snapshots(case, sparse):
+    _check(case, EXPECTED["results"][case["id"]], sparse)
 
 
 @pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="live R parity is opt-in")

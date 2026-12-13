@@ -1,5 +1,7 @@
 """Sparse likelihood and covariance validation for Gaussian meta-regression."""
 
+from copy import copy
+
 import numpy as np
 from scipy.linalg import cho_factor, cho_solve, qr
 from scipy.sparse import csc_matrix, diags, eye, issparse
@@ -105,6 +107,12 @@ class SparseVarianceObjective(_VarianceOptimizer):
         self.design = design
         self.log_design_scale = float(np.log(np.abs(upper.diagonal())).sum())
         self.colors, self.positions = _trace_indices(sampling, components)
+
+    def with_components(self, components):
+        candidate = copy(self)
+        candidate.components = components
+        candidate.colors, candidate.positions = _trace_indices(self.sampling, components)
+        return candidate
 
     def component_scales(self):
         return np.array([component.diagonal().mean() for component in self.components])

@@ -14,10 +14,10 @@ from .meta_spatial import MetaSpatialParameters, MetaSpatialTerm, _prepare_spati
 
 
 class _JointSpatial:
-    def __init__(self, term, size, scale):
+    def __init__(self, term, size, scale, sparse=False):
         if not isinstance(term, MetaSpatialTerm):
             raise ValueError("each spatial term must be a MetaSpatialTerm")
-        self.geometry, self.term, self.location_keys, matrix = _prepare_spatial_term(term, size)
+        self.geometry, self.term, self.location_keys, matrix = _prepare_spatial_term(term, size, sparse)
         self.scale = scale
         # Preserve the original geometry if a callable builds a full distance matrix.
         self.refit_term = self.term
@@ -72,8 +72,7 @@ class _JointSpatial:
             return variance * self.fixed_correlation, jacobian
         if gradient and np.isfinite(log_range):
             values, derivative = geometry._correlation_entries(log_range, gradient=True)
-            correlation = geometry.coincident.copy()
-            correlation[geometry.rows, geometry.cols] = correlation[geometry.cols, geometry.rows] = values
+            correlation = geometry.coincident + geometry.off_diagonal(values)
             derivative /= position[-1] * (1 - position[-1])
         else:
             correlation = geometry.correlation(log_range)
@@ -89,11 +88,7 @@ class _JointSpatial:
         if gradient and self.free_variance:
             jacobian.append(correlation)
         if gradient:
-            range_gradient = np.zeros_like(correlation)
-            range_gradient[geometry.rows, geometry.cols] = range_gradient[geometry.cols, geometry.rows] = (
-                variance * derivative
-            )
-            jacobian.append(range_gradient)
+            jacobian.append(geometry.off_diagonal(variance * derivative))
         return covariance, jacobian
 
     @property
@@ -103,7 +98,7 @@ class _JointSpatial:
     def psd_values(self, position):
         _, log_range = self.parameter_values(position)
         correlation = self.geometry.correlation(log_range)
-        return np.array([np.linalg.eigvalsh(correlation[block])[0] for block in self.geometry.psd_blocks])
+        return np.fromiter(self.geometry.psd_values(correlation), dtype=float)
 
     def summarize(self, position):
         variance, log_range = self.parameter_values(position)

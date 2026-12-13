@@ -35,7 +35,7 @@ def _inputs():
     return study, endpoint, centre, dose, coordinates, design, sampling
 
 
-def _check_fit(case, expected):
+def _check_fit(case, expected, sparse=False):
     study, endpoint, centre, dose, coordinates, design, sampling = _inputs()
     left = case["pair"][0]
     outcomes = {"left": MetaOutcomeTerm(study, endpoint, "UN", (1, 2, 3))} if left == "UN" else {}
@@ -51,12 +51,15 @@ def _check_fit(case, expected):
             location_ids=np.arange(len(study)), distance_levels=reverse, rho=case["rho"],
         )
     result = meta_multivariate_terms(
-        expected["effects"], sampling, outcomes, random_slopes=slopes, spatial_terms=spatial, moderators=design,
+        expected["effects"], sampling, outcomes, sparse=sparse, random_slopes=slopes, spatial_terms=spatial, moderators=design,
         method=case["method"], test="t", dfs="contain", confidence_level=.9,
         profile={"right": [(case["profile"], 0)]} if case.get("profile") else False,
     )
     assert result.structures == dict(zip(("left", "right"), case["pair"], strict=True))
-    left_covariance = result.random_covariances["left"]
+    def array(value):
+        return value.toarray() if hasattr(value, "toarray") else value
+
+    left_covariance = array(result.random_covariances["left"])
     if left == "SPGAU":
         p = result.spatial_parameters["left"]
         np.testing.assert_allclose([p.tau2, p.rho], expected["first_variance"] + expected["first_range"], atol=3e-6)
@@ -74,9 +77,9 @@ def _check_fit(case, expected):
     p = result.spatial_parameters["right"]
     np.testing.assert_allclose([p.tau2, p.rho], [expected["second_variance"], expected["second_range"]], atol=3e-6)
     right_kernel = p.tau2 * np.exp(-city_distance / p.rho) * (centre[:, None] == centre)
-    np.testing.assert_allclose(result.random_covariances["right"], right_kernel, atol=1e-14)
-    np.testing.assert_allclose(result.random_correlations["right"], right_kernel / p.tau2, atol=1e-14)
-    np.testing.assert_allclose(result.fit.marginal_covariance, sampling + left_kernel + right_kernel, atol=1e-14)
+    np.testing.assert_allclose(array(result.random_covariances["right"]), right_kernel, atol=1e-14)
+    np.testing.assert_allclose(array(result.random_correlations["right"]), right_kernel / p.tau2, atol=1e-14)
+    np.testing.assert_allclose(array(result.fit.marginal_covariance), sampling + left_kernel + right_kernel, atol=1e-14)
     np.testing.assert_allclose(result.fit.coefficients, expected["coefficients"], atol=2e-6, rtol=0)
     np.testing.assert_allclose(result.fit.inference.covariance, expected["coefficient_covariance"], atol=2e-6, rtol=0)
     np.testing.assert_array_equal(result.fit.inference.degrees_of_freedom, expected["df"])
@@ -103,8 +106,9 @@ def _check_fit(case, expected):
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case["id"])
-def test_mixed_spatial_fit_matches_r_snapshot(case):
-    _check_fit(case, EXPECTED[case["id"]])
+@pytest.mark.parametrize("sparse", [False, True])
+def test_mixed_spatial_fit_matches_r_snapshot(case, sparse):
+    _check_fit(case, EXPECTED[case["id"]], sparse)
 
 
 @pytest.mark.parametrize("structure", ["SPEXP", "SPGAU", "SPLIN", "SPRAT", "SPSPH"])

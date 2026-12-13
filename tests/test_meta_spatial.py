@@ -33,16 +33,18 @@ def _inputs(case):
     return sampling, coordinates, block, (11 * index % 17) / 13
 
 
-def _check(case, reference):
+def _check(case, reference, sparse=False):
     sampling, coordinates, block, moderator = _inputs(case)
     site = (block - 1) % 4
     result = meta_spatial(
-        reference["effects"], sampling, coordinates,
+        reference["effects"], sampling, coordinates, sparse=sparse,
         groups=block, moderators=moderator, random_intercepts={"site": site} if case.get("extra") else None,
         structure=case["structure"], method=case["method"], tau2=case.get("tau2"), rho=case.get("rho"),
         test="t", dfs=case.get("dfs", "residual"), confidence_level=0.9,
     )
     fit = result.fit
+    marginal = fit.marginal_covariance.toarray() if sparse else fit.marginal_covariance
+    random = result.random_covariance.toarray() if sparse else result.random_covariance
     assert result.structure == case["structure"]
     locations = (np.array([0, 0, 0, 0, 0, 11]), np.array([0, 1, 4, 6, 7, 13]))
     checks = {
@@ -55,22 +57,23 @@ def _check(case, reference):
         "likelihood": fit.log_likelihood,
         "qe": fit.heterogeneity.statistic,
         "qm": fit.omnibus.statistic,
-        "random_entries": result.random_covariance[locations],
-        "marginal_entries": fit.marginal_covariance[locations],
+        "random_entries": random[locations],
+        "marginal_entries": marginal[locations],
     }
     if case.get("extra"):
         checks["extra"] = fit.variance_components["site"]
         sampling += checks["extra"] * (site[:, None] == site)
     for name, actual in checks.items():
         np.testing.assert_allclose(actual, reference[name], rtol=5e-6, atol=5e-7, err_msg=name)
-    np.testing.assert_allclose(fit.marginal_covariance, sampling + result.random_covariance)
+    np.testing.assert_allclose(marginal, sampling + random)
     np.testing.assert_allclose(result.random_correlation.diagonal(), 1)
-    assert not np.any(result.random_covariance[block[:, None] != block])
+    assert not np.any(random[block[:, None] != block])
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case["id"])
-def test_spatial_models_match_r_snapshot(case):
-    _check(case, EXPECTED["results"][case["id"]])
+@pytest.mark.parametrize("sparse", [False, True])
+def test_spatial_models_match_r_snapshot(case, sparse):
+    _check(case, EXPECTED["results"][case["id"]], sparse)
 
 
 @pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="live R parity is opt-in")
@@ -136,3 +139,26 @@ def test_spatial_fit_retains_inference_and_conditional_deletion():
     assert diagnostics.labels == tuple(range(1, 13))
     assert not diagnostics.failed_cases
     assert not diagnostics.deleted_parameters
+
+
+def test_sparse_spatial_kernel_ignores_between_group_pairs_at_scale():
+    from scipy.sparse import diags, issparse
+
+    count = 3000
+    group = np.repeat(np.arange(count), 4)
+    coordinates = np.tile([0., 1., 1., 3.], count)
+    effects = np.random.default_rng(553).normal(size=len(group))
+    fit = meta_spatial(effects, diags(np.full(len(group), .2)), coordinates, groups=group,
+                       structure="SPEXP", tau2=.3, rho=2.)
+    assert issparse(fit.random_covariance) and issparse(fit.random_correlation)
+    assert fit.fit.marginal_covariance.nnz == count * 16
+    assert fit.random_correlation[1, 2] == 1.
+    assert fit.random_correlation[1, 5] == 0.
+    assert fit.random_correlation[0, 3] == pytest.approx(np.exp(-1.5))
+
+
+def test_sparse_spatial_zero_variance_has_undefined_correlation():
+    result = meta_spatial([1, 3, 2, 4], [.1] * 4, [0, 1, 2, 3], tau2=0., sparse=True)
+    assert result.random_correlation is None
+    assert result.random_covariance.count_nonzero() == 0
+    assert np.isnan(result.rho)

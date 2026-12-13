@@ -248,6 +248,7 @@ Cox 快照 `da604d6` 完成 2,831 项实时对照，跳过 24 项绘图测试。
 | [稀疏多层模型](methods/meta-multilevel.md#稀疏多层模型) | metafor 5.2-1 | 2 组稀疏 ML/REML 模型，本地另核对 12,000 行的闭式基准及诊断 |
 | [比例风险生存整数排期](methods/group-sequential-survival.md#整数事件目标和入组日历) | gsDesign 3.11.0 | 4 组整数计划，核对事件目标、分配倍数、日历、Z 界和越界概率 |
 | [加权 log-rank](methods/group-sequential-weighted-logrank-design.md)、[MaxCombo](methods/group-sequential-maxcombo-design.md) 的整数入组 | R 独立积分 | 4 组非比例风险计划，核对整数分配倍数、把握度和相邻倍数 |
+| [稀疏空间荟萃分析](methods/meta-spatial.md#稀疏空间协方差) | metafor 及已知分组核 | 9 组核拟合、7 组距离和 4 组联合模型，另有 12,000 行稀疏存储检查。两套环境各通过 76 项检查，含实时 R |
 | [空间 Meta 回归](methods/meta-spatial.md) | metafor 5.0-1 | 9 组五种空间核，核对距离、空间协方差、额外随机截距与 Wald 推断 |
 | [空间距离与参数区间](methods/meta-spatial.md#本地验证) | metafor 5.0-1，sp 2.2-3 | 7 组最大距离、曼哈顿距离、WGS84、带名称距离矩阵和自定义距离，含 4 组空间方差、距离或额外方差分量的剖面似然区间 |
 | [空间模型删除诊断](methods/meta-influence.md) | metafor 5.0-1，sp 2.2-3 | 2 组共 20 次逐组删除，核对重估的距离、方差分量、系数、Cook 距离、DFBETAS 与删除残差 |

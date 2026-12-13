@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Literal
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 from scipy.optimize import minimize
-from scipy.sparse import csc_matrix, issparse
+from scipy.sparse import csc_matrix, issparse, spmatrix
 
 from ._meta_outcome_constraints import constrain_outcome_structure, outcome_fixed_parameters, outcome_parameter_groups
 from ._meta_outcome_profiles import (
@@ -159,8 +159,8 @@ class MetaMultivariateTermsResult:
 
     outcome_levels: dict[str, tuple[str | Real, ...]]
     structures: dict[str, str]
-    random_covariances: dict[str, Array]
-    random_correlations: dict[str, Array]
+    random_covariances: dict[str, Array | spmatrix]
+    random_correlations: dict[str, Array | spmatrix | None]
     fit: MetaMultilevelResult
     parameter_intervals: dict[str, dict[JointParameter, MetaOutcomeInterval]] | None = None
     spatial_parameters: dict[str, MetaSpatialParameters] | None = None
@@ -359,15 +359,24 @@ def _fit_structured_covariances(
                 covariance, jacobian = component.evaluate(parameters[span], gradient=True)
                 spatial_covariance = covariance if spatial_covariance is None else spatial_covariance + covariance
                 spatial_gradient.extend(jacobian)
-            marginal = objective.covariance(weights)
-            marginal += spatial_covariance if projection is None else projection.T.dot(spatial_covariance).dot(projection)
-            value, matrix_score = objective.evaluate_covariance(marginal, gradient=True)
-            if matrix_score is None:
-                return value, np.zeros_like(parameters)
-            score = np.einsum("jk,ijk->i", matrix_score, objective.components)
-            if projection is not None:
-                matrix_score = projection.dot(matrix_score).dot(projection.T)
-            spatial_gradient = [np.einsum("ij,ij->", matrix_score, derivative) for derivative in spatial_gradient]
+            if isinstance(components, tuple):
+                # The spatial matrix contributes once. Derivative matrices
+                # enter only the score, with zero weight in the covariance.
+                candidate = objective.with_components((*components, spatial_covariance, *spatial_gradient))
+                extended = np.r_[weights, 1., np.zeros(len(spatial_gradient))]
+                value, scores = candidate.evaluate(extended, gradient=True)
+                score = scores[:len(weights)]
+                spatial_gradient = scores[len(weights) + 1:]
+            else:
+                marginal = objective.covariance(weights)
+                marginal += spatial_covariance if projection is None else projection.T.dot(spatial_covariance).dot(projection)
+                value, matrix_score = objective.evaluate_covariance(marginal, gradient=True)
+                if matrix_score is None:
+                    return value, np.zeros_like(parameters)
+                score = np.einsum("jk,ijk->i", matrix_score, objective.components)
+                if projection is not None:
+                    matrix_score = projection.dot(matrix_score).dot(projection.T)
+                spatial_gradient = [np.einsum("ij,ij->", matrix_score, derivative) for derivative in spatial_gradient]
         else:
             value, score = objective.evaluate(weights, gradient=True)
         gradient = [derivative @ score[span] for derivative, span in zip(derivatives, covariance_slices, strict=True)]
@@ -399,7 +408,17 @@ def _fit_structured_covariances(
             for coefficients in derivative[:, model.rows, model.cols]:
                 tangent.append(sum(a * k for a, k in zip(coefficients, components[span], strict=True)))
         tangent.extend(k for k, active in zip(components[n_cells:], free, strict=True) if active)
-        objective.require_estimable_kernels(tangent)
+        for probe in ((.55, .32, .8) if spatial else (.55,)):
+            gradients = [kernel for component in spatial
+                         for kernel in component.evaluate(component.start(.5, probe), gradient=True)[1]]
+            try:
+                objective.require_estimable_kernels([*tangent, *gradients])
+            except ValueError as error:
+                last_error = error
+            else:
+                break
+        else:
+            raise last_error
     elif check_identifiability:
         observed = tangent_kernels(components)
         projected = tangent_kernels(objective.components)
@@ -461,6 +480,10 @@ def _fit_structured_covariances(
 
 
 def _covariance_correlation(covariance):
+    if issparse(covariance):
+        # Spatial covariance has a common marginal variance.
+        variance = covariance[0, 0]
+        return covariance / variance if variance > 0 else None
     sd = np.sqrt(covariance.diagonal())
     denominator = np.outer(sd, sd)
     return np.divide(covariance, denominator, out=np.full_like(covariance, np.nan), where=denominator > 0)
@@ -602,8 +625,6 @@ def meta_multivariate_terms(
         size, sampling_covariance, random_intercepts, covariance_components, fixed_variances, sparse,
     )
     sparse = issparse(sampling)
-    if sparse and spatial_terms:
-        raise ValueError("spatial terms currently require dense input")
     extra, fixed, membership = _group_variance_components(names, individual_extra, individual_fixed, variance_groups)
     if any(not isinstance(name, str) or not name or name in names for name in outcome_terms):
         raise ValueError("outcome-term names must be nonempty and unique across variance terms")
@@ -670,7 +691,7 @@ def meta_multivariate_terms(
         components = np.concatenate(blocks)
         objective, scale, projection = _variance_objective_base(y, fitted_sampling, design / design_scale, method)
         objective = objective.with_components(components, projection)
-    spatial = {name: _JointSpatial(term, size, scale) for name, term in spatial_terms.items()}
+    spatial = {name: _JointSpatial(term, size, scale, sparse) for name, term in spatial_terms.items()}
     if test != "z" and isinstance(dfs, str) and dfs == "contain":
         for component in spatial.values():
             block = component.term.groups

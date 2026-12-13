@@ -33,7 +33,7 @@ print(result.tau2, result.tau2_interval, result.fit.inference.confidence_interva
 | `SPRAT` | 有理二次 | `1/(1+u**2)` |
 | `SPSPH` | 球形 | `max(1-u, 0)**2 * (1+u/2)` |
 
-`tau2` 是空间方差，`rho` 与距离使用同一单位。设为 `None` 的参数由 ML 或 REML 估计。给定距离参数时优化方差。估计距离参数时，在对数尺度搜索方差分量的剖面似然，并比较零和无穷的边界。零距离参数下，同组不同位置的空间效应独立。无穷距离参数下，空间项退化为分组随机截距。估计方差为零时，空间相关系数和待估距离参数返回 `NaN`。当组内无正距离，或空间方差为正且剖面似然在数值上持平时，接口报告距离参数不可识别。Python 要求随机效应相关矩阵半正定。对可能产生不定相关矩阵的距离与核组合逐组检查，并在拟合时搜索半正定范围。
+`tau2` 是空间方差，`rho` 与距离使用同一单位。设为 `None` 的参数由 ML 或 REML 估计。给定距离参数时优化方差。估计距离参数时，在对数尺度搜索方差分量的剖面似然，并比较零和无穷的边界。零距离参数下，同组不同位置的空间效应独立。无穷距离参数下，空间项退化为分组随机截距。估计方差为零时，待估距离参数返回 `NaN`，稠密空间相关矩阵全为 `NaN`，稀疏路径的相关矩阵返回 `None`。当组内无正距离，或空间方差为正且剖面似然在数值上持平时，接口报告距离参数不可识别。Python 要求随机效应相关矩阵半正定。对可能产生不定相关矩阵的距离与核组合逐组检查，并在拟合时搜索半正定范围。
 
 可通过 `moderators` 加入调节变量，通过 `random_intercepts` 或 `covariance_components` 加入额外的随机截距或已知协方差核。`fixed_variances` 为额外项固定方差。结果的 `random_covariance` 和 `random_correlation` 按观测行排列。其 `fit` 提供固定效应推断、边际协方差和对数似然，可继续用于多层预测及删除诊断。删除诊断默认重估待估的空间参数和额外方差。 [多层回归](meta-multilevel.md) · [预测](meta-prediction.md) · [影响诊断](meta-influence.md)
 
@@ -76,9 +76,19 @@ R 4.5.3 和 metafor 5.0-1 的九个人工场景覆盖五种核、ML 与 REML、�
 
 其中两个场景另核对 20 次逐组删除重估，覆盖交叉随机截距的联合估计和已知空间方差下的距离估计。
 
-混合拟合新增四组 metafor 5.2-1 对照，覆盖 `UN/SPEXP`、`GEN/SPEXP`、`SPGAU/SPEXP`、部分固定参数和带索引的预计算距离。另核对两个 90% 区间，分别针对方差和距离。测试还覆盖四次逐组删除重估以及五种核的解析导数。稀疏求解仍在迁移范围内。 [用例](../../validation/meta_mixed_spatial/cases.json) · [R 对照脚本](../../validation/meta_mixed_spatial/oracle.R) · [参考结果](../../validation/meta_mixed_spatial/expected.json)
+混合拟合新增四组 metafor 5.2-1 对照，覆盖 `UN/SPEXP`、`GEN/SPEXP`、`SPGAU/SPEXP`、部分固定参数和带索引的预计算距离。另核对两个 90% 区间，分别针对方差和距离。测试还覆盖四次逐组删除重估以及五种核的解析导数。 [用例](../../validation/meta_mixed_spatial/cases.json) · [R 对照脚本](../../validation/meta_mixed_spatial/oracle.R) · [参考结果](../../validation/meta_mixed_spatial/expected.json)
 
 ```sh
 R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 python -m pytest -q -W error \
     tests/test_meta_spatial.py tests/test_meta_spatial_distances.py tests/test_meta_mixed_spatial.py
 ```
+
+## 稀疏空间协方差
+
+`meta_spatial` 与 `meta_multivariate_terms` 接受 `sparse=True`，也可传入 SciPy 稀疏抽样协方差或已知核。只对同组的地点对计算距离与相关系数。同组重合地点保持完全相关。空间随机协方差、可定义的相关矩阵和拟合边际协方差采用稀疏存储。结局或随机斜率自身的低维参数矩阵仍为普通数组。
+
+单空间项对候选距离参数逐次优化方差。联合模型用当前空间协方差更新分解，用各参数的导数矩阵计算得分。删除诊断仍按被删记录所在的原始坐标重建相关矩阵。稀疏路径的剖面区间与稠密模型使用相同的似然比阈值。
+
+若只有一个大组，指数或高斯核通常仍会产生接近完整的矩阵。需检查半正定性时，逐个组将局部相关矩阵展开进行特征值计算。自定义距离函数和显式距离矩阵仍按输入的完整地点集合处理。小样本剖面区间可能在稠密路径更快。
+
+测试覆盖五种核、固定和自由距离、WGS84、重复地点、两种空间项交叉及与随机斜率或多结局联合拟合。另以 3,000 个独立组，每组 4 条记录，验证 12,000 阶边际协方差中仅存 48,000 个非零项。
