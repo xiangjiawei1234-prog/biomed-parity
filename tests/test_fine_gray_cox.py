@@ -125,7 +125,7 @@ def test_cox_censoring_invalid(options):
 @pytest.mark.parametrize("varying", [False, True])
 @pytest.mark.parametrize("conservative", [False, True])
 def test_streamed_standard_errors_against_case_perturbations(monkeypatch, varying, conservative):
-    from biomed_parity.fine_gray import _CoxWeightedRisk
+    from biomed_parity.fine_gray import _IndividualWeightedRisk
 
     case = DATA["cases"][3]
     mode = "conservative" if conservative else "full"
@@ -133,14 +133,14 @@ def test_streamed_standard_errors_against_case_perturbations(monkeypatch, varyin
     dense = _fit(DATA, case, mode, varying)
     options = dict(cov2=np.array(DATA["z"])[:, 1], tf=np.log1p) if varying else {}
     seen = []
-    columns = _CoxWeightedRisk.jump_columns
+    columns = _IndividualWeightedRisk.jump_columns
 
     def track(*args):
         for column in columns(*args):
             seen.append(1)
             yield column
 
-    monkeypatch.setattr(_CoxWeightedRisk, "jump_columns", track)
+    monkeypatch.setattr(_IndividualWeightedRisk, "jump_columns", track)
     model = fine_gray(case["time"], DATA["status"], DATA["x"], cengroup=DATA["group"],
                       censoring_covariates=DATA["z"], conservative=conservative,
                       influence="stream", gtol=1e-11, **options)

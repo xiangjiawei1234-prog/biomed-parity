@@ -638,24 +638,8 @@ class _VaryingRisk(_SubdistributionRisk):
         return np.einsum("ik,jk->ij", influence, influence)
 
 
-class _CoxWeightedRisk(_VaryingRisk):
+class _IndividualWeightedRisk:
     """Stream individual censoring ratios on the target event grid."""
-
-    def __init__(self, time, status, x, groups, failure, censor, tf, width, design, conservative):
-        from ._fine_gray_censoring import CoxCensoring
-
-        _SubdistributionRisk.__init__(self, time, status, x, groups, failure, censor, build_km=False)
-        self.width = width
-        self.functions = (_matrix(tf(self.times[self.events].copy())) if width
-                          else np.empty((self.events.sum(), 0)))
-        if self.functions.shape != (self.events.sum(), width):
-            raise ValueError("tf must give one column per cov2 column and one row per distinct target time")
-        self.patterns = None
-        self.shared = _shared_basis(self.functions, x.shape[1] - width)
-        self.repeated = None if self.shared or not width else _column_groups(x[:, -width:])
-        self.competing = ~(self.target | self.censor)
-        self.censoring = CoxCensoring(time, self.censor, self.competing, groups, design)
-        self.conservative = conservative
 
     def _steps(self, beta):
         p = len(beta) - self.width
@@ -723,6 +707,38 @@ class _CoxWeightedRisk(_VaryingRisk):
             yield column
 
 
+class _KMInference(_IndividualWeightedRisk):
+    def __init__(self, fitted, width, conservative):
+        from ._fine_gray_censoring import KaplanMeierCensoring
+
+        self.width = width
+        self.functions = fitted.functions if width else None
+        self.x = fitted.x
+        self.times, self.index = fitted.times, fitted.index
+        self.events, self.target, self.count = fitted.events, fitted.target, fitted.count
+        self.competing = ~(fitted.target | fitted.censor)
+        self.censoring = KaplanMeierCensoring(fitted)
+        self.conservative = conservative
+
+
+class _CoxWeightedRisk(_IndividualWeightedRisk, _VaryingRisk):
+    def __init__(self, time, status, x, groups, failure, censor, tf, width, design, conservative):
+        from ._fine_gray_censoring import CoxCensoring
+
+        _SubdistributionRisk.__init__(self, time, status, x, groups, failure, censor, build_km=False)
+        self.width = width
+        self.functions = (_matrix(tf(self.times[self.events].copy())) if width
+                          else np.empty((self.events.sum(), 0)))
+        if self.functions.shape != (self.events.sum(), width):
+            raise ValueError("tf must give one column per cov2 column and one row per distinct target time")
+        self.patterns = None
+        self.shared = _shared_basis(self.functions, x.shape[1] - width)
+        self.repeated = None if self.shared or not width else _column_groups(x[:, -width:])
+        self.competing = ~(self.target | self.censor)
+        self.censoring = CoxCensoring(time, self.censor, self.competing, groups, design)
+        self.conservative = conservative
+
+
 def _covariates(covariates, cov2):
     if cov2 is None:
         return _matrix(covariates), 0
@@ -743,13 +759,16 @@ def fine_gray(time: ArrayLike, status: ArrayLike, covariates: ArrayLike | None =
               censoring_covariates: ArrayLike | None = None, conservative: bool = False,
               cengroup: ArrayLike | None = None, failcode=1, cencode=0, initial: ArrayLike | None = None,
               gtol: float = 1e-6, maxiter: int = 10, variance: bool = True,
-              influence: bool | Literal["stream"] = False) -> FineGrayFit:
+              influence: bool | Literal["stream"] = False,
+              km_variance: Literal["cmprsk", "case_weight"] = "cmprsk") -> FineGrayFit:
     """Fit proportional subdistribution hazards with KM or Cox censoring weights.
 
     With censoring_covariates, fit a Breslow Cox censoring model with
     separate baselines by cengroup. Set conservative=True to hold those
     estimated weights fixed when computing the sandwich covariance.
-    With Cox weights, influence=True retains individual coefficient and
+    km_variance="case_weight" differentiates the KM product limit, including
+    ties and contributions from other strata. With this or Cox weights,
+    influence=True retains individual coefficient and
     log baseline jump derivatives for prediction standard errors.
     influence="stream" retains the fitted risk model and reconstructs
     jump derivatives up to the latest requested horizon on each query.
@@ -777,15 +796,20 @@ def fine_gray(time: ArrayLike, status: ArrayLike, covariates: ArrayLike | None =
     stream = isinstance(influence, str) and influence == "stream"
     if not stream and not isinstance(influence, (bool, np.bool_)):
         raise ValueError("influence must be boolean or 'stream'")
-    if influence and (not variance or censoring_covariates is None):
-        raise ValueError("influence requires variance and censoring_covariates")
+    if km_variance not in ("cmprsk", "case_weight"):
+        raise ValueError("km_variance must be cmprsk or case_weight")
+    case_weight = km_variance == "case_weight"
+    if case_weight and censoring_covariates is not None:
+        raise ValueError("km_variance applies only to KM censoring")
+    if influence and (not variance or (censoring_covariates is None and not case_weight)):
+        raise ValueError("influence requires variance and either censoring_covariates or km_variance='case_weight'")
     if not isinstance(conservative, (bool, np.bool_)):
         raise ValueError("conservative must be boolean")
     if censoring_covariates is not None:
         model = _CoxWeightedRisk(*args, tf, width, _matrix(censoring_covariates), conservative)
     else:
-        if conservative:
-            raise ValueError("conservative requires censoring_covariates")
+        if conservative and not case_weight:
+            raise ValueError("conservative requires censoring_covariates or km_variance='case_weight'")
         model = _VaryingRisk(*args, tf, width) if width else _SubdistributionRisk(*args)
     beta = np.zeros(x.shape[1]) if initial is None else _numeric_vector(initial, "initial")
     if len(beta) != x.shape[1]:
@@ -805,6 +829,9 @@ def fine_gray(time: ArrayLike, status: ArrayLike, covariates: ArrayLike | None =
             step *= .5
         else:
             break
+    if variance and case_weight:
+        model = _KMInference(model, width, conservative)
+        risk = beta
     covariance = model.sandwich(information, risk, means, jumps) if variance else None
     functions = model.functions if width else None
     adjustment = _time_predictor(center[None, :], beta, functions)[0] if width else np.dot(center, beta)

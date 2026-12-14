@@ -80,3 +80,57 @@ class _Baseline:
         exposure = changes[:-1].cumsum(axis=0) / self.denominator[:, None]
         drift = (exposure * self.jump[:, None]).cumsum(axis=0)
         return self.censor[:, None] * exposure[self.idx] - self.risk[:, None] * drift[self.idx]
+
+
+class KaplanMeierCensoring:
+    """Case-weight derivatives of group-specific product-limit estimates."""
+
+    def __init__(self, model):
+        self.strata = [_ProductLimit(model, g) for g in model.strata if len(g.competitors)]
+        self.coefficients = np.empty(0)
+        self.influence = np.empty((len(model.x), 0))
+
+
+class _ProductLimit:
+    def __init__(self, model, group):
+        self.rows = group.rows
+        self.idx = group.local
+        self.times = model.times[group.positions]
+        self.censor = model.censor[self.rows]
+        self.risk = group.risk
+        self.censored = group.censored
+        self.competitors = group.competitors
+        self.observed = self.times[group.competing_local]
+        self.denominator = group.at_observation[group.competing_local]
+        self.knots = model.times
+        self.steps = group.steps
+        self.values = group.values
+        self.start = self._limit(self.observed)
+
+    def _limit(self, time):
+        return np.searchsorted(self.times, time * (1 - 100 * np.finfo(float).eps), side="right")
+
+    def apply(self, log_weight, time):
+        knot = np.searchsorted(self.knots, time)
+        survival = self.values[np.searchsorted(self.steps, knot, side="right") - 1]
+        mask = self.observed < time
+        rows = self.competitors[mask]
+        if survival == 0:
+            log_weight[rows] = -np.inf
+        else:
+            log_weight[rows] += np.log(survival / self.denominator[mask])
+
+    def accumulate(self, time, terms, changes, derivative):
+        # G(t-)/G(s-) contains the jumps at s but excludes those at t.
+        mask = self.observed < time
+        contribution = terms[self.competitors[mask]]
+        np.add.at(changes, self.start[mask], contribution)
+        changes[self._limit(time)] -= contribution.sum(axis=0)
+
+    def correction(self, changes):
+        # Differentiate -log(1 - d/Y) including tied censoring jumps.
+        exposure = changes[:-1].cumsum(axis=0)
+        remaining = (self.risk - self.censored)[:, None]
+        impact = np.divide(exposure, remaining, where=remaining > 0, out=np.zeros_like(exposure))
+        drift = np.cumsum(impact * (self.censored / self.risk)[:, None], axis=0)
+        return self.censor[:, None] * impact[self.idx] - drift[self.idx]

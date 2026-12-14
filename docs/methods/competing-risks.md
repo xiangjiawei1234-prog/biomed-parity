@@ -161,3 +161,20 @@ print(model.predict_se(new_data, times=[6, 12, 24]))
 该模式保留训练风险集、删失模型和系数影响值，查询时只重算到最晚请求时点。预测按批执行，每批最多 64 个对象。使用对数累积风险归一化跳跃权重，逐时点更新影响值。每批都要重新遍历风险集，因此频繁查询或大批量预测时应实测时间开销。需要完整的逐人基线影响矩阵时仍用 `influence=True`。保存流式模型时须按训练数据管理其访问权限。
 
 [性能脚本](../../validation/fine_gray/benchmark.py) 用 `3600 --influence` 和 `3600 --influence --stream` 分别启动单线程进程。1,209 个目标事件时点，5 个对象查询 3 个时点，本机进程峰值内存分别为 192.4 和 58.3 MiB。该数值包含解释器与依赖库。分层删失、并列时点、固定项及连续时变项的标准误均用个案权重扰动复核。
+
+## Kaplan–Meier 删失权重的预测标准误
+
+在没有删失回归预测因子的模型中，`km_variance="cmprsk"` 仍为默认值，沿用 `cmprsk::crr` 的方差校正。若需要个体预测标准误，可明确选择 `km_variance="case_weight"`。两个选项使用相同的拟合过程，估计系数和点预测保持不变。
+
+```python
+from biomed_parity.fine_gray import fine_gray
+
+fit = fine_gray(time, status, x, cengroup=site,
+                km_variance="case_weight", influence="stream")
+print(fit.baseline_se_at([6, 12, 24]))
+print(fit.predict_se(x[:5], times=[6, 12, 24]))
+```
+
+个案权重法对每个删失组的 Kaplan–Meier 乘积逐项求导。若竞争事件发生于 s，后续目标事件发生于 t，删失生存率比值包含从 s 到 t 之前的删失跳跃。在险人数为 Y、同一时点删失数为 d 时，负对数跳跃的导数包含分母 Y−d。若整组剩余人员均删失，生存率归零，后续该组的竞争事件权重为零。各组贡献共同进入目标事件风险集，校正不限定于目标事件所在组。这些约定使方差可能不同于默认值。`conservative=True` 可固定估计的删失权重。
+
+[独立 R 核验](../../validation/fine_gray/cox-independent.R) 以 `cox.json` 为数据输入，加 `--km` 选项。对 96 位受试者逐人改变权重，分别调用 `survival::survfit` 并重拟合亚分布风险模型，核对四个固定效应设计和一个连续时变设计。系数、协方差、基线风险增量、基线与个体预测标准误的绝对差均小于 1e−9。个案权重法在方差计算时逐时点重建风险集，超大队列应先评估耗时。

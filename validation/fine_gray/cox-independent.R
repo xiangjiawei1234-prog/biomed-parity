@@ -1,7 +1,9 @@
 # Double-precision reference. Refit both models under case-weight perturbations.
 options(warn=2)
 suppressPackageStartupMessages(library(survival))
-d <- jsonlite::fromJSON(commandArgs(trailingOnly=TRUE)[1],simplifyVector=FALSE)
+args <- commandArgs(trailingOnly=TRUE)
+km <- "--km" %in% args
+d <- jsonlite::fromJSON(args[1],simplifyVector=FALSE)
 matrix_of <- function(x) do.call(rbind,lapply(x,unlist))
 x <- matrix_of(d$x)
 z <- matrix_of(d$z)
@@ -15,6 +17,20 @@ case_fit <- function(case, varying=FALSE) {
     deaths <- outer(grid,t,"==") & matrix(status==1,length(grid),n,byrow=TRUE)
     features <- lapply(grid,function(v) if(varying) cbind(x,z[,2]*log1p(v)) else x)
     censor_weights <- function(w) {
+        if(km) {
+            ratios <- at_risk*1.
+            for(level in unique(g)) {
+                ix <- which(g==level)
+                fit <- survfit(Surv(t[ix],status[ix]==0) ~ 1, weights=w[ix], se.fit=FALSE)
+                left <- function(v) c(1, fit$surv)[1+findInterval(v,fit$time,left.open=TRUE)]
+                prior <- ix[status[ix]==2]
+                for (j in prior) {
+                    after <- grid>t[j]
+                    ratios[after,j] <- ifelse(grid[after]>max(t[ix]),0,left(grid[after])/left(t[j]))
+                }
+            }
+            return(ratios)
+        }
         cfit <- coxph(Surv(t,status==0) ~ z+strata(g),weights=w,robust=FALSE,ties="breslow",
                       control=coxph.control(eps=1e-12,toler.chol=1e-14))
         risk <- exp(drop(z %*% coef(cfit)))
@@ -56,7 +72,7 @@ case_fit <- function(case, varying=FALSE) {
         list(beta=beta,jumps=jumps,information=info)
     }
     fit <- estimate(rep(1,n))
-    fit$censor_beta <- unname(coef(coxph(Surv(t,status==0) ~ z+strata(g),ties="breslow",
+    if(!km) fit$censor_beta <- unname(coef(coxph(Surv(t,status==0) ~ z+strata(g),ties="breslow",
                                          control=coxph.control(eps=1e-12,toler.chol=1e-14))))
     derivative <- function(i,adjust) {
         v <- numeric(n)

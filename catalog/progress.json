@@ -94,6 +94,7 @@
         "cov2 与 tf 时变效应，含无固定项、分组删失修正、并列事件和 FGR 时变预测",
         "分段时变效应的风险矩合并、跨时段稳健协方差与指定时点批量预测，含 20 万行验收",
         "Cox 删失下按需重算逐时点影响值，支持分批预测及乱序、重复查询日期",
+        "KM 分组删失的个案权重导数、完整与固定权重协方差、基线及个体预测标准误",
         "Cox 删失下的系数和基线跳跃影响、累积亚分布风险及个体预测标准误",
         "Cox 删失权重与分层基线、联合公式缺失筛选、两种稳健协方差及个案权重微分验证",
         "24 个连续时变项的时间函数分组、重复协变量矩及分批稳健得分，含四种 R 对照",
@@ -110,10 +111,11 @@
         "validation/fine_gray/varying-expected.json",
         "validation/fine_gray/wide.json",
         "validation/fine_gray/cox.json",
-        "validation/fine_gray/cox-independent.json"
+        "validation/fine_gray/cox-independent.json",
+        "validation/fine_gray/km-independent.json"
       ],
       "remaining": [
-        "超大队列连续时变项的风险集计算及 KM 删失权重下的预测标准误"
+        "超大队列连续时变项及个案权重推断的风险集计算成本"
       ]
     },
     "coxme-mixed-cox": {
