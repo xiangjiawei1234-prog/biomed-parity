@@ -1,4 +1,4 @@
-# 固定日历下的 MaxCombo 样本量反算
+# MaxCombo 分析时点和样本量反算
 
 `maxcombo_design` 根据指定的分析时间、Fleming–Harrington 组件和目标把握度，反算所需的共同入组率倍数。各入组期与各分层的入组率乘同一个倍数，风险、脱落率、分配比例和分析时间沿用设计输入。返回末期预计入组人数、各分析期累计事件数、缩放后的入组计划及零假设和备择下的逐期越界概率。 [gsDesign2 样本量入口](https://merck.github.io/gsDesign2/reference/gs_design_combo.html) · [MaxCombo 得分与越界概率](group-sequential-maxcombo.md)
 
@@ -25,13 +25,22 @@ print(result.sample_size, result.event_targets, result.power)
 print(result.trial.accrual_rates)
 ```
 
+## 按预计进度安排分析
+
+固定日历之外，`maxcombo_design` 可按两种进度安排期中分析。只给末次日期时，例如 `analysis_times=[26]`，程序在该日期前求解期中时点。给出各期日期时，例如 `analysis_times=[14, 26]`，第一期最早在第 14 个月进行。两种进度参数互斥，分数须严格递增并以 1 结束。
+
+- `information_fractions=[.45, 1]` 要求所有曾启用的组件均达到各自末期零假设信息量的 45%。只在后期启用的组件也计入，始终停用的组件不计入。
+- `event_fractions=[.45, 1]` 按备择下预计累计事件数与末期预计事件数的比值排期。`spending_fractions` 单独控制花费，不能据此改变日期。
+
+[独立 R 计算](../../validation/group_sequential_maxcombo_design/timing.R) 分别对每个组件求根，再取最晚日期。两期试验每月入组 15 人，持续 12 个月，风险比由 1.15 降至 0.56。达到 45% 预计事件数需 12.0012 个月，普通 log-rank 达到 45% 信息量需 12.0793 个月，同时考虑 FH(0,1) 后需 17.8549 个月。共同缩放入组率会保留这些比例，因此反算样本量与按批取整时沿用该日历。这里使用计划参数，尚未纳入实际期中观察值。
+
 ## 日历与求解
 
 - `analysis_times` 是固定、严格递增的日历时点。`active` 按分析期指定参与最大 Z 统计量的组件。可传入固定疗效边界，或用 Hwang–Shih–DeCani 或 Lan–DeMets O’Brien–Fleming 花费校准上界。无效边界固定，`binding` 决定无效停止是否纳入零假设边界校准。
 - 得分的均值和协方差与入组量成比例，标准化备择均值与入组量的平方根成比例。用固定的观察期和边界求解累计疗效概率达到 `1 - beta` 的最小入组倍数。至少一项受监测的漂移须为正。支持同一期不同组件的漂移符号相反，也支持各期之间变号。两条停止边界均为无穷且方向相反的期次可完全跳过。
 - `sample_size` 是末次分析时已入组的人数。末次分析早于入组结束时，`information.planned_enrollment` 仍表示全计划入组量。分层、分段与两臂脱落的相对结构保留。可在 `information` 查看同一方案的逐期计数和得分矩。
 - 默认 `convention="separate"` 使用两种假设各自的得分协方差。`convention="gsdesign2"` 使用 gsDesign2 1.2.0 的共享相关及早期漂移换算。
-- `enrollment_multiple` 要求末次分析前的总入组量为指定的分配倍数。`planned_enrollment` 给出选定的整数方案。固定边界且漂移变号时直接检查整数格点。用相同的固定日历重新预测事件、得分协方差及越界概率。按事件进度或信息量调整分析时间仍待对照。
+- `enrollment_multiple` 要求末次分析前的总入组量为指定的分配倍数。`planned_enrollment` 给出选定的整数方案。固定边界且漂移变号时直接检查整数格点。用相同的固定日历重新预测事件、得分协方差及越界概率。
 
 `FutilitySpending(..., hypothesis="null")` 可以在入组反算中自动校准无效界。固定日历下，共同入组倍数保留零假设的相关矩阵和花费分数，所得边界可以直接用于搜索。备择假设花费时，每个候选规模都更新备择均值和无效界。若采用约束性无效停止且未预先指定疗效界，后续疗效界同步重算。末期无效判断不改变此前的疗效越界概率，搜索时省略此项，返回结果时按最终规模完整计算。 [把握度与无效花费](group-sequential-maxcombo.md#效能与停止规则)
 

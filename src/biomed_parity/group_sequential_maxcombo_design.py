@@ -9,15 +9,16 @@ from numpy.typing import ArrayLike, NDArray
 from scipy.optimize import brentq
 
 from ._group_sequential_accrual import _bounded_design, _mixed_accrual
+from .group_sequential import _information_vector
 from .group_sequential_maxcombo import (
     MaxComboInformation, MaxComboPower, _MaximumDistribution, _maximum_crossings,
     maxcombo_information, maxcombo_power,
 )
 from .group_sequential_spending import FutilitySpending, _testing_mask
 from .group_sequential_survival import (
-    SurvivalTrial, _integer_accrual_multiplier, _scalar, _validate_enrollment_multiple, _with_accrual_scale,
+    SurvivalTrial, _expected_counts, _integer_accrual_multiplier, _rate_matrix, _scalar, _validate_enrollment_multiple, _with_accrual_scale,
 )
-from .group_sequential_weighted_logrank import FlemingHarringtonWeight
+from .group_sequential_weighted_logrank import FlemingHarringtonWeight, _timeline
 
 
 @dataclass(frozen=True)
@@ -147,11 +148,54 @@ def _alternative_scale(info, options, target, multiple):
     return _integer_accrual_multiplier(multiplier, base, multiple)
 
 
+def _scheduled_projection(trial, weights, times, hazard_ratios, active, information_fractions, event_fractions):
+    if information_fractions is None and event_fractions is None:
+        return maxcombo_information(trial, weights, analysis_times=times, hazard_ratios=hazard_ratios, active=active)
+    if information_fractions is not None and event_fractions is not None:
+        raise ValueError("choose one of information_fractions and event_fractions")
+    events = event_fractions is not None
+    fractions = _information_vector(np.atleast_1d(event_fractions if events else information_fractions))
+    times = _timeline(times, "analysis_times")
+    if len(times) not in (1, len(fractions)):
+        raise ValueError("provide the final time or one minimum time per fraction")
+    final = times[-1]
+    reference = maxcombo_information(trial, weights, analysis_times=[final], hazard_ratios=hazard_ratios)
+    weights = reference.weights
+    mask = np.ones((len(fractions), len(weights)), dtype=bool) if active is None else np.asarray(active)
+    if mask.shape != (len(fractions), len(weights)) or mask.dtype.kind != "b" or not mask.any(axis=1).all():
+        raise ValueError("active must be a Boolean matrix with at least one test per analysis")
+    included = mask.any(axis=0)
+    schedule = times.copy() if len(times) > 1 else np.r_[np.zeros(len(fractions)-1), final]
+
+    control = trial.control_hazards
+    experimental = control * _rate_matrix(
+        trial.hazard_ratio if hazard_ratios is None else hazard_ratios, "hazard_ratios", *control.shape,
+    )
+
+    def progress(time):
+        if time == 0:
+            return 0.
+        if time == final:
+            return 1.
+        count = _expected_counts(trial, time, control, experimental).total_events
+        if events or count == 0:
+            return count / reference.counts.total_events[0]
+        current = maxcombo_information(trial, weights, analysis_times=[time], hazard_ratios=hazard_ratios)
+        return np.min(current.null_information[0, included] / reference.null_information[0, included])
+
+    for look, fraction in enumerate(fractions[:-1]):
+        if progress(schedule[look]) < fraction:
+            schedule[look] = brentq(lambda t: progress(t) - fraction, schedule[look], final)
+    return maxcombo_information(trial, weights, analysis_times=schedule, hazard_ratios=hazard_ratios, active=mask)
+
+
 def maxcombo_design(
     trial: SurvivalTrial,
     weights: Iterable[FlemingHarringtonWeight],
     *,
     analysis_times: ArrayLike,
+    information_fractions: ArrayLike | None = None,
+    event_fractions: ArrayLike | None = None,
     hazard_ratios: ArrayLike | None = None,
     active: ArrayLike | None = None,
     upper_boundaries: ArrayLike | None = None,
@@ -172,7 +216,10 @@ def maxcombo_design(
 ) -> MaxComboDesign:
     """Find a common accrual-rate multiplier for power at fixed calendar looks.
 
-    The timing, component weights, hazard and dropout rates stay fixed.
+    With fractions, supply the final time alone or a minimum per look.
+    Information timing uses the least advanced null information fraction
+    among components used at any look. Event timing uses alternative events.
+    Once scheduled, the timing, component weights, hazard and dropout rates stay fixed.
     Score covariance scales directly with enrollment; standardized means
     scale with its square root. Mixed-sign drift is searched with fixed
     boundaries for the first feasible enrollment. With an enrollment_multiple,
@@ -190,8 +237,8 @@ def maxcombo_design(
     if not 0 < target < 1:
         raise ValueError("beta must be in (0, 1) and yield a representable target power")
     dynamic = isinstance(futility_spending, FutilitySpending) and futility_spending.hypothesis == "alternative"
-    baseline = maxcombo_information(
-        trial, weights, analysis_times=analysis_times, hazard_ratios=hazard_ratios, active=active,
+    baseline = _scheduled_projection(
+        trial, weights, analysis_times, hazard_ratios, active, information_fractions, event_fractions,
     )
     power_options = dict(
         lower_boundaries=lower_boundaries, spending_fractions=spending_fractions,

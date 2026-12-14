@@ -129,6 +129,11 @@ def test_maxcombo_design_matches_live_r():
     )
     for case in json.loads(read.stdout)["cases"]:
         _check_mixed_drift(case)
+    read = subprocess.run(
+        ["Rscript", "--vanilla", str(FIXTURES / "timing.R"), str(FIXTURES)],
+        env=env, capture_output=True, check=True, text=True, timeout=120,
+    )
+    _check_timing(json.loads(read.stdout))
 
 
 def _check_mixed_drift(case):
@@ -222,3 +227,55 @@ def test_disabled_look_can_have_negative_drift():
 def test_sample_size_search_rejects_unsuitable_targets_and_drifts(options, message):
     with pytest.raises(ValueError, match=message):
         maxcombo_design(SurvivalTrial(), [FlemingHarringtonWeight()], analysis_times=[24.], **options)
+
+
+def _check_timing(expected):
+    trial = SurvivalTrial(control_hazards=[.07, .09], hazard_durations=[4], accrual_durations=[12],
+                          accrual_rates=[15])
+    weights = [FlemingHarringtonWeight(), FlemingHarringtonWeight(0, 1)]
+    for label, minima, active in [
+        ("events", [26], [[True, False], [False, True]]),
+        ("both", [12, 26], [[True, False], [False, True]]),
+        ("ordinary", [26], [[True, False], [True, False]]),
+        ("events", [14, 26], [[True, False], [True, False]]),
+    ]:
+        key = "event_fractions" if label == "events" else "information_fractions"
+        options = dict(hazard_ratios=[1.15, .56], active=active, upper_boundaries=[3.1, 2.3],
+                       beta=.3, enrollment_multiple=10)
+        result = maxcombo_design(trial, iter(weights), analysis_times=minima, **options, **{key: [.45, 1]})
+        calendar = [max(expected[label], minima[0] if len(minima) > 1 else 0), 26]
+        np.testing.assert_allclose(result.information.analysis_times, calendar, atol=1e-8, rtol=0)
+        fixed = maxcombo_design(trial, weights, analysis_times=calendar, **options)
+        assert result.planned_enrollment == fixed.planned_enrollment
+        assert result.power == pytest.approx(fixed.power, abs=1e-8)
+        if label == "events":
+            assert result.event_targets[0] / result.event_targets[1] >= .45 - 1e-10
+        else:
+            assert result.operating_characteristics.alternative.information_fractions[0] == pytest.approx(.45)
+
+
+def test_maxcombo_timing():
+    _check_timing(json.loads((FIXTURES / "timing.json").read_text()))
+
+
+@pytest.mark.parametrize("options", [
+    dict(information_fractions=[.5, 1], event_fractions=[.5, 1]),
+    dict(event_fractions=[.5, .8]),
+    dict(information_fractions=[.5, 1], active=[[True]]),
+    dict(event_fractions=[.25, .5, 1]),
+])
+def test_invalid_maxcombo_timing(options):
+    with pytest.raises(ValueError, match="fraction|active"):
+        maxcombo_design(SurvivalTrial(), [FlemingHarringtonWeight()], analysis_times=[12, 26], **options)
+
+
+@pytest.mark.parametrize("key", ["information_fractions", "event_fractions"])
+def test_schedule_minimum_in_event_free_period(key):
+    trial = SurvivalTrial(control_hazards=[0, .1], hazard_durations=[5], accrual_durations=[12], accrual_rates=[15])
+    result = maxcombo_design(trial, [FlemingHarringtonWeight()], analysis_times=[2, 26],
+                             hazard_ratios=[1, .55], **{key: [.1, 1]})
+    assert 5 < result.information.analysis_times[0] < 26
+    if key == "event_fractions":
+        assert result.event_targets[0] / result.event_targets[1] == pytest.approx(.1)
+    else:
+        assert result.operating_characteristics.alternative.information_fractions[0] == pytest.approx(.1)
