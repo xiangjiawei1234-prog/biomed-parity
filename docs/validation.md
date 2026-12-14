@@ -183,6 +183,7 @@ Cox 快照 `da604d6` 完成 2,831 项实时对照，跳过 24 项绘图测试。
 | [混合 Cox 的显式随机设计](methods/coxme-covariance.md#相关斜率与交叉效应) | coxme 2.2-22 `coxmeMlist` | 相关中心随机截距及斜率、交叉实验室效应和核重排。两套环境各通过 22 项常规与复杂抽样混合 Cox 检查，含实时 R |
 | [混合 Cox 的拉普拉斯积分误差](methods/coxme-covariance.md#拉普拉斯积分误差) | coxme 2.2-22 `refine.n` 与独立 R 一维积分 | 两种采样及标准误，覆盖 Breslow、加权 Efron、左进入、分层和偏移。两套环境各通过 94 项 Cox 与目录检查，含实时 R |
 | [混合 Cox 的新数据条件生存](methods/coxme-covariance.md#新数据的条件生存) | survival 3.8-6 `coxph`、`survfit` | 两组，包括估计的分层基线、相关随机效应、偏移和给定入组后的条件曲线，另核对无事件层和极端风险分母。两套环境各通过 98 项 Cox 与目录检查 |
+| [Fine–Gray 多时变项](methods/competing-risks.md#多个连续时变项的性能) | cmprsk 2.2-12 | [四组 24 个时变系数的对照](../validation/fine_gray/wide.R)，含无固定项、连续或并列时间及分组删失。3,600 人基准的拟合加速 2.21 至 6.11 倍。 |
 | [Fine–Gray 连续时变效应](methods/competing-risks.md#时变效应) | cmprsk 2.2-12 | 360 行、22 个固定项与 2 个连续时变项，核对系数、协方差、信息、残差、基线跳跃、似然及预测。[性能脚本](../validation/fine_gray/benchmark.py) 参数 `2000 --continuous` 在主环境单线程测得 662 个事件时点、24 项拟合含方差用时 0.255 秒。参数 `3000 --grouped` 测得 80 个删失组、8 项拟合含方差 0.459 秒，进程峰值 36.4 MiB |
 | [Fine–Gray 时变效应](methods/competing-risks.md#时变效应) | cmprsk 2.2-12 和 riskRegression 2026.03.11 | 七组时变模型及 FGR 公式预测，含无固定项、分组删失、并列和分段函数。另测 14 个系数与逐时点算法一致。两套环境各通过 101 项相关检查，含实时 R。单线程 20 万行、三列固定项与两列分段时变项，拟合含方差 1.061 秒，三时点全队列预测 0.050 秒，峰值 414.9 MiB |
 | [Fine–Gray 公式](methods/competing-risks.md#公式与因子水平) | riskRegression 2026.03.11 `FGR`、cmprsk 2.2-12 | 主效应、因子交互、分组删失和新数据，含子集与缺失。两套环境各通过 85 项相关检查，含实时 R |

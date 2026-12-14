@@ -187,3 +187,74 @@ def test_piecewise_sweep_matches_event_loop_with_many_predictors(monkeypatch):
     positions = np.searchsorted(reference.event_times, horizons, side="right")
     actual = accelerated.predict(x[:30], horizons, cov2=x[:30, -2:])
     np.testing.assert_allclose(actual, np.c_[np.zeros(30), expected][:, positions], atol=1e-13, rtol=0)
+
+
+def _wide_check(data):
+    x = np.array(data["x"])
+    for case in data["cases"]:
+        repeats = case["repeats"]
+        frequencies = np.arange(1, 25) if case["distinct"] else np.tile(np.arange(1, repeats + 1), 24 // repeats)
+        z = np.repeat(x[:, 2:2 + 24 // repeats], repeats, axis=1)
+        fixed = x[:, :2] if repeats == 1 else None
+        fit = fine_gray(case["time"], data["status"], fixed, cov2=z, cengroup=data["group"],
+                        tf=lambda t: np.cos(np.outer(t, frequencies)))
+        assert fit.converged
+        for name in ("coefficients", "covariance", "information", "residuals", "jumps", "loglik"):
+            # The 24-function information matrix has condition number 1.48e4.
+            relative = 1e-11 if repeats == 24 and name == "covariance" else 0
+            np.testing.assert_allclose(getattr(fit, name), case[name], atol=2e-11, rtol=relative)
+        prediction = fit.predict(None if fixed is None else fixed[:3], cov2=z[:3])
+        np.testing.assert_allclose(prediction, case["predicted"], atol=2e-12, rtol=0)
+
+
+def test_shared_time_basis():
+    _wide_check(json.loads((REFERENCE / "wide.json").read_text()))
+
+
+@pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="live R parity is opt-in")
+def test_shared_time_basis_live():
+    result = subprocess.run(["Rscript", "--vanilla", str(REFERENCE / "wide.R")], check=True,
+                            text=True, capture_output=True, timeout=90)
+    _wide_check(json.loads(result.stdout))
+
+
+def test_shared_basis_batches_match_uncompressed_information(monkeypatch):
+    from importlib import import_module
+    module = import_module("biomed_parity.fine_gray")
+    rng = np.random.default_rng(908)
+    n = 625
+    x = rng.normal(size=(n, 15))
+    time = rng.exponential(size=n)
+    status = rng.integers(0, 3, n)
+    frequencies = [1, 2, 3, 1, 2, 1, 3, 1, 3, 2, 1, 3]
+    options = dict(cov2=x[:, 3:], tf=lambda t: np.cos(np.outer(t, frequencies)), cengroup=rng.integers(0, 9, n))
+    accelerated = fine_gray(time, status, x[:, :3], **options)
+    assert module._shared_basis(accelerated.time_functions, 3) is not None
+    assert module._shared_basis(x, 0) is None
+    monkeypatch.setattr(module, "_shared_basis", lambda *_: None)
+    reference = fine_gray(time, status, x[:, :3], **options)
+    for name in ("coefficients", "covariance", "information", "residuals", "jumps", "loglik"):
+        np.testing.assert_allclose(getattr(accelerated, name), getattr(reference, name), atol=1e-10, rtol=0)
+
+
+def test_repeated_covariates_and_distinct_functions(monkeypatch):
+    from importlib import import_module
+    module = import_module("biomed_parity.fine_gray")
+    rng = np.random.default_rng(492)
+    n = 720
+    x = rng.normal(size=(n, 6))
+    time = rng.exponential(size=n)
+    status = rng.integers(0, 3, n)
+    z = x[:, [3, 4, 5, 4, 3, 5, 3, 4, 5]]
+    args = dict(cov2=z, tf=lambda t: np.cos(np.outer(t, np.arange(1, 10))),
+                cengroup=rng.integers(0, 5, n))
+    assert module._column_groups(z) is not None
+    late = z.copy()
+    late[-1, :] = np.arange(z.shape[1])
+    assert module._column_groups(late) is None
+    fit = fine_gray(time, status, x[:, :3], **args)
+    monkeypatch.setattr(module, "_column_groups", lambda matrix: None)
+    reference = fine_gray(time, status, x[:, :3], **args)
+    assert fit.converged and reference.converged
+    for name in ("coefficients", "covariance", "information", "residuals", "jumps", "loglik"):
+        np.testing.assert_allclose(getattr(fit, name), getattr(reference, name), atol=1e-10, rtol=0)

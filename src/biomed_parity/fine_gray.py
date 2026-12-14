@@ -6,6 +6,7 @@ from numbers import Integral
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
+from scipy.linalg.blas import dgemm
 
 from ._survival_inputs import _encode_labels, _numeric_vector
 
@@ -243,6 +244,39 @@ def _time_patterns(functions):
     return None
 
 
+def _column_groups(matrix):
+    # Stop as soon as the number of distinct pairs would outweigh the
+    # savings. Compare complete columns, including late changes of basis.
+    width = matrix.shape[1]
+    if width < 4:
+        return None
+    groups = {}
+    codes = np.empty(width, dtype=int)
+    representatives = []
+    for i, column in enumerate(matrix.T):
+        code = groups.setdefault(column.tobytes(), len(groups))
+        if len(groups) ** 2 > 2 * width:
+            return None
+        codes[i] = code
+        if code == len(representatives):
+            representatives.append(i)
+    return matrix[:, representatives], codes
+
+
+def _shared_basis(functions, fixed):
+    """Index groups of columns sharing exactly the same time multiplier."""
+    grouped = _column_groups(functions)
+    if grouped is None:
+        return None
+    values, codes = grouped
+    basis = values.T
+    columns = [np.flatnonzero(codes == i) + fixed for i in range(len(basis))]
+    if fixed:
+        columns.append(np.arange(fixed))
+        basis = np.vstack((basis, np.ones(len(functions))))
+    return basis.T, columns
+
+
 class _VaryingRisk(_SubdistributionRisk):
     """Stream event-specific designs without storing a person-by-time matrix."""
 
@@ -255,6 +289,8 @@ class _VaryingRisk(_SubdistributionRisk):
 
         self.patterns = _time_patterns(self.functions)
         if self.patterns is None:
+            self.shared = _shared_basis(self.functions, self.x.shape[1] - width)
+            self.repeated = None if self.shared else _column_groups(self.x[:, -width:])
             # Precompute changes at target times only. Each group contributes
             # at most one update per censoring step and one at end of follow-up.
             self.updates = {}
@@ -329,25 +365,77 @@ class _VaryingRisk(_SubdistributionRisk):
             total = weight.sum()
             yield k, t, np.log(total) + shift, weight / total
 
-    def evaluate(self, beta, *, likelihood_only=False):
-        if self.patterns is not None:
-            return self._block_evaluate(beta, likelihood_only)
-        size, width = len(self.functions), self.width
+    def _batches(self, beta):
+        # Bound scratch storage by both the number of rows and the byte budget.
+        size = min(64, max(1, (8 << 20) // (8 * len(self.x))))
+        weights = np.empty((size, len(self.x)))
+        totals = np.empty(size)
+        for k, _, denominator, weight in self._steps(beta):
+            pos = k % size
+            weights[pos] = weight
+            totals[pos] = denominator
+            if pos + 1 == size or k + 1 == len(self.functions):
+                yield slice(k - pos, k + 1), totals[:pos + 1], weights[:pos + 1]
+
+    def _shared_moments(self, beta, count, means, log_total):
+        basis, columns = self.shared
+        left, right = np.triu_indices(len(columns))
+        exposure = np.zeros((len(self.x), len(left)))
+        for rows, totals, weights in self._batches(beta):
+            log_total[rows] = totals
+            means[rows] = dgemm(1., weights, self.x)
+            means[rows, -self.width:] *= self.functions[rows]
+            # All pairs of covariates in these two groups share this product.
+            multipliers = basis[rows, :][:, left] * basis[rows, :][:, right]
+            exposure += dgemm(1., weights.T, count[rows, None] * multipliers)
+        information = np.empty((len(beta), len(beta)))
+        designs = [self.x[:, indices] for indices in columns]
+        for j, (a, b) in enumerate(zip(left, right, strict=True)):
+            block = dgemm(1., designs[a].T * exposure[:, j], designs[b])
+            information[np.ix_(columns[a], columns[b])] = block
+            if a != b:
+                information[np.ix_(columns[b], columns[a])] = block.T
+        return information
+
+    def _repeated_moments(self, beta, count, means, log_total):
+        # Many time functions applied to only a few baseline covariates.
+        # Compute each baseline pair moment once per look and then expand.
+        values, codes = self.repeated
+        left, right = np.triu_indices(values.shape[1])
+        products = values[:, left] * values[:, right]
+        pair = np.empty((values.shape[1], values.shape[1]), dtype=int)
+        pair[left, right] = pair[right, left] = np.arange(len(left))
+        lookup = pair[np.ix_(codes, codes)]
+        p = len(beta) - self.width
+        integrated = np.zeros((len(self.x), self.width + 1)) if p else None
+        information = np.zeros((len(beta), len(beta)))
+        for rows, totals, weights in self._batches(beta):
+            basis = self.functions[rows]
+            log_total[rows] = totals
+            means[rows] = dgemm(1., weights, self.x)
+            means[rows, p:] *= basis
+            weights *= count[rows, None]
+            if p:
+                integrated += dgemm(1., weights.T, np.column_stack((np.ones(len(weights)), basis)))
+            moments = dgemm(1., weights, products)
+            for j, row in enumerate(basis):
+                information[p:, p:] += moments[j, lookup] * np.outer(row, row)
+        if p:
+            fixed = self.x[:, :p]
+            information[:p, :p] = dgemm(1., fixed.T * integrated[:, 0], fixed)
+            information[:p, p:] = dgemm(1., fixed.T, self.x[:, p:] * integrated[:, 1:])
+            information[p:, :p] = information[:p, p:].T
+        return information
+
+    def _separate_moments(self, beta, count, means, log_total):
+        width = self.width
         p = len(beta) - width
-        log_total = np.empty(size)
-        deaths = self.deaths[self.events]
-        deaths[:, p:] *= self.functions
-        count = self.count[self.events]
-        if not likelihood_only:
-            means = np.empty_like(deaths)
-            exposure = np.zeros(len(self.x))
-            cross = np.zeros((len(self.x), width))
-            varying = np.zeros((width, width))
-            z = self.x[:, p:]
+        exposure = np.zeros(len(self.x))
+        cross = np.zeros((len(self.x), width))
+        varying = np.zeros((width, width))
+        z = self.x[:, p:]
         for k, _, denominator, weight in self._steps(beta):
             log_total[k] = denominator
-            if likelihood_only:
-                continue
             basis = self.functions[k]
             means[k] = np.einsum("n,ni->i", weight, self.x)
             means[k, p:] *= basis
@@ -357,17 +445,38 @@ class _VaryingRisk(_SubdistributionRisk):
             exposure += mass
             if p:
                 cross += mass[:, None] * basis
-            second = np.einsum("ni,nj->ij", z * mass[:, None], z)
+            second = dgemm(1., (z * mass[:, None]).T, z) if width >= 4 else np.einsum("ni,nj->ij", z * mass[:, None], z)
             varying += second * np.outer(basis, basis)
-        value = np.dot(deaths.sum(axis=0), beta) - np.dot(count, log_total)
-        if likelihood_only:
-            return value
         fixed = self.x[:, :p]
         information = np.empty((len(beta), len(beta)))
         information[:p, :p] = np.einsum("ni,nj->ij", fixed * exposure[:, None], fixed)
         information[:p, p:] = np.einsum("ni,nj->ij", fixed, z * cross)
         information[p:, :p] = information[:p, p:].T
         information[p:, p:] = varying
+        return information
+
+    def evaluate(self, beta, *, likelihood_only=False):
+        if self.patterns is not None:
+            return self._block_evaluate(beta, likelihood_only)
+        size, width = len(self.functions), self.width
+        p = len(beta) - width
+        log_total = np.empty(size)
+        deaths = self.deaths[self.events]
+        deaths[:, p:] *= self.functions
+        count = self.count[self.events]
+        if likelihood_only:
+            for k, _, denominator, _ in self._steps(beta):
+                log_total[k] = denominator
+            return np.dot(deaths.sum(axis=0), beta) - np.dot(count, log_total)
+        means = np.empty_like(deaths)
+        if self.shared is not None:
+            moments = self._shared_moments
+        elif self.repeated is not None:
+            moments = self._repeated_moments
+        else:
+            moments = self._separate_moments
+        information = moments(beta, count, means, log_total)
+        value = np.dot(deaths.sum(axis=0), beta) - np.dot(count, log_total)
         expectation = count[:, None] * means
         information -= np.einsum("ni,nj->ij", expectation, means)
         return value, deaths - expectation, information, np.log(count) - log_total, beta, means, None
@@ -383,21 +492,31 @@ class _VaryingRisk(_SubdistributionRisk):
             influence = np.linalg.solve(information, scores.T)
             return np.einsum("ik,jk->ij", influence, influence)
         changes = [np.zeros((len(group.risk) + 1, len(beta))) for group in self.strata]
-        for k, t, _, weight in self._steps(beta):
-            deaths = self.target & (self.index == t)
-            centered = self.x.copy()
-            centered[:, -self.width:] *= self.functions[k]
-            centered -= means[k]
-            scores[deaths] += centered[deaths]
-            weighted = centered * weight[:, None]
-            scores -= self.count[t] * weighted
-            for g, count in self.failures.get(t, ()):
-                group = self.strata[g]
-                # Each pair contributes only over (competing time, target time].
-                prior = group.competitors[self.index[group.competitors] < t]
-                terms = count * weighted[prior]
-                np.add.at(changes[g], self.local[prior] + 1, terms)
-                changes[g][np.searchsorted(group.positions, t) + 1] -= terms.sum(axis=0)
+        event_times = np.flatnonzero(self.events)
+        death_look = np.searchsorted(event_times, self.index[self.target])
+        scores[self.target] = self.x[self.target]
+        scores[self.target, -self.width:] *= self.functions[death_look]
+        scores[self.target] -= means[death_look]
+        for rows, _, weights in self._batches(beta):
+            times = event_times[rows]
+            # The group correction only uses competitors in groups with a
+            # target event at this look. Avoid centering the entire cohort.
+            for k, t, weight in zip(range(rows.start, rows.stop), times, weights, strict=True):
+                for g, count in self.failures.get(t, ()):
+                    group = self.strata[g]
+                    prior = group.competitors[self.index[group.competitors] < t]
+                    terms = self.x[prior]
+                    terms[:, -self.width:] *= self.functions[k]
+                    terms -= means[k]
+                    terms *= (count * weight[prior])[:, None]
+                    np.add.at(changes[g], self.local[prior] + 1, terms)
+                    changes[g][np.searchsorted(group.positions, t) + 1] -= terms.sum(axis=0)
+            # Sum the risk-set centering terms across a bounded batch of
+            # looks before applying each person's baseline covariates.
+            weights *= self.count[times, None]
+            scores += dgemm(1., weights.T, means[rows])
+            scores[:, :-self.width] -= weights.sum(axis=0)[:, None] * self.x[:, :-self.width]
+            scores[:, -self.width:] -= dgemm(1., weights.T, self.functions[rows]) * self.x[:, -self.width:]
         for delta, group in zip(changes, self.strata, strict=True):
             if group.censored.any():
                 group.correct(scores, self.censor, np.cumsum(delta[:-1], axis=0))

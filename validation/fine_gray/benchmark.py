@@ -59,8 +59,31 @@ def grouped(n):
     print(n, len(fit.event_times), len(np.unique(group)), round(elapsed, 3), round(peak, 1), fit.loglik)
 
 
+def wide(n, distinct=False):
+    rng = np.random.default_rng(29105)
+    x = rng.normal(size=(n, 26))
+    status = rng.integers(0, 3, n)
+    time = rng.exponential(size=n)
+    group = rng.integers(0, 8, n)
+    for repeat in ((1,) if distinct else (1, 4, 24)):
+        z = np.repeat(x[:, 2:2 + 24 // repeat], repeat, axis=1)
+
+        def basis(t):
+            if distinct:
+                return np.cos(t[:, None] * np.arange(1, 25))
+            return np.tile(np.cos(t[:, None] * np.arange(1, repeat + 1)), (1, 24 // repeat))
+
+        start = perf_counter()
+        model = fine_gray(time, status, x[:, :2], cov2=z, tf=basis, cengroup=group)
+        elapsed = perf_counter() - start
+        assert model.converged and np.isfinite(model.covariance).all()
+        print(n, len(model.event_times), 24 // repeat, 24 if distinct else repeat, round(elapsed, 3), model.loglik, flush=True)
+
+
 if __name__ == "__main__":
-    if "--grouped" in sys.argv[2:]:
+    if "--wide" in sys.argv[2:]:
+        wide(int(sys.argv[1]), "--distinct" in sys.argv[2:])
+    elif "--grouped" in sys.argv[2:]:
         grouped(int(sys.argv[1]))
     elif "--continuous" in sys.argv[2:]:
         continuous(int(sys.argv[1]))
