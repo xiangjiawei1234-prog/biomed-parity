@@ -197,6 +197,7 @@
         "从目标把握度反算共同入组率倍数、入组人数和逐期事件数，含固定日历或信息时间",
         "加权 log-rank 事件驱动及广义 Schoenfeld 近似，含分段积分复核和整数入组反算",
         "加权 log-rank 与 MaxCombo 在漂移变号时按固定边界搜索最小连续及整数入组规模",
+        "期中实际事件数、在险年龄和分层未来入组的条件事件预测与分析日期反算",
         "两阶段条件把握度重估及期望规模，覆盖 z2NC、z2Z、z2Fisher 和实际增量检验",
         "动态无效停止下按人数上限逐批搜索，核对把握度两次越过目标时的首个可行批次",
         "非比例风险加权 log-rank 与固定日历 MaxCombo 的整数倍数入组和越界概率",
@@ -236,10 +237,11 @@
         "docs/methods/maxcombo-sequential.md",
         "docs/methods/group-sequential-reassessment.md",
         "validation/group_sequential_reassessment/expected.json",
+        "validation/group_sequential_reassessment/calendar.json",
         "docs/methods/group-sequential-predictive.md"
       ],
       "remaining": [
-        "动态无效界下连续多根设计的最小规模验证，以及依据期中数据重估事件目标和分析时点"
+        "动态无效界下连续多根设计的最小规模验证，以及多次期中重估、加权检验的条件信息量与日历时间联合更新"
       ]
     },
     "coxme-lmekin": {

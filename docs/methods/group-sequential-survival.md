@@ -75,6 +75,8 @@ rounded = integer_survival_design(continuous, enrollment_multiple=2)
 
 四个 gsDesign 3.11.0 对照覆盖 2:1 分期入组、4 型非约束无效边界、6 型整数就近取整和指定分配倍数的单次分析。比对各期事件目标、分析时间、预计入组和事件数、Z 界及实际上界越界概率。 [用例](../../validation/group_sequential_survival_integer/cases.json) · [R 脚本](../../validation/group_sequential_survival_integer/oracle.R) · [参考结果](../../validation/group_sequential_survival_integer/expected.json)
 
+若已有实际事件数和当前在险者随访年龄，可用[期中事件预测与样本量重估](group-sequential-reassessment.md)更新分析时间。
+
 ## 本地验证
 
 ```bash

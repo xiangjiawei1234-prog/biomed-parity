@@ -30,3 +30,35 @@ Z 为 1.5 时，默认规则将总量调整到 465.7143，重估后条件把握�
 四个方案各比较 14 个期中 Z 值，涵盖提前停止、保持原计划、调整与达到上限。对每个方案另取四个真实效应，按调整窗口和规模上限分段积分。Python 与调用 R 的 `ssrCP` 逐点重估再用 `integrate` 积分的结果比较，拒绝概率绝对误差小于 1e−10，期望总量绝对误差小于 1e−8。
 
 `operating_characteristics` 始终使用实际增量临界值。z2Z 在真实效应 .12 下得到 0.52779544，R `Power.ssrCP` 返回 0.52586560。两者的差异见[双基准快照](../../validation/group_sequential_reassessment/expected.json)。选择组合规则后应重新核对零效应下的拒绝概率，改变信息权重可能改变一类错误。当前仅覆盖一次重估，未提供任意自定义组合函数。
+
+## 从观察到的风险集重排分析日历
+
+`InterimEventForecast` 按截止日仍在随访的人员逐一计算未来事件概率，并对截止日之后的计划入组量积分。已发生的事件只计一次。已发生事件、脱落或不再随访的人员不进入 `ages`。每位在险者的随访年龄、试验组标志及从零开始的分层编号一一对应。
+
+```python
+from biomed_parity.group_sequential_event_forecast import InterimEventForecast
+from biomed_parity.group_sequential_survival import SurvivalTrial
+
+trial = SurvivalTrial(
+    control_hazards=[[.08, .04], [.12, .09]], hazard_durations=[4],
+    control_dropout=[.01, .02], experimental_dropout=[.015, .005],
+    allocation_ratio=2, accrual_durations=[5, 4, 7],
+    accrual_rates=[[10, 3], [9, 5], [15, 8]],
+)
+forecast = InterimEventForecast(
+    trial, cutoff=7.5, observed_events=30, ages=[0, 1, 2, 3, 4, 5, 6, 7, 7.5],
+    experimental=[False, True, False, False, True, True, False, True, False],
+    strata=[0, 0, 1, 1, 0, 1, 0, 1, 0], hazard_ratios=[[1.1, .85], [.55, .7]],
+)
+rule = ConditionalPowerRule(30, 60, .412210228792216, 2.749965931835218,
+                            1.98113147526348, max_factor=1.8, window=(.4, .9))
+decision, date = forecast.reassess(rule, 1.65, max_time=48)
+print(decision.total, date)
+print(forecast.analysis_times([35, 60, 96], max_time=48))
+```
+
+本例以事件为信息单位，期中已观察到 30 个事件。原目标 60 个预计在第 14.3157 个月达到。条件把握度重估得到 95.2443 个事件，日历按 96 个事件计算，预计在第 18.2435 个月达到。[独立 R 校验](../../validation/group_sequential_reassessment/calendar.R) 以两段累积发生率和数值积分核对七个日历时点，并反求四个事件目标。
+
+- `max_time` 是从试验起点计算的最晚日历时间。目标在该时点仍不可达会报错。提前停止返回期中决策日期，决策延迟期间的额外事件不推迟该日期。
+- 连续总量及其条件把握度保留在 `decision`。日历用向上取整的事件数，若上限本身非整数，日历目标可能略高于连续上限。
+- 这里将条件期望事件数反解为日期，未建模达到事件数的随机时间分布。风险率、脱落率与未来入组计划来自输入模型。期中 Z 和实际风险集分别更新信息目标和计数预测。按事件数近似信息量需另行核实，特别是非比例风险与加权检验。
