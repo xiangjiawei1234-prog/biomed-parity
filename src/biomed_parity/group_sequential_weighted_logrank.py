@@ -1,7 +1,8 @@
 """Weighted log-rank information under piecewise proportional or changing hazards."""
 
-from dataclasses import dataclass
-from numbers import Real
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
+from numbers import Integral, Real
 from typing import Literal
 
 import numpy as np
@@ -421,3 +422,82 @@ def weighted_logrank_power(
             alternative_fractions, *_crossings(alternative_fractions, lower - means, upper - means),
         ),
     )
+
+
+@dataclass(frozen=True)
+class BlindedLogrankUpdate:
+    """Blinded cumulative counts and recalibrated sequential test."""
+
+    events: NDArray[np.float64]
+    updated: NDArray[np.bool_]
+    theta: NDArray[np.float64]
+    information: NDArray[np.float64]
+    operating_characteristics: WeightedLogrankPower
+
+    @property
+    def average_hazard_ratio(self):
+        return np.exp(-self.theta)
+
+    @property
+    def event_fractions(self):
+        return self.events / self.events[-1]
+
+
+def blinded_logrank_update(
+    original: WeightedLogrankInformation,
+    event_table: Mapping[int, ArrayLike],
+    *,
+    hazard_ratios: ArrayLike,
+    allocation_ratio: float,
+    efficacy_timing: ArrayLike | None = None,
+    alpha: float = .025,
+    spending: str | SpendingFunction = "ldof",
+    parameter: float | None = None,
+    lower_boundaries: ArrayLike | None = None,
+    futility_spending: FutilitySpending | None = None,
+    binding: bool = False,
+    test_efficacy: bool | ArrayLike = True,
+    test_futility: bool | ArrayLike = True,
+) -> BlindedLogrankUpdate:
+    """Update drift and information from pooled counts as in gs_update_ahr.
+
+    Keys are zero-based looks. Each row gives cumulative counts in the
+    same failure-period and stratum order as the prespecified hazard ratios.
+    Unreported looks retain the original drift and null information.
+    """
+    if not isinstance(original, WeightedLogrankInformation):
+        raise ValueError("original must be WeightedLogrankInformation")
+    if not isinstance(event_table, Mapping) or not event_table:
+        raise ValueError("event_table must map at least one look to cumulative counts")
+    ratios = np.atleast_1d(_nonnegative_array(hazard_ratios, "hazard_ratios", (0, 1, 2)))
+    if np.any(ratios == 0):
+        raise ValueError("hazard_ratios must be positive")
+    allocation = _scalar(allocation_ratio, "allocation_ratio", positive=True)
+    share = (allocation / (1 + allocation)) / (1 + allocation)
+    events = original.counts.total_events.astype(float)
+    information = original.null_information.astype(float)
+    theta = original.theta.astype(float)
+    updated = np.zeros(len(events), dtype=bool)
+    previous = np.zeros_like(ratios)
+    for look in event_table:
+        if isinstance(look, bool) or not isinstance(look, Integral) or not 0 <= look < len(events):
+            raise ValueError("event_table keys must be zero-based look indices")
+    for look in sorted(event_table):
+        counts = np.atleast_1d(_nonnegative_array(event_table[look], "counts", (0, 1, 2)))
+        if counts.shape != ratios.shape or np.any(counts < previous) or not np.any(counts):
+            raise ValueError("cumulative counts must match hazard_ratios, never decrease and have positive totals")
+        previous = counts
+        events[look] = counts.sum()
+        updated[look] = True
+        theta[look] = -np.sum(np.log(ratios) * (counts / events[look]))
+        information[look] = events[look] * share
+    if np.any(np.diff(events) <= 0):
+        raise ValueError("updated events must increase across observed and projected looks")
+    # Only the drift and null information enter the common-scale test.
+    model = replace(original, theta=theta, null_information=information)
+    operating = weighted_logrank_power(
+        model, information_scale="null", alpha=alpha, spending=spending, parameter=parameter,
+        efficacy_timing=efficacy_timing, lower_boundaries=lower_boundaries, binding=binding,
+        futility_spending=futility_spending, test_efficacy=test_efficacy, test_futility=test_futility,
+    )
+    return BlindedLogrankUpdate(events, updated, theta, information, operating)

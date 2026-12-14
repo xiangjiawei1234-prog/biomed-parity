@@ -338,6 +338,7 @@
         "binomialSPRT",
         "toBinomialExact",
         "gsDesign2::gs_info_wlr",
+        "gsDesign2::gs_update_ahr",
         "gsDesign2::gs_power_wlr",
         "gsDesign2::gs_design_wlr",
         "gsDesign2::gs_spending_bound",

@@ -62,3 +62,28 @@ print(forecast.analysis_times([35, 60, 96], max_time=48))
 - `max_time` 是从试验起点计算的最晚日历时间。目标在该时点仍不可达会报错。提前停止返回期中决策日期，决策延迟期间的额外事件不推迟该日期。
 - 连续总量及其条件把握度保留在 `decision`。日历用向上取整的事件数，若上限本身非整数，日历目标可能略高于连续上限。
 - 这里将条件期望事件数反解为日期，未建模达到事件数的随机时间分布。风险率、脱落率与未来入组计划来自输入模型。期中 Z 和实际风险集分别更新信息目标和计数预测。按事件数近似信息量需另行核实，特别是非比例风险与加权检验。
+
+## 用盲态事件表更新加权 log-rank 设计
+
+`blinded_logrank_update` 对应 gsDesign2 的 `gs_update_ahr` 中用合并事件数更新 WLR 的路径。它只需要各风险时段及各层的累计事件数，不需要按治疗组揭盲。风险比来自预设方案。表的键从 0 开始，值的形状、时段和层顺序须与 `hazard_ratios` 一致。省略的期次保留原设计的漂移和零假设信息量。
+
+```python
+from biomed_parity.group_sequential_survival import SurvivalTrial
+from biomed_parity.group_sequential_weighted_logrank import (
+    blinded_logrank_update, weighted_logrank_information,
+)
+
+trial = SurvivalTrial(control_hazards=[.07, .09], hazard_durations=[4], control_dropout=.001,
+                      allocation_ratio=2, accrual_durations=[12], accrual_rates=[15])
+plan = weighted_logrank_information(trial, analysis_times=[8, 15, 26], hazard_ratios=[1.15, .56])
+updated = blinded_logrank_update(
+    plan, {0: [20, 6], 1: [32, 40]}, allocation_ratio=2, hazard_ratios=[1.15, .56],
+    efficacy_timing=[.22, .62, 1], lower_boundaries=[-1.3, -.25, float("-inf")],
+    spending="hsd", parameter=-4, alpha=.02,
+)
+print(updated.events, updated.information, updated.operating_characteristics.upper_boundaries)
+```
+
+按累计事件数对各时段的对数风险比加权，取加权均值的负数作为漂移参数。若试验组占比为 p，当期信息量等于累计事件数乘以 p(1−p)。更新后两种假设共用该信息尺度。`efficacy_timing` 控制疗效花费，`event_fractions` 给出事件比例。返回从试验起点计算的各期首次越界概率，逐期累加即为累计概率。计算未以已观察到的 Z 为条件。
+
+[R 校验](../../validation/group_sequential_reassessment/blinded.R) 包括完整和部分更新、约束性及非约束性无效界。对齐输入方案后，三组算例与提高积分精度的 `gs_power_npe` 核对，两侧边界和累计概率绝对差小于 1e−8。直接使用 Python 原设计时，部分更新保留原末期积分差异，最终把握度与 `gs_update_ahr` 相差约 0.000073。当前接口不自动更新日历日期，也未核对 R 的独立 AHR 设计对象。
