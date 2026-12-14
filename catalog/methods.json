@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "as_of": "2026-12-13",
+  "as_of": "2026-12-14",
   "categories": [
     {
       "id": "survival",
@@ -327,6 +327,8 @@
         "gsProbability",
         "gsCP",
         "gsPP",
+        "ssrCP",
+        "Power.ssrCP",
         "sequentialPValue",
         "nSurv",
         "gsSurv",
@@ -356,6 +358,7 @@
       ],
       "gap": "sequential-analysis 已提供多终点设计、分层 log-rank 监测和非绑定无效界值，peekproof 提供 Lan–DeMets 花费。审阅的 Python 文档没有展示 R 的效能和信息时间与分层入组、脱落和事件驱动日历的组合输出。",
       "validation_targets": [
+        "两阶段条件把握度重估、第二阶段临界值及重估后的拒绝概率和期望规模",
         "标准正态模型中单侧和双侧边界、累计花费与效能",
         "绑定和非绑定无效界值、条件效能",
         "分层入组、事件进度及实际分析时间",
