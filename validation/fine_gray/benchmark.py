@@ -80,8 +80,26 @@ def wide(n, distinct=False):
         print(n, len(model.event_times), 24 // repeat, 24 if distinct else repeat, round(elapsed, 3), model.loglik, flush=True)
 
 
+def influence_benchmark(n, stream):
+    rng = np.random.default_rng(4375)
+    x = rng.normal(size=(n, 4))
+    status = rng.integers(0, 3, n)
+    time = rng.exponential(size=n)
+    start = perf_counter()
+    model = fine_gray(time, status, x[:, :2], censoring_covariates=x[:, 2:],
+                      influence="stream" if stream else True)
+    fitted = perf_counter()
+    se = model.predict_se(x[:5, :2], [.15, .25, .5])
+    elapsed = perf_counter() - fitted
+    assert model.converged and np.isfinite(se).all()
+    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (2**20 if sys.platform == "darwin" else 1024)
+    print(n, len(model.event_times), stream, round(fitted-start, 3), round(elapsed, 3), round(peak, 1), se.sum())
+
+
 if __name__ == "__main__":
-    if "--wide" in sys.argv[2:]:
+    if "--influence" in sys.argv[2:]:
+        influence_benchmark(int(sys.argv[1]), "--stream" in sys.argv[2:])
+    elif "--wide" in sys.argv[2:]:
         wide(int(sys.argv[1]), "--distinct" in sys.argv[2:])
     elif "--grouped" in sys.argv[2:]:
         grouped(int(sys.argv[1]))

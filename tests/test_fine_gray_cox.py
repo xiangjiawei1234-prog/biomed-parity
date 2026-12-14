@@ -120,3 +120,48 @@ def test_cox_formula_alignment_and_tie_order():
 def test_cox_censoring_invalid(options):
     with pytest.raises(ValueError):
         fine_gray(DATA["cases"][0]["time"], DATA["status"], DATA["x"], **options)
+
+
+@pytest.mark.parametrize("varying", [False, True])
+@pytest.mark.parametrize("conservative", [False, True])
+def test_streamed_standard_errors_against_case_perturbations(monkeypatch, varying, conservative):
+    from biomed_parity.fine_gray import _CoxWeightedRisk
+
+    case = DATA["cases"][3]
+    mode = "conservative" if conservative else "full"
+    reference = REFERENCE["varying"] if varying else REFERENCE["fixed"][3]
+    dense = _fit(DATA, case, mode, varying)
+    options = dict(cov2=np.array(DATA["z"])[:, 1], tf=np.log1p) if varying else {}
+    seen = []
+    columns = _CoxWeightedRisk.jump_columns
+
+    def track(*args):
+        for column in columns(*args):
+            seen.append(1)
+            yield column
+
+    monkeypatch.setattr(_CoxWeightedRisk, "jump_columns", track)
+    model = fine_gray(case["time"], DATA["status"], DATA["x"], cengroup=DATA["group"],
+                      censoring_covariates=DATA["z"], conservative=conservative,
+                      influence="stream", gtol=1e-11, **options)
+    assert not seen and model.log_jump_influence is None
+    grid = [model.event_times[2], -1, model.event_times[0], model.event_times[2]]
+    np.testing.assert_allclose(model.baseline_se_at(grid), dense.baseline_se_at(grid), atol=1e-12)
+    assert len(seen) == 3
+    profiles = np.asarray(DATA["x"])[:70]
+    z = np.asarray(DATA["z"])[:70, 1] if varying else None
+    actual = model.predict_se(profiles, grid, cov2=z)
+    assert len(seen) == 9
+    np.testing.assert_allclose(actual, dense.predict_se(profiles, grid, cov2=z), atol=1e-12, rtol=0)
+    full = model.predict_se(profiles[:1], cov2=z[:1] if varying else None)
+    np.testing.assert_allclose(np.r_[model.baseline_se, full[0]], reference[mode + "_se"], atol=1e-9, rtol=0)
+    np.testing.assert_array_equal(model.predict_se(profiles, [-1], cov2=z), np.zeros((70, 1)))
+
+
+def test_streamed_extreme_profiles_and_options():
+    case = DATA["cases"][0]
+    args = (case["time"], DATA["status"], DATA["x"])
+    model = fine_gray(*args, censoring_covariates=DATA["z"], influence="stream")
+    np.testing.assert_array_equal(model.predict_se([[1e6, 0], [-1e6, 0]], [1.]), np.zeros((2, 1)))
+    with pytest.raises(ValueError, match="influence"):
+        fine_gray(*args, censoring_covariates=DATA["z"], influence="unsupported")
