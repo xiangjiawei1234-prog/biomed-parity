@@ -19,7 +19,7 @@ def _fit(data, case, mode, varying=False):
     extra = dict(cov2=np.array(data["z"])[:, 1], tf=np.log1p) if varying else {}
     result = fine_gray(case["time"], data["status"], data["x"], censoring_covariates=data["z"],
                        cengroup=data["group"] if case["stratified"] else None, gtol=1e-11,
-                       conservative=mode == "conservative", **extra)
+                       conservative=mode == "conservative", influence=True, **extra)
     assert result.converged
     return result
 
@@ -38,6 +38,10 @@ def _package(data):
             np.testing.assert_allclose(fit.event_times, ref["time"], atol=1e-7, rtol=0)
             np.testing.assert_allclose(fit.jumps.cumsum(), ref["baseline"], atol=3e-7, rtol=0)
             se = np.sqrt(fit.covariance.diagonal())
+            if mode == "conservative":
+                np.testing.assert_allclose(fit.baseline_se, ref["baseline_se"], atol=2e-7, rtol=0)
+            elif i == 0:
+                assert .0027 < max(abs(fit.baseline_se - ref["baseline_se"])) < .0028
             if case["stratified"] and mode == "full":
                 assert .0004 < np.max(np.abs(se-ref["se"])) < .0007
             else:
@@ -52,6 +56,13 @@ def _independent(ref):
                                    (result.covariance, mode), (result.information, "information"),
                                    (result.jumps, "jumps")):
                 np.testing.assert_allclose(actual, expected[target], rtol=0, atol=1e-9)
+            z = [DATA["z"][0][1]] if i == 4 else None
+            predicted = result.predict_se(DATA["x"][:1], cov2=z)[0]
+            np.testing.assert_allclose(np.r_[result.baseline_se, predicted], expected[mode + "_se"], atol=1e-9, rtol=0)
+            observed = np.r_[result.coefficient_influence[0], result.baseline_influence[0]]
+            np.testing.assert_allclose(observed, expected[mode + "_row"][:len(observed)], atol=1e-9, rtol=0)
+            np.testing.assert_allclose(result.coefficient_influence.sum(axis=0), 0, atol=1e-8)
+            np.testing.assert_allclose(result.log_jump_influence.sum(axis=0), 0, atol=1e-8)
 
 
 def test_cox_censoring_references():
@@ -86,11 +97,14 @@ def test_cox_formula_alignment_and_tie_order():
     z = np.array(DATA["z"])[:, 1]
     data = dict(t=case["time"], status=DATA["status"], x=x, y=y, z=z, site=DATA["group"])
     order = np.arange(len(x))[::-1]
-    model = fine_gray_formula("Crsk(t,status) ~ x + y", data, cengroup="site", subset=order, gtol=1e-11,
+    model = fine_gray_formula("Crsk(t,status) ~ x + y", data, cengroup="site", subset=order, gtol=1e-11, influence=True,
                               censoring_formula="Cens(t,status) ~ x + z")
     np.testing.assert_allclose(model.fit.coefficients, expected.coefficients, atol=1e-11, rtol=0)
     np.testing.assert_allclose(model.fit.covariance, expected.covariance, atol=1e-11, rtol=0)
     np.testing.assert_allclose(model.predict(dict(x=x[:2], y=y[:2])), expected.predict(np.column_stack((x,y))[:2]))
+    errors = model.predict_se(dict(x=x[:2], y=y[:2]), [3, 0, 3])
+    np.testing.assert_allclose(errors, expected.predict_se(np.column_stack((x,y))[:2], [3, 0, 3]), atol=1e-10)
+    np.testing.assert_array_equal(errors[:, 1], 0)
     z[5] = np.nan
     omitted = fine_gray_formula("Hist(t,status) ~ x + y", data, censoring_formula="~ x + z")
     np.testing.assert_array_equal(omitted.included, np.delete(np.arange(len(x)), 5))
@@ -99,6 +113,7 @@ def test_cox_formula_alignment_and_tie_order():
 
 
 @pytest.mark.parametrize("options", [
+    dict(influence=True), dict(variance=False, influence=True, censoring_covariates=DATA["z"]),
     dict(conservative=True), dict(censoring_covariates=[1, 2]), dict(censoring_covariates=np.ones(96)),
     dict(censoring_covariates=DATA["z"], conservative="yes"),
 ])

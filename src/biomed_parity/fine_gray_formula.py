@@ -24,12 +24,21 @@ class FineGrayFormulaFit:
     def columns(self):
         return self.design.columns + tuple(f"cov2({name})" for name in self.varying.columns)
 
-    def predict(self, data, times=None):
-        """Encode new data with the training factor levels and transformations."""
+    def _new_design(self, data):
         rows = _Columns(data)
         x, _ = self.design.encode(rows)
         z, _ = self.varying.encode(rows)
-        return self.fit.predict(x if x.shape[1] else None, times, cov2=z if z.shape[1] else None)
+        return x if x.shape[1] else None, z if z.shape[1] else None
+
+    def predict(self, data, times=None):
+        """Encode new data with the training factor levels and transformations."""
+        x, z = self._new_design(data)
+        return self.fit.predict(x, times, cov2=z)
+
+    def predict_se(self, data, times=None):
+        """Pointwise standard errors for profiles in the fitted design."""
+        x, z = self._new_design(data)
+        return self.fit.predict_se(x, times, cov2=z)
 
 
 def fine_gray_formula(formula: str, data, *, cause=1, cencode=0, cengroup: str | None = None,

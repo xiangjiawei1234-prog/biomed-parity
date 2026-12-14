@@ -14,7 +14,7 @@ evaluate <- function(stratified, ties) {
     fit <- function(conservative) {
         m <- if(stratified) crr.wt.COX.str(t,status,x,z,g,TRUE,conservative) else
             crr.wt.COX(t,status,x,z,TRUE,conservative)
-        list(beta=m$beta,se=m$beta_se,time=m$time,baseline=m$a10)
+        list(beta=m$beta,se=m$beta_se,time=m$time,baseline=m$a10,baseline_se=m$a10se)
     }
     result <- list(stratified=stratified,time=t,full=fit(FALSE),conservative=fit(TRUE))
     if(ties) {

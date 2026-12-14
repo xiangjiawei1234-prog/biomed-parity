@@ -26,6 +26,47 @@ class FineGrayFit:
     iterations: int
     time_functions: NDArray[np.float64] | None = None
     censoring_coefficients: NDArray[np.float64] | None = None
+    coefficient_influence: NDArray[np.float64] | None = None
+    log_jump_influence: NDArray[np.float64] | None = None
+
+    @property
+    def baseline_influence(self):
+        """Case derivatives of the cumulative baseline subdistribution hazard."""
+        if self.log_jump_influence is None:
+            raise ValueError("fit with influence=True to obtain baseline influence")
+        return np.cumsum(self.log_jump_influence * self.jumps, axis=1)
+
+    @property
+    def baseline_se(self):
+        return np.linalg.norm(self.baseline_influence, axis=0)
+
+    def predict_se(self, covariates=None, times=None, *, cov2=None):
+        """Pointwise standard errors of predicted cumulative incidence at fixed profiles."""
+        if self.coefficient_influence is None:
+            raise ValueError("fit with influence=True to obtain prediction standard errors")
+        profiles, width = _covariates(covariates, cov2)
+        expected = 0 if self.time_functions is None else self.time_functions.shape[1]
+        if profiles.shape[1] != len(self.coefficients) or width != expected:
+            raise ValueError("covariates must match the fitted columns")
+        grid = self.event_times if times is None else _numeric_vector(np.atleast_1d(times), "times")
+        indices = np.searchsorted(self.event_times, grid, side="right")
+        result = np.empty((len(profiles), len(grid)))
+        for i, profile in enumerate(profiles):
+            design = np.broadcast_to(profile, (len(self.event_times), len(profile))).copy()
+            if width:
+                design[:, -width:] *= self.time_functions
+            log_hazard = self.log_jumps + np.einsum("ij,j->i", design, self.coefficients)
+            perturbation = self.log_jump_influence + dgemm(1., self.coefficient_influence, design.T)
+            # Compute only the non-saturated part of each cumulative curve.
+            with np.errstate(over="ignore", under="ignore"):
+                increments = np.exp(log_hazard)
+                cumulative = increments.cumsum()
+                active = cumulative < 750.
+                perturbation[:, ~active] = 0.
+                perturbation[:, active] *= increments[active]
+                perturbation = np.cumsum(perturbation, axis=1) * np.exp(-cumulative)
+            result[i] = np.r_[0., np.linalg.norm(perturbation, axis=0)][indices]
+        return result
 
     @property
     def jumps(self):
@@ -584,7 +625,28 @@ class _CoxWeightedRisk(_VaryingRisk):
                 scores[group.rows] += group.correction(delta)
             scores += np.einsum("ij,jk->ik", self.censoring.influence, derivative)
         influence = np.linalg.solve(information, scores.T)
+        self.coefficient_influence = influence.T
         return np.einsum("ik,jk->ij", influence, influence)
+
+    def log_jump_derivatives(self, beta, means, center):
+        derivatives = np.empty((len(self.x), len(means)))
+        for k, t, _, weight in self._steps(beta):
+            average = means[k] + center
+            if self.width:
+                average[-self.width:] = means[k, -self.width:] + center[-self.width:] * self.functions[k]
+            column = derivatives[:, k]
+            column[:] = (self.target & (self.index == t)) / self.count[t] - weight
+            column -= np.einsum("ij,j->i", self.coefficient_influence, average)
+            if not self.conservative:
+                # Censoring also perturbs the denominator directly, in
+                # addition to its contribution through fitted coefficients.
+                slope = np.zeros((len(self.censoring.coefficients), 1))
+                for group in self.censoring.strata:
+                    changes = np.zeros((len(group.times) + 1, 1))
+                    group.accumulate(self.times[t], weight[:, None], changes, slope)
+                    column[group.rows] += group.correction(changes)[:, 0]
+                column += np.einsum("ij,j->i", self.censoring.influence, slope[:, 0])
+        return derivatives
 
 
 def _covariates(covariates, cov2):
@@ -606,12 +668,15 @@ def fine_gray(time: ArrayLike, status: ArrayLike, covariates: ArrayLike | None =
               cov2: ArrayLike | None = None, tf=None,
               censoring_covariates: ArrayLike | None = None, conservative: bool = False,
               cengroup: ArrayLike | None = None, failcode=1, cencode=0, initial: ArrayLike | None = None,
-              gtol: float = 1e-6, maxiter: int = 10, variance: bool = True) -> FineGrayFit:
+              gtol: float = 1e-6, maxiter: int = 10, variance: bool = True,
+              influence: bool = False) -> FineGrayFit:
     """Fit proportional subdistribution hazards with KM or Cox censoring weights.
 
     With censoring_covariates, fit a Breslow Cox censoring model with
     separate baselines by cengroup. Set conservative=True to hold those
     estimated weights fixed when computing the sandwich covariance.
+    With Cox weights, influence=True retains individual coefficient and
+    log baseline jump derivatives for prediction standard errors.
     Use one row per person and no intercept. A one-dimensional covariate is
     treated as one column. Optional cov2 columns multiply matching tf(event_times)
     columns for time-varying effects. All codes except failcode and cencode compete.
@@ -633,6 +698,8 @@ def fine_gray(time: ArrayLike, status: ArrayLike, covariates: ArrayLike | None =
     groups = np.zeros(len(x), dtype=int) if cengroup is None else _encode_labels(cengroup, None, len(x), "cengroup")[1]
     center = x.mean(axis=0)
     args = (time, status, x - center, groups, failcode, cencode)
+    if not isinstance(influence, (bool, np.bool_)) or (influence and (not variance or censoring_covariates is None)):
+        raise ValueError("influence must be boolean and requires variance and censoring_covariates when enabled")
     if not isinstance(conservative, (bool, np.bool_)):
         raise ValueError("conservative must be boolean")
     if censoring_covariates is not None:
@@ -664,4 +731,6 @@ def fine_gray(time: ArrayLike, status: ArrayLike, covariates: ArrayLike | None =
     adjustment = _time_predictor(center[None, :], beta, functions)[0] if width else np.dot(center, beta)
     return FineGrayFit(beta, covariance, information, model.times[model.events], residuals,
                        log_jumps - adjustment, score, value, null, converged, iteration, functions,
-                       model.censoring.coefficients if censoring_covariates is not None else None)
+                       model.censoring.coefficients if censoring_covariates is not None else None,
+                       model.coefficient_influence if influence else None,
+                       model.log_jump_derivatives(beta, means, center) if influence else None)

@@ -61,10 +61,19 @@ case_fit <- function(case, varying=FALSE) {
     derivative <- function(i,adjust) {
         v <- numeric(n)
         v[i] <- .0001
-        (estimate(1+v,adjust)$beta-estimate(1-v,adjust)$beta)/.0002
+        output <- function(f) {
+            eta <- vapply(features,function(m) sum(m[1,]*f$beta),0.)
+            c(f$beta,cumsum(f$jumps),1-exp(-cumsum(f$jumps*exp(eta))))
+        }
+        (output(estimate(1+v,adjust))-output(estimate(1-v,adjust)))/.0002
     }
-    for(mode in c("full","conservative"))
-        fit[[mode]] <- tcrossprod(vapply(seq_len(n),derivative,numeric(length(fit$beta)),adjust=mode=="full"))
+    for(mode in c("full","conservative")) {
+        p <- length(fit$beta)
+        derivatives <- vapply(seq_len(n),derivative,numeric(p+2*length(grid)),adjust=mode=="full")
+        fit[[mode]] <- tcrossprod(derivatives[seq_len(p),])
+        fit[[paste0(mode,"_se")]] <- sqrt(rowSums(derivatives[-seq_len(p),]^2))
+        fit[[paste0(mode,"_row")]] <- derivatives[,1]
+    }
     fit
 }
 cat(jsonlite::toJSON(list(fixed=lapply(d$cases,case_fit),varying=case_fit(d$cases[[4]],TRUE)),digits=17))
