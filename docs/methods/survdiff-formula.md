@@ -26,7 +26,8 @@ print(fit.result.statistic, fit.result.pvalue)
 - `%in%` 可按 `c(...)` 或其他向量限定纳入名单。例如 `subset="site %in% c('north', 'south')"`。名单可以显式包含 `NA`。Python 的 `None` 和显式掩码表示 R 的 `NA`，浮点 `np.nan` 表示 `NaN`。两者在数值集合中独立匹配。`is.na` 同时识别两者，`is.nan` 只识别后者。可用 `is.finite` 和 `is.infinite` 筛选有限值和无穷值。如果数据读入时已把两种缺失都转换成浮点 NaN，则无法恢复原始区别。 [R 匹配语义](https://stat.ethz.ch/R-manual/R-devel/library/base/html/match.html) · [R 运算优先级](https://stat.ethz.ch/R-manual/R-devel/library/base/html/Syntax.html)
 - `Surv(pmin(t, 60), event == 1 & t <= 60)` 将随访截到 60，并把之后发生的事件视作截止时仍未发生。若截止前全无事件，统计量为零，p 值为 NaN。`pmin` 和 `pmax` 支持数值向量、常量和 `na.rm=TRUE`。忽略缺失的规则可能改变纳入记录，应在分析前明确指定。
 - 数值变换另支持 `trunc`、`expm1` 及标准逻辑分布的 `qlogis`。
-- 单样本参考概率可用 `pexp`、`pweibull`、`pnorm`、`plnorm` 和 `plogis`。例如 `Surv(t, event) ~ offset(pweibull(t, shape=1.7, scale=4, lower.tail=FALSE))` 使用观察时点的生存概率。分布参数可为标量或与记录对齐的数值列，`lower.tail` 和 `log.p` 需要单个逻辑值。
+- 单样本参考概率可用 `pexp`、`pgamma`、`pweibull`、`pnorm`、`plnorm` 和 `plogis`。例如 `Surv(t, event) ~ offset(pweibull(t, shape=1.7, scale=4, lower.tail=FALSE))` 使用观察时点的生存概率。分布参数可为标量或与记录对齐的数值列，`lower.tail` 和 `log.p` 需要单个逻辑值。
+- Gamma 参考曲线可写为 `Surv(t, event) ~ offset(pgamma(t, shape=1.5, scale=20, lower.tail=FALSE))`。第三个位置参数为 `rate`，等价写法为 `rate=0.05`。同时提供两个互为倒数的标量会发出警告，不一致则报错。按对数尾概率筛选时直接用 `log.p=TRUE`，以免先算极小概率再取对数时丢失信息。
 - 对数尾概率可用于极端值筛选。传给 `offset` 前应转回概率尺度。若生存概率下溢为零，期望事件数为正无穷，正指数加权的统计量仍可能有限。
 - 数值序列可用于子集和断点。例如 `visit %in% 3:9` 包含第 3 到第 9 次访视，`cut(weeks, breaks=3 * 0:4)` 使用 0、3、6、9、12 五个断点。支持递减序列。
 

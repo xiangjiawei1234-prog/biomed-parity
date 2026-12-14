@@ -140,6 +140,7 @@ def test_formula_na_and_nan_inputs(condition, selected):
 
 
 @pytest.mark.parametrize("expression", [
+    "pgamma(t)", "pgamma(t, 2, rate=3, scale=2)", "pgamma(t, shape=arm)",
     "pweibull(t)", "pexp(t, shape=2)", "pnorm(t, lower.tail=individual)",
     "plnorm(t, log.p=1)", "plogis(t, scale='bad')",
 ])
@@ -153,3 +154,21 @@ def test_extreme_log_survival_keeps_information():
     fit = survdiff_formula("Surv(t, event) ~ arm", data,
                            subset="pnorm(t, lower.tail=FALSE, log.p=TRUE) > -900")
     np.testing.assert_array_equal(fit.used_rows, [0, 1, 2])
+
+
+def test_gamma_log_tails_beyond_probability_underflow():
+    from biomed_parity._survival_formula_expression import _gamma_probability
+
+    # R 4.5.3 stats::pgamma(log.p=TRUE), lower and upper tails.
+    with np.errstate(all="ignore"):
+        lower = _gamma_probability(np.array([.01, .05, 3.]), 150., 1., True, True)
+        upper = _gamma_probability(np.array([800., 1200., 2500.]), 2.5, 1., False, True)
+    np.testing.assert_allclose(lower, [-1295.8055675203077, -1054.429615702582, -443.20819768789033],
+                               rtol=0, atol=1e-11)
+    np.testing.assert_allclose(upper, [-790.2558908656378, -1189.6483178774417, -2488.5480139142123],
+                               rtol=0, atol=1e-11)
+
+
+def test_gamma_reciprocal_scale_and_rate():
+    with pytest.warns(UserWarning, match="rate or scale"):
+        survdiff_formula("Surv(t, event) ~ offset(pgamma(t, 2, .05, 20, FALSE))", EXPECTED["data"])

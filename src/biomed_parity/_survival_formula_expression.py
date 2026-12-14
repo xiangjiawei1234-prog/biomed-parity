@@ -8,9 +8,10 @@ from numbers import Real
 import operator
 import re
 import tokenize
+import warnings
 
 import numpy as np
-from scipy.special import expit, logit, log_ndtr, ndtr
+from scipy.special import expit, gammainc, gammaincc, gammaln, hyp1f1, hyperu, logit, log_ndtr, ndtr
 
 
 _COLUMN = r"(?:`[^`]+`|(?:[^\W\d]|\.)[\w.]*)"
@@ -200,11 +201,30 @@ def _apply_expression(function, *arguments):
 
 _PROBABILITY_ARGS = {
     "pexp": {"rate": 1.},
+    "pgamma": {"shape": None, "rate": 1., "scale": 1.},
     "pweibull": {"shape": None, "scale": 1.},
     "pnorm": {"mean": 0., "sd": 1.},
     "plnorm": {"meanlog": 0., "sdlog": 1.},
     "plogis": {"location": 0., "scale": 1.},
 }
+
+
+def _gamma_probability(q, shape, scale, lower, logged):
+    x, a = np.broadcast_arrays(np.maximum(q, 0.) / scale, shape)
+    tail, other = (gammainc, gammaincc) if lower else (gammaincc, gammainc)
+    value = tail(a, x)
+    if logged:
+        # Evaluate the complementary tail near one. For underflow use the
+        # scaled incomplete gamma identities with Kummer M and Tricomi U.
+        underflow = (value == 0) & (x > 0) & np.isfinite(x) & (a > 0) & np.isfinite(a)
+        value = np.where(value > .5, np.log1p(-other(a, x)), np.log(value))
+        if np.any(underflow):
+            z, k = x[underflow], a[underflow]
+            factor = hyp1f1(1., k + 1, z) / k if lower else hyperu(1., k + 1, z)
+            value[underflow] = k * np.log(z) - z - gammaln(k) + np.log(factor)
+    atom = (x > 0) if lower else (x <= 0)
+    value = np.where(a == 0, np.log(atom.astype(float)) if logged else atom, value)
+    return np.where((scale > 0) & ~np.isnan(x), value, np.nan)
 
 
 def _probability(name, node, names, evaluate):
@@ -228,6 +248,18 @@ def _probability(name, node, names, evaluate):
         return bool(value)
 
     lower, logged = flag("lower.tail", True), flag("log.p", False)
+
+    if name == "pgamma":
+        if "rate" in parsed and "scale" in parsed:
+            rate, scale = arguments[-2:]
+            if rate.ndim or scale.ndim or not abs(rate * scale - 1) < 1e-15:
+                raise ValueError("specify rate or scale for pgamma, not both")
+            warnings.warn("specify either rate or scale for pgamma", UserWarning, stacklevel=2)
+
+        def gamma(q, shape, rate, scale):
+            return _gamma_probability(q, shape, scale if "scale" in parsed else 1 / rate, lower, logged)
+
+        return _apply_expression(gamma, *arguments)
 
     def probability(q, first, scale=1.):
         # Work directly on the requested tail to avoid cancellation near 1.
