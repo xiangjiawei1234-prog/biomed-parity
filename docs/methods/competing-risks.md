@@ -111,3 +111,28 @@ times, residuals = cmprsk_residuals_by_time(
 输出与 R 的 `crr()` 一样在时间 3 使用一行残差。若来自 `pycmprsk` 拟合，返回时点可与 `fit.uftime` 比对。
 
 本地对照涵盖三组、三层分层检验、两个事件类型、并列时点和一个缺失病例，以及目标事件非默认编码、时变效应和分组删失。两种适配后 82 个字段均符合容差。 [验证记录与命令](../../validation/adoption/pycmprsk/README.md)
+
+## 依赖协变量的删失权重
+
+[wtcrsk 的 crr.wt](https://rdrr.io/cran/wtcrsk/man/crr.wt.html) 提供 Cox 删失模型和分层 Cox 删失模型。使用 `fine_gray(..., censoring_covariates=z, cengroup=site)`，各中心共用删失回归系数，基线风险各自估计。省略 `cengroup` 时只有一个基线。省略 `censoring_covariates` 时沿用 cmprsk 的 KM 路径。输入时间以同一单位表示，每行一人。
+
+```python
+from biomed_parity.fine_gray_formula import fine_gray_formula
+
+model = fine_gray_formula(
+    "Crsk(t, status) ~ treatment + age", data,
+    censoring_formula="Cens(t, status) ~ age + severity", cengroup="site",
+)
+print(model.fit.coefficients, model.fit.censoring_coefficients)
+print(model.fit.covariance)
+```
+
+两条公式共用子集和完整记录，删失公式还可简写为 `~ age + severity`。新数据预测只需结局模型变量。删失回归使用 Breslow 并列规则。发生竞争事件的个体在后续风险集中按条件删失生存率之比加权，两个端点均包括当时的删失跳跃。默认稳健协方差计入删失回归系数和各层基线的估计误差。`conservative=True` 固定权重，与 R 的同名选项对应，这个名称不保证每个标准误都更大。
+
+### 参考版本和已知差异
+
+[CRAN 归档源码](https://cran.r-project.org/src/contrib/Archive/wtcrsk/wtcrsk_1.6.tar.gz) 版本 1.6，GPL ≥ 2，SHA-256 为 `371877f6e01c3144da45d291dd93fb879f01a137d2bdd0a22e48b69c0cd10f11`。可用 `BIOMED_WTCRSK_REFERENCE_LIB` 指定其安装目录。[包对照](../../validation/fine_gray/cox.R) 和 [独立 R 对照](../../validation/fine_gray/cox-independent.R) 使用同一批 96 人的合成数据。
+
+- 归档版以单精度传值。最早并列记录排在首位且发生竞争事件时，首条记录的删失生存率分母用了下一个时间点。仅调换并列记录的顺序，R 的首个系数就变化约 0.00031 至 0.00044。Python 保留同一时点的共同分母，调换行序后系数与协方差稳定。
+- 分层模型的完整标准误与归档版最多相差约 0.00052。Python 将基线扰动限制在对应层内，所有层共同贡献删失回归系数的扰动。独立 R 脚本用 `survival::coxph` 重新估计删失模型，对每位受试者的权重做双向扰动并重拟合，核对完整协方差及固定权重协方差。四个固定效应方案和一个带时变项的方案与 Python 的协方差绝对差均小于 1e−9。
+- 此路径需要观测到删失，且删失模型可识别。时变项只作用于结局模型，删失预测因子为基线变量。删失权重逐目标时点计算，计算量随事件时点和样本数的乘积增长。

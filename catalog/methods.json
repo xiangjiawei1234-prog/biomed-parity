@@ -207,6 +207,7 @@
         "cuminc",
         "crr",
         "predict.crr",
+        "wtcrsk::crr.wt",
         "timepoints"
       ],
       "license": "GPL-2.0-or-later",
@@ -220,6 +221,7 @@
       "validation_targets": [
         "累积发生率与方差、分层 Gray 检验",
         "Fine–Gray 系数、方差矩阵、残差和预测",
+        "分层与未分层 Cox 删失权重，固定权重和计入估计误差的稳健协方差",
         "非默认事件/删失编码、cengroup、时变协变量和并列时点"
       ],
       "sources": [
@@ -230,6 +232,10 @@
         {
           "label": "R 手册",
           "url": "https://cran.r-project.org/web/packages/cmprsk/refman/cmprsk.html"
+        },
+        {
+          "label": "wtcrsk 的协变量调整删失权重",
+          "url": "https://rdrr.io/cran/wtcrsk/man/crr.wt.html"
         },
         {
           "label": "pycmprsk 移植说明",

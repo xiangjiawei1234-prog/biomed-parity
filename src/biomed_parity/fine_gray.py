@@ -25,6 +25,7 @@ class FineGrayFit:
     converged: bool
     iterations: int
     time_functions: NDArray[np.float64] | None = None
+    censoring_coefficients: NDArray[np.float64] | None = None
 
     @property
     def jumps(self):
@@ -126,7 +127,7 @@ class _CensorStratum:
 
 
 class _SubdistributionRisk:
-    def __init__(self, time, status, x, groups, failure, censor):
+    def __init__(self, time, status, x, groups, failure, censor, *, build_km=True):
         self.times, self.index = np.unique(time, return_inverse=True)
         self.x = x
         self.target = status == failure
@@ -135,6 +136,8 @@ class _SubdistributionRisk:
         self.deaths = self.total(self.target[:, None] * x)
         self.censor = status == censor
         self.groups = groups
+        if not build_km:
+            return
         query = self.times * (1 - 100 * np.finfo(float).eps)
         order = np.argsort(groups, kind="stable")
         parts = np.split(order, np.cumsum(np.bincount(groups))[:-1])
@@ -524,6 +527,66 @@ class _VaryingRisk(_SubdistributionRisk):
         return np.einsum("ik,jk->ij", influence, influence)
 
 
+class _CoxWeightedRisk(_VaryingRisk):
+    """Stream individual censoring ratios on the target event grid."""
+
+    def __init__(self, time, status, x, groups, failure, censor, tf, width, design, conservative):
+        from ._fine_gray_censoring import CoxCensoring
+
+        _SubdistributionRisk.__init__(self, time, status, x, groups, failure, censor, build_km=False)
+        self.width = width
+        self.functions = (_matrix(tf(self.times[self.events].copy())) if width
+                          else np.empty((self.events.sum(), 0)))
+        if self.functions.shape != (self.events.sum(), width):
+            raise ValueError("tf must give one column per cov2 column and one row per distinct target time")
+        self.patterns = None
+        self.shared = _shared_basis(self.functions, x.shape[1] - width)
+        self.repeated = None if self.shared or not width else _column_groups(x[:, -width:])
+        self.competing = ~(self.target | self.censor)
+        self.censoring = CoxCensoring(time, self.censor, self.competing, groups, design)
+        self.conservative = conservative
+
+    def _steps(self, beta):
+        p = len(beta) - self.width
+        fixed = np.einsum("ij,j->i", self.x[:, :p], beta[:p])
+        for k, t in enumerate(np.flatnonzero(self.events)):
+            eta = fixed
+            if self.width:
+                eta = fixed + np.einsum("ij,j->i", self.x[:, p:], self.functions[k] * beta[p:])
+            log_weight = np.where((self.index >= t) | self.competing, eta, -np.inf)
+            for group in self.censoring.strata:
+                group.apply(log_weight, self.times[t])
+            shift = log_weight.max()
+            weights = np.exp(log_weight - shift)
+            total = weights.sum()
+            yield k, t, np.log(total) + shift, weights / total
+
+    def sandwich(self, information, beta, means, jumps):
+        scores = np.zeros_like(self.x)
+        p = len(beta) - self.width
+        strata = self.censoring.strata
+        if not self.conservative:
+            changes = [np.zeros((len(g.times) + 1, len(beta))) for g in strata]
+            derivative = np.zeros((len(self.censoring.coefficients), len(beta)))
+        for k, t, _, weight in self._steps(beta):
+            centered = self.x - means[k]
+            if self.width:
+                centered[:, p:] = self.x[:, p:] * self.functions[k] - means[k, p:]
+            deaths = self.target & (self.index == t)
+            scores[deaths] += centered[deaths]
+            terms = centered * (self.count[t] * weight[:, None])
+            scores -= terms
+            if not self.conservative:
+                for group, delta in zip(strata, changes, strict=True):
+                    group.accumulate(self.times[t], terms, delta, derivative)
+        if not self.conservative:
+            for group, delta in zip(strata, changes, strict=True):
+                scores[group.rows] += group.correction(delta)
+            scores += np.einsum("ij,jk->ik", self.censoring.influence, derivative)
+        influence = np.linalg.solve(information, scores.T)
+        return np.einsum("ik,jk->ij", influence, influence)
+
+
 def _covariates(covariates, cov2):
     if cov2 is None:
         return _matrix(covariates), 0
@@ -541,10 +604,14 @@ def _time_predictor(x, beta, functions):
 
 def fine_gray(time: ArrayLike, status: ArrayLike, covariates: ArrayLike | None = None, *,
               cov2: ArrayLike | None = None, tf=None,
+              censoring_covariates: ArrayLike | None = None, conservative: bool = False,
               cengroup: ArrayLike | None = None, failcode=1, cencode=0, initial: ArrayLike | None = None,
               gtol: float = 1e-6, maxiter: int = 10, variance: bool = True) -> FineGrayFit:
-    """Fit proportional subdistribution hazards with a separate censoring KM per group.
+    """Fit proportional subdistribution hazards with KM or Cox censoring weights.
 
+    With censoring_covariates, fit a Breslow Cox censoring model with
+    separate baselines by cengroup. Set conservative=True to hold those
+    estimated weights fixed when computing the sandwich covariance.
     Use one row per person and no intercept. A one-dimensional covariate is
     treated as one column. Optional cov2 columns multiply matching tf(event_times)
     columns for time-varying effects. All codes except failcode and cencode compete.
@@ -566,7 +633,14 @@ def fine_gray(time: ArrayLike, status: ArrayLike, covariates: ArrayLike | None =
     groups = np.zeros(len(x), dtype=int) if cengroup is None else _encode_labels(cengroup, None, len(x), "cengroup")[1]
     center = x.mean(axis=0)
     args = (time, status, x - center, groups, failcode, cencode)
-    model = _VaryingRisk(*args, tf, width) if width else _SubdistributionRisk(*args)
+    if not isinstance(conservative, (bool, np.bool_)):
+        raise ValueError("conservative must be boolean")
+    if censoring_covariates is not None:
+        model = _CoxWeightedRisk(*args, tf, width, _matrix(censoring_covariates), conservative)
+    else:
+        if conservative:
+            raise ValueError("conservative requires censoring_covariates")
+        model = _VaryingRisk(*args, tf, width) if width else _SubdistributionRisk(*args)
     beta = np.zeros(x.shape[1]) if initial is None else _numeric_vector(initial, "initial")
     if len(beta) != x.shape[1]:
         raise ValueError("initial must supply one value per coefficient")
@@ -589,4 +663,5 @@ def fine_gray(time: ArrayLike, status: ArrayLike, covariates: ArrayLike | None =
     functions = model.functions if width else None
     adjustment = _time_predictor(center[None, :], beta, functions)[0] if width else np.dot(center, beta)
     return FineGrayFit(beta, covariance, information, model.times[model.events], residuals,
-                       log_jumps - adjustment, score, value, null, converged, iteration, functions)
+                       log_jumps - adjustment, score, value, null, converged, iteration, functions,
+                       model.censoring.coefficients if censoring_covariates is not None else None)
