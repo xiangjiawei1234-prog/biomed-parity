@@ -72,21 +72,30 @@ cases <- list(
 )
 
 # One active ordinary log-rank statistic per look, with early harm.
-mixed <- function(wlr=FALSE) {
+mixed <- function(wlr=FALSE, reverse=FALSE) {
     spec <- list(control_hazards=c(.07,.09), hazard_durations=4, accrual_rates=15,
                  accrual_durations=12, control_dropout=c(0,0), allocation_ratio=1,
                  weights=list(c(0,0), c(0,1)), active=list(c(TRUE,FALSE),c(TRUE,FALSE)),
                  analysis_times=c(3,26), hazard_ratios=c(1.15,.56))
+    if (reverse) spec$hazard_ratios <- c(.5,1.7)
     info <- project_combination(spec)
     drift <- -info$mean_score[,1] / sqrt(diag(info$covariance))
     if (wlr) drift <- drift * as.numeric(info$n) / 180
-    stopifnot(drift[1] < 0, drift[2] > 0)
+    stopifnot((drift[1] > 0) == reverse, drift[1]*drift[2] < 0)
     corr <- cov2cor(info$covariance)[1,2]
     lower <- qnorm(gsDesign::sfHSD(.16,.4,-1)$spend)
     power <- function(s) {
-        upper <- c(3.1,2.3) - sqrt(s) * drift
+        upper <- c(3.1,if (reverse) 1.96 else 2.3) - sqrt(s) * drift
         f <- function(x) dnorm(x)*pnorm((corr*x-upper[2])/sqrt(1-corr^2))
         pnorm(-upper[1])+integrate(f,lower,upper[1],rel.tol=1e-12)$value
+    }
+    if (reverse) {
+        # A low target stresses two crossings on a small grid.
+        grid <- seq(10,500,10)
+        values <- vapply(grid/180,power,0.0)
+        crossings <- which(diff(values >= .01)!=0)
+        stopifnot(length(crossings)==2L)
+        return(list(n=grid,power=values,crossings=grid[crossings]))
     }
     root <- uniroot(function(s) power(s)-.7,c(0,30),tol=1e-12)$root
     n <- ceiling(root*180/10)*10
@@ -102,11 +111,13 @@ inputs <- list(enroll_rate = define_enroll_rate(duration = 12, rate = 15),
 info <- do.call(gsDesign2:::gs_utility_combo, inputs)$info_all
 by_test <- tapply(info$info0, info$test, function(x) x / max(x))
 clock <- apply(do.call(rbind, by_test), 2, min)
+set.seed(20261214)
 package <- do.call(gs_power_combo, c(inputs, list(
     upper = gs_b, upar = c(3.1, 2.3), lower = gs_spending_combo,
     lpar = list(sf = gsDesign::sfHSD, total_spend = .16, param = -1, timing = c(.4, 1))
 )))
 
-cat(jsonlite::toJSON(list(cases = cases, mixed = mixed(), mixed_wlr = mixed(TRUE), package = list(clock = clock, bounds = package$bound)),
+cat(jsonlite::toJSON(list(cases = cases, mixed = mixed(), mixed_wlr = mixed(TRUE),
+                          reverse = mixed(reverse=TRUE), package = list(clock = clock, bounds = package$bound)),
                      auto_unbox = TRUE, digits = 17, na = "string", pretty = TRUE),
     "\n", sep = "")

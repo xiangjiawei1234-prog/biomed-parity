@@ -7,7 +7,7 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 from scipy.optimize import brentq
 
-from ._group_sequential_accrual import _mixed_accrual
+from ._group_sequential_accrual import _bounded_design, _mixed_accrual
 from .group_sequential import _crossings, _information_vector
 from .group_sequential_spending import FutilitySpending, HarmSpending, SpendingFunction
 from .group_sequential_survival import (
@@ -150,6 +150,7 @@ def weighted_logrank_design(
     harm_spending: HarmSpending | None = None,
     test_harm: bool | ArrayLike = True,
     enrollment_multiple: int | None = None,
+    max_enrollment: int | None = None,
 ) -> WeightedLogrankDesign:
     """Solve one common accrual multiplier at fixed information/calendar timing.
 
@@ -164,6 +165,9 @@ def weighted_logrank_design(
     boundaries, nonmonotone power is searched for its earliest crossing.
     Alternative spending recalibrates the boundaries at each trial size.
     With an enrollment_multiple, select the first feasible integer multiple.
+    With max_enrollment and enrollment_multiple, evaluate all allowed
+    sizes in ascending order up to the inclusive limit and stop at the
+    first success, even when the power curve is nonmonotone.
     """
     _validate_enrollment_multiple(enrollment_multiple)
     times = _timeline(analysis_times, "analysis_times")
@@ -187,10 +191,26 @@ def weighted_logrank_design(
                    binding=binding, futility_spending=futility_spending, efficacy_timing=efficacy_timing,
                    test_efficacy=test_efficacy, test_futility=test_futility)
     dynamic = isinstance(futility_spending, FutilitySpending) and futility_spending.hypothesis == "alternative"
+
+    target_power = 1 - beta
+
+    def design_at(multiplier, enrollment):
+        with np.errstate(over="ignore", under="ignore"):
+            scaled_trial = _with_accrual_scale(trial, multiplier)
+        information = weighted_logrank_information(
+            scaled_trial, analysis_times=baseline.analysis_times, hazard_ratios=hazard_ratios, weight=weight, approx=approx,
+        )
+        achieved = weighted_logrank_power(information, **options, harm_boundaries=harm_boundaries,
+                                         harm_spending=harm_spending, test_harm=test_harm)
+        return WeightedLogrankDesign(scaled_trial, multiplier, information, achieved, target_power, enrollment)
+
+    if max_enrollment is not None:
+        return _bounded_design(
+            design_at, target_power, baseline.counts.total_enrollment[-1], enrollment_multiple, max_enrollment,
+        )
     initial = replace(baseline, theta=np.zeros_like(baseline.theta)) if dynamic else baseline
     operating = weighted_logrank_power(initial, **options)
     alternative = baseline.null_information if information_scale == "null" else baseline.information
-    target_power = 1 - beta
     recalibrate = None
     if dynamic:
         def recalibrate(shift):
@@ -201,11 +221,4 @@ def weighted_logrank_design(
         baseline, operating, alternative, target_power, enrollment_multiple=enrollment_multiple,
         recalibrate=recalibrate,
     )
-    with np.errstate(over="ignore", under="ignore"):
-        scaled_trial = _with_accrual_scale(trial, multiplier)
-    information = weighted_logrank_information(
-        scaled_trial, analysis_times=baseline.analysis_times, hazard_ratios=hazard_ratios, weight=weight, approx=approx,
-    )
-    achieved = weighted_logrank_power(information, **options, harm_boundaries=harm_boundaries,
-                                     harm_spending=harm_spending, test_harm=test_harm)
-    return WeightedLogrankDesign(scaled_trial, multiplier, information, achieved, target_power, enrollment)
+    return design_at(multiplier, enrollment)

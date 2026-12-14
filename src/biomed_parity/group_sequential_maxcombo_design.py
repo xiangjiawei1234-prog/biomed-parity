@@ -8,7 +8,7 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 from scipy.optimize import brentq
 
-from ._group_sequential_accrual import _mixed_accrual
+from ._group_sequential_accrual import _bounded_design, _mixed_accrual
 from .group_sequential_maxcombo import (
     MaxComboInformation, MaxComboPower, _MaximumDistribution, _maximum_crossings,
     maxcombo_information, maxcombo_power,
@@ -168,6 +168,7 @@ def maxcombo_design(
     max_points: int = 1_000_000,
     integration_tolerance: float = 1e-7,
     enrollment_multiple: int | None = None,
+    max_enrollment: int | None = None,
 ) -> MaxComboDesign:
     """Find a common accrual-rate multiplier for power at fixed calendar looks.
 
@@ -179,6 +180,9 @@ def maxcombo_design(
     Null futility spending has enrollment-independent boundaries and can be
     calibrated before the search. Alternative spending is recalibrated
     at every candidate enrollment and after rounding.
+    With max_enrollment and enrollment_multiple, evaluate all allowed
+    sizes in ascending order up to the inclusive limit and stop at the
+    first success, even when the power curve is nonmonotone.
     """
     _validate_enrollment_multiple(enrollment_multiple)
     beta = _scalar(beta, "beta", positive=True)
@@ -194,8 +198,24 @@ def maxcombo_design(
         futility_spending=futility_spending, test_futility=test_futility,
         binding=binding, convention=convention, max_points=max_points, integration_tolerance=integration_tolerance,
     )
-    if dynamic:
+
+    def design_at(multiplier, enrollment):
+        with np.errstate(over="ignore", under="ignore"):
+            scaled_trial = _with_accrual_scale(trial, multiplier)
+        information = maxcombo_information(
+            scaled_trial, baseline.weights, analysis_times=baseline.analysis_times,
+            hazard_ratios=hazard_ratios, active=baseline.active,
+        )
+        achieved = maxcombo_power(information, **power_options)
+        return MaxComboDesign(scaled_trial, multiplier, information, achieved, target, enrollment)
+
+    if dynamic or max_enrollment is not None:
         power_options.update(upper_boundaries=upper_boundaries, alpha=alpha, spending=spending, parameter=parameter)
+    if max_enrollment is not None:
+        return _bounded_design(
+            design_at, target, baseline.counts.total_enrollment[-1], enrollment_multiple, max_enrollment,
+        )
+    if dynamic:
         multiplier, enrollment = _alternative_scale(baseline, power_options, target, enrollment_multiple)
     else:
         operating = maxcombo_power(
@@ -206,11 +226,4 @@ def maxcombo_design(
             baseline, operating, target, convention, max_points, integration_tolerance, enrollment_multiple,
         )
         power_options["upper_boundaries"] = operating.upper_boundaries
-    with np.errstate(over="ignore", under="ignore"):
-        scaled_trial = _with_accrual_scale(trial, multiplier)
-    information = maxcombo_information(
-        scaled_trial, baseline.weights, analysis_times=baseline.analysis_times,
-        hazard_ratios=hazard_ratios, active=baseline.active,
-    )
-    achieved = maxcombo_power(information, **power_options)
-    return MaxComboDesign(scaled_trial, multiplier, information, achieved, target, enrollment)
+    return design_at(multiplier, enrollment)

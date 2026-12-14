@@ -136,6 +136,7 @@ def test_maxcombo_against_live_r():
         _check_futility_case(case)
     _check_package_futility(expected["package"])
     _check_recalibrated_mixed(expected)
+    _check_multiple_crossings(expected["reverse"])
 
 
 def _futility_projection():
@@ -244,7 +245,44 @@ def _check_recalibrated_mixed(data):
         assert rounded.planned_enrollment == reference["enrollment"]
         assert rounded.power == pytest.approx(reference["power"], abs=1e-6, rel=0)
         assert rounded.operating_characteristics.lower_boundaries[0] == pytest.approx(reference["lower"], abs=1e-6)
+        bounded = design(trial, enrollment_multiple=110, max_enrollment=440, **options, **extra)
+        assert bounded.planned_enrollment == reference["enrollment"]
+        assert bounded.power == pytest.approx(reference["power"], abs=1e-6)
+        with pytest.raises(ValueError, match="no enrollment multiple"):
+            design(trial, enrollment_multiple=110, max_enrollment=439, **options, **extra)
 
 
 def test_alternative_futility_recalibrates_after_early_harm():
     _check_recalibrated_mixed(json.loads((REFERENCE / "futility-expected.json").read_text()))
+
+
+def _check_multiple_crossings(reference):
+    from dataclasses import replace
+
+    trial, weights, _, _ = _futility_projection()
+    schedule = dict(analysis_times=[3, 26], hazard_ratios=[.5, 1.7])
+    rules = dict(upper_boundaries=[3.1, 1.96], futility_spending=FutilitySpending(.16, parameter=-1, timing=[.4, 1]))
+    grid = np.array(reference["n"])
+    info = maxcombo_information(trial, weights[:1], **schedule)
+    powers = np.array([
+        maxcombo_power(replace(info, mean_score=info.mean_score * np.sqrt(n/180)), **rules).power for n in grid
+    ])
+    np.testing.assert_allclose(powers, reference["power"], atol=1e-7, rtol=0)
+    np.testing.assert_array_equal(grid[:-1][np.diff(powers >= .01)], reference["crossings"])
+    for batch in (10, 20):
+        result = maxcombo_design(trial, weights[:1], **schedule, **rules, beta=.99,
+                                 enrollment_multiple=batch, max_enrollment=501)
+        first = np.flatnonzero((grid % batch == 0) & (np.array(reference["power"]) >= .01))[0]
+        assert result.planned_enrollment == grid[first]
+        assert result.power == pytest.approx(reference["power"][first], abs=1e-7)
+
+
+def test_bounded_search_across_two_crossings():
+    _check_multiple_crossings(json.loads((REFERENCE / "futility-expected.json").read_text())["reverse"])
+
+
+@pytest.mark.parametrize("batch,limit", [(None, 100), (20, 19), (1, True), (5, 20.5)])
+def test_invalid_enrollment_grid(batch, limit):
+    trial, weights, _, _ = _futility_projection()
+    with pytest.raises(ValueError, match="max_enrollment"):
+        maxcombo_design(trial, weights[:1], analysis_times=[26], enrollment_multiple=batch, max_enrollment=limit)

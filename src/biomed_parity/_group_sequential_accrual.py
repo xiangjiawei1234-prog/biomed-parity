@@ -1,6 +1,7 @@
 """Minimum accrual for Gaussian stopping rules with mixed-sign drift."""
 
 from math import sqrt
+from numbers import Integral
 
 import numpy as np
 
@@ -62,3 +63,18 @@ def _mixed_accrual(drift, power, target, baseline_enrollment, multiple, *,
             raise ValueError("the required accrual multiplier is outside the representable range")
         return float(multiplier), enrollment
     raise ValueError("the stopping boundaries cannot attain the target power within the enrollment search range")
+
+
+def _bounded_design(project, target, baseline_enrollment, multiple, maximum):
+    """Evaluate the actual design at every allowed size until one passes."""
+    if multiple is None:
+        raise ValueError("max_enrollment requires enrollment_multiple")
+    if isinstance(maximum, bool) or not isinstance(maximum, Integral) or maximum < multiple:
+        raise ValueError("max_enrollment must be an integer at least as large as enrollment_multiple")
+    for n in range(int(multiple), int(maximum) + 1, int(multiple)):
+        design = project(n / baseline_enrollment, n)
+        if not np.isfinite(design.power):
+            raise ValueError(f"power could not be evaluated at enrollment {n}")
+        if design.power >= target:
+            return design
+    raise ValueError("no enrollment multiple attains the target power within max_enrollment")
