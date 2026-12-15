@@ -390,3 +390,133 @@ def pool_d4(
         denominator_df = inf if relative == 0 else adjusted_df * (1 + 1 / relative)**2
         statistic = stacked / (df * (1 + relative))
     return _pooled_test(statistic, df, denominator_df, relative)
+
+
+@dataclass(frozen=True)
+class PooledModels(PooledParameters):
+    """Named Rubin estimates and aligned inputs for joint hypothesis tests."""
+
+    terms: tuple[str, ...]
+    complete_df: float
+    estimates: NDArray[np.float64]
+    covariances: NDArray[np.float64]
+
+    def d1(self, terms=None, *, null=0.) -> PooledTest:
+        """Jointly test the selected coefficients, in the supplied name order."""
+        selected = self.terms if terms is None else _term_names(terms)
+        if not set(selected).issubset(self.terms):
+            raise ValueError("unknown term in D1 test")
+        contrast = np.eye(len(self.terms))[[self.terms.index(name) for name in selected]]
+        return pool_d1(self.estimates, self.covariances, contrast=contrast, null=null, complete_df=self.complete_df)
+
+
+def _term_names(names):
+    names = (names,) if isinstance(names, str) else tuple(names)
+    if not names or any(not isinstance(name, str) or not name for name in names) or len(set(names)) != len(names):
+        raise ValueError("parameter names must be unique nonempty strings")
+    return names
+
+
+def _align_terms(names, target):
+    names = _term_names(names)
+    if set(names) != set(target):
+        raise ValueError("all fits and covariance axes must name the same terms")
+    return [names.index(name) for name in target]
+
+
+def _model_parts(fit, parameter_names):
+    # Formula wrappers may retain term labels separately from the numeric fit.
+    inner = getattr(fit, "fit", None)
+    wrapper_names = None
+    if hasattr(inner, "coefficients") and hasattr(inner, "covariance") and hasattr(fit, "columns"):
+        wrapper_names = tuple(fit.columns)
+        fit = inner
+    if not getattr(fit, "converged", True):
+        raise ValueError("cannot pool an unconverged fit")
+    if hasattr(fit, "params") and callable(getattr(fit, "cov_params", None)):
+        # statsmodels results with or without pandas indexing.
+        model = getattr(fit, "model", None)
+        params, covariance = fit.params, fit.cov_params()
+        names = getattr(params, "index", None)
+        if callable(names) or names is None:
+            names = getattr(model, "exog_names", None)
+        df = getattr(fit, "df_resid", None)
+        if type(model).__name__ == "PHReg" and hasattr(model, "status"):
+            df = max(float(np.sum(model.status)) - len(params), 1.)
+        family = getattr(model, "family", None)
+        kind = (type(model), type(family), type(getattr(family, "link", None)),
+                getattr(fit, "cov_type", None), getattr(model, "ties", None))
+        if getattr(model, "rank", len(params)) not in (None, len(params)):
+            raise ValueError("cannot pool a rank-deficient design")
+        if not (getattr(fit, "mle_retvals", None) or {}).get("converged", True):
+            raise ValueError("cannot pool an unconverged fit")
+    elif hasattr(fit, "params_") and hasattr(fit, "variance_matrix_") and hasattr(fit, "event_observed"):
+        # lifelines CoxPHFitter exposes model-based covariance even for
+        # robust fits. Marginal robust SEs cannot restore its off-diagonals.
+        if getattr(fit, "robust", False) or getattr(fit, "cluster_col", None) is not None:
+            raise ValueError("a full robust covariance is required for clustered or robust Cox fits")
+        params, covariance = fit.params_, fit.variance_matrix_
+        names = getattr(params, "index", None)
+        df = max(float(np.sum(fit.event_observed)) - len(params), 1.)
+        kind = type(fit)
+    elif hasattr(fit, "coefficients") and hasattr(fit, "covariance"):
+        params, covariance = fit.coefficients, fit.covariance
+        names = wrapper_names if wrapper_names is not None else getattr(fit, "covariates", None)
+        if names is not None and len(names) != len(params):
+            if parameter_names is None:
+                raise ValueError("supply parameter_names for the full coefficient vector including intercepts")
+            names = parameter_names
+        df = getattr(fit, "residual_df", None)
+        if hasattr(fit, "penalty_matrix") and not np.any(fit.penalty_matrix):
+            df = len(fit.linear_predictor) - len(params)
+        kind = type(fit)
+    else:
+        raise ValueError("unsupported fitted model")
+    if names is None:
+        if parameter_names is None:
+            raise ValueError("supply parameter_names for unnamed coefficients")
+        names = parameter_names
+    names = _term_names(names)
+    q, u = np.asarray(params), np.asarray(covariance)
+    if q.shape != (len(names),) or u.shape != (len(names), len(names)):
+        raise ValueError("each fit needs a coefficient vector and its full covariance")
+    if hasattr(covariance, "columns") and hasattr(covariance, "index"):
+        rows = _align_terms(covariance.index, names)
+        cols = _align_terms(covariance.columns, names)
+        u = u[np.ix_(rows, cols)]
+    return kind, names, q, u, df
+
+
+def pool_models(fits, *, parameter_names=None, complete_df=None, confidence_level=.95) -> PooledModels:
+    """Pool comparable fitted models after aligning coefficient and covariance labels.
+
+    Supply one model per completed data set. When labels are unavailable,
+    parameter_names declares their common positional order. Models without
+    residual degrees of freedom need explicit complete_df (possibly np.inf).
+    """
+    target = None if parameter_names is None else _term_names(parameter_names)
+    declared = target
+    points, matrices, dfs = [], [], []
+    expected_kind = None
+    for fit in fits:
+        kind, names, q, u, df = _model_parts(fit, declared)
+        if expected_kind is not None and kind != expected_kind:
+            raise ValueError("all fits must use the same model family and covariance type")
+        expected_kind = kind
+        if target is None:
+            target = names
+        order = _align_terms(names, target)
+        points.append(q[order])
+        matrices.append(u[np.ix_(order, order)])
+        dfs.append(df)
+    if len(points) < 2:
+        raise ValueError("at least two fitted models are required")
+    if complete_df is None:
+        if any(df is None or df != dfs[0] for df in dfs):
+            raise ValueError("supply complete_df when residual degrees of freedom differ or are unavailable")
+        complete_df = dfs[0]
+    degrees = _complete_df(complete_df)
+    estimates, covariances = _coefficient_inputs(points, matrices)
+    result = pool_parameters(estimates, covariances, complete_df=degrees, confidence_level=confidence_level)
+    return PooledModels(result.estimate, result.within_covariance, result.between_covariance,
+                        result.total_covariance, result.marginal, target, degrees, estimates, covariances)

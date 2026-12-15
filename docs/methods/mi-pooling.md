@@ -47,6 +47,30 @@ print(result.statistic, result.pvalue)
 R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 .venv/bin/python -m pytest tests/test_pooled_imputation.py
 ```
 
+## 从已拟合模型合并
+
+`pool_models` 对每份完成数据的拟合提取参数和完整协方差，按第一份拟合的参数名重排估计向量与协方差的行、列。返回的 `terms`、`estimates` 和 `covariances` 可用于核验。若参数没有名称，需用 `parameter_names` 指明各份模型一致的列顺序。模型应使用相同的结局编码、参数定义和因子参考水平，名称对齐无法核实这些统计假设。
+
+```python
+from biomed_parity.imputation import pool_models
+
+pooled = pool_models(fits)
+for term, inference in zip(pooled.terms, pooled.marginal):
+    print(term, inference.qbar, inference.standard_error, inference.lower, inference.upper)
+print(pooled.d1(["x", "z"]))
+```
+
+| 拟合对象 | 完整数据自由度 |
+| --- | --- |
+| statsmodels OLS、二项 GLM | 模型残差自由度 |
+| statsmodels PHReg、lifelines CoxPHFitter | 事件数减系数个数，至少为 1 |
+| 仓库内未加惩罚的普通逻辑回归 | 记录数减参数个数，截距计入参数 |
+| 含 `coefficients` 和 `covariance` 的原生对象及 Fine–Gray 公式结果 | 有 `residual_df` 时使用，否则显式指定 `complete_df` |
+
+各份自由度不同也需显式指定，可用 `complete_df=float("inf")` 选择大样本推断。带惩罚或特殊权重的模型应根据分析方法指定有效自由度。缺少完整协方差、参数名重复或参数集合不一致时拒绝合并。lifelines 的稳健或聚类 Cox 拟合不直接采用模型协方差，用户可将相应的完整稳健协方差传给 `pool_parameters`。
+
+[复现脚本](../../validation/pooled_imputation/models.R) 固定 100 人数据和 6 份补全值，用 mice 3.19.0 合并线性回归、逻辑回归及 Cox 回归。Python 测试交替交换参数顺序，核对每份估计及完整协方差，再核对合并系数、标准误、自由度、统计量、p 值与区间。逻辑回归额外执行一次 IRLS 更新，使 R 的工作权重与收敛概率对齐。Cox 算例的 53 个事件对应完整数据自由度 51。验证采用 statsmodels 0.15.0 与 lifelines 0.30.3，均为可选依赖。
+
 ## 嵌套模型的似然比检验
 
 `pool_d3` 和 `pool_d4` 接收按插补顺序排列的完整模型和简化模型的最大对数似然。两模型应在每份完成数据中使用相同观测、相同似然定义和最大似然估计。`df` 为新增参数个数。两种方法均返回合并后的 F 统计量、分子和分母自由度、p 值和相对方差增加。相对方差增加为零时使用无限分母自由度。 [Meng 与 Rubin 的 D3](https://doi.org/10.1093/biomet/79.1.103) · [Chan 与 Meng 的 D4](https://doi.org/10.5705/ss.202019.0314)

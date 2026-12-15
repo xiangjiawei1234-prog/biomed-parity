@@ -464,6 +464,7 @@
     "mice-multiple-imputation": {
       "status": "native_validated",
       "covered": [
+        "pool_models 自动对齐原生、statsmodels 和 lifelines 拟合的系数与完整协方差，含按名称的 D1 检验",
         "pool_scalar 的 Rubin 和 Reiter 规则",
         "mice 连续、二元、无序及有序多分类插补链、预测矩阵、访问顺序、被动变量与重插补",
         "字符分类标签、声明顺序、分类对比、带标签初值和被动变量",
@@ -493,6 +494,7 @@
       ],
       "evidence": [
         "docs/methods/mi-pooling.md",
+        "validation/pooled_imputation/models.json",
         "docs/methods/chained-imputation.md",
         "validation/chained_imputation_labels/expected.json",
         "validation/imputation_convergence/expected.json",
@@ -539,7 +541,7 @@
         "jomo 一级二级混合协变量在更多先验结构下的对照",
         "Cox 相容插补中的不完整时变协变量轨迹及不完整生存结局",
         "其他非随机缺失机制与图形诊断",
-        "合并推断的自动模型对象适配"
+        "聚类稳健 Cox 结果的完整协方差及多层模型的固定效应提取"
       ]
     },
     "mstate-transition-models": {
