@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
 from numbers import Integral
+import re
 from typing import Literal
 from warnings import warn
 
@@ -272,6 +273,31 @@ class _RiskIntervals:
         return np.cumsum(change, axis=0)[:-1]
 
 
+def _risk_grid(start, stop, event, strata):
+    """Concatenate per-stratum event grids without reordering event multipliers."""
+    order = np.argsort(strata, kind="stable")
+    groups = np.split(order, np.cumsum(np.bincount(strata))[:-1])
+    first = np.zeros_like(strata)
+    after = np.zeros_like(strata)
+    indices = np.zeros_like(strata)
+    grids, counts, active = [], [], []
+    offset = 0
+    for rows in groups:
+        failures = rows[event[rows]]
+        if not len(failures):
+            continue
+        active.append(rows)
+        times, index, deaths = np.unique(stop[failures], return_inverse=True, return_counts=True)
+        grids.append(times)
+        counts.append(deaths)
+        indices[failures] = offset + index.reshape(-1)
+        first[rows] = offset + np.searchsorted(times, start[rows], side="right")
+        after[rows] = offset + np.searchsorted(times, stop[rows], side="right")
+        offset += len(times)
+    return (_RiskIntervals(first, after, offset + 1), np.concatenate(grids),
+            indices[event], np.concatenate(counts), active)
+
+
 def _subset_moments(eta, design, size):
     """Log mass, mean and covariance of the covariate sum over size-d subsets."""
     n, p = design.shape
@@ -364,6 +390,28 @@ class _MarkovRiskSets:
         return likelihood, gradient, information
 
 
+def _strata_terms(formula, strata):
+    from .survival_formula import _split
+
+    if strata is not None and (not isinstance(strata, Sequence) or not len(strata)):
+        raise ValueError("strata must name one or more columns")
+    names = [] if strata is None else [strata] if isinstance(strata, str) else list(strata)
+    if isinstance(formula, str) and "strata" in formula:
+        remaining = []
+        for term in _split(formula.strip().removeprefix("~"), "+"):
+            special = re.fullmatch(r"strata\s*\((.*)\)", term)
+            if special:
+                if strata is not None:
+                    raise ValueError("specify strata by formula or keyword, not both")
+                names.extend(name.strip("`") for name in _split(special[1], ","))
+            else:
+                remaining.append(term)
+        formula = " + ".join(remaining) or None
+    if not all(isinstance(name, str) and name for name in names) or len(set(names)) != len(names):
+        raise ValueError("strata must use distinct column names")
+    return formula, names
+
+
 def _formula_design(formula, data, selected, levels):
     from .rms_ordinal_formula import _Columns, _compile_design, _formula_specials
     from .survival_formula import _model_terms
@@ -392,7 +440,8 @@ def _formula_design(formula, data, selected, levels):
     return names, design, offset
 
 
-def _fit_cox(records, risk_subject, start, stop, event, covariates, offset, cox_mode, formula, levels, ties, selected):
+def _fit_cox(records, start, stop, event, covariates, offset, cox_mode, formula, levels,
+             ties, selected, partitions):
     if ties not in ("efron", "breslow", "exact"):
         raise ValueError("ties must be efron, breslow or exact")
     if formula is not None and (covariates is not None or offset is not None):
@@ -414,12 +463,6 @@ def _fit_cox(records, risk_subject, start, stop, event, covariates, offset, cox_
     if not names and offset is None and formula is None:
         return None, np.empty((len(start), 0)), np.zeros(len(start)), np.empty((0, 0))
 
-    # msdata2etm takes the first retained row's covariates for each subject.
-    if selected is None:
-        rows = np.flatnonzero(records.t_start < records.t_stop)
-        _, first = np.unique(records.id[rows], return_index=True)
-        selected = rows[first[risk_subject]]
-
     def column(name):
         if name not in records.covariates:
             raise ValueError(f"Cox column {name!r} is absent from records.covariates")
@@ -440,12 +483,14 @@ def _fit_cox(records, risk_subject, start, stop, event, covariates, offset, cox_
     design = (raw_design - raw_design.mean(axis=0)) / scales
     if names and np.linalg.matrix_rank(design) < len(names):
         raise ValueError("Cox covariates must form a full-rank design")
-    risk_sets = _MarkovRiskSets.build(start, stop, event, design, offset_values)
+    risk_sets = [_MarkovRiskSets.build(start[ix], stop[ix], event[ix], design[ix], offset_values[ix])
+                 for ix in partitions]
     if names:
-        beta, likelihood, null, inverse_information = _fit_likelihood([risk_sets], len(names), ties)
+        beta, likelihood, null, inverse_information = _fit_likelihood(risk_sets, len(names), ties)
     else:
         beta = np.empty(0)
-        likelihood, _, inverse_information = risk_sets.evaluate(beta, ties)
+        likelihood = sum(block.evaluate(beta, ties)[0] for block in risk_sets)
+        inverse_information = np.empty((0, 0))
         null = likelihood
     fit = MarkovCoxFit(
         names, beta / scales, inverse_information / np.outer(scales, scales),
@@ -544,6 +589,7 @@ def markov_test(
     offset: str | None = None,
     formula: str | None = None,
     factor_levels: dict | None = None,
+    strata: str | Sequence[str] | None = None,
     covariate_scope: Literal["subject", "interval"] = "subject",
     ties: Literal["efron", "breslow", "exact"] = "efron",
     cox_mode: Literal["mstate", "full"] = "mstate",
@@ -563,6 +609,7 @@ def markov_test(
 
     Covariates and offset name numeric columns in records.covariates.
     Alternatively use formula for numeric terms, factors, interactions and offsets.
+    strata names a column defining separate risk sets with shared Cox slopes.
     covariate_scope="interval" reads the selected transition row at each episode.
     Cox ties use Efron by default, Breslow or exact conditional likelihood. cox_mode="full"
     applies offsets to the test's risk weights and centers each covariance
@@ -598,7 +645,6 @@ def markov_test(
         raise ValueError("the selected transition must have at least one observed event")
     samples = _bootstrap_multipliers(multipliers, n_bootstrap, distribution, random_state, len(event_subject))
 
-    times, time_index, deaths = np.unique(event_exit, return_inverse=True, return_counts=True)
     risk_subject = episodes.subject[at_risk]
     risk_start, risk_stop, risk_event = episodes.start[at_risk], episodes.stop[at_risk], observed[at_risk]
     selected = None
@@ -610,13 +656,31 @@ def markov_test(
                 or not np.array_equal(records.t_start[selected], risk_start)
                 or not np.array_equal(records.t_stop[selected], risk_stop)):
             raise ValueError("interval covariates require one selected transition row per risk interval")
-    elif covariate_scope != "subject":
+    elif covariate_scope == "subject":
+        rows = np.flatnonzero(records.t_start < records.t_stop)
+        _, first = np.unique(records.id[rows], return_index=True)
+        selected = rows[first[risk_subject]]
+    else:
         raise ValueError("covariate_scope must be subject or interval")
+    formula, strata_names = _strata_terms(formula, strata)
+    codes = np.zeros(len(selected), dtype=np.intp)
+    for name in strata_names:
+        if name not in records.covariates:
+            raise ValueError("strata must name a record column")
+        values = np.asarray(records.covariates[name])
+        if values.shape != records.id.shape:
+            raise ValueError("strata must align with the record rows")
+        column = _encode_labels(values[selected], None, len(selected), "strata")[1]
+        _, combined = np.unique(np.column_stack((codes, column)), axis=0, return_inverse=True)
+        codes = combined.reshape(-1)
+    intervals, times, time_index, deaths, partitions = _risk_grid(risk_start, risk_stop, risk_event, codes)
     cox_fit, design, predictor, inverse_information = _fit_cox(
-        records, risk_subject, risk_start, risk_stop, risk_event, covariates, offset, cox_mode, formula, factor_levels, ties, selected,
+        records, risk_start, risk_stop, risk_event, covariates, offset, cox_mode,
+        formula, factor_levels, ties, selected, partitions,
     )
-    intervals = _RiskIntervals.build(times, risk_start, risk_stop)
-    risk_weight = np.exp(predictor - predictor.max())
+    risk_weight = np.zeros_like(predictor)
+    for rows in partitions:
+        risk_weight[rows] = np.exp(predictor[rows] - predictor[rows].max())
     risk = intervals.total(risk_weight)
     if np.any(risk <= 0) or not np.isfinite(risk).all():
         raise ValueError("Cox-adjusted trace risk sets do not have stable positive totals")

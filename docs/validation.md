@@ -307,7 +307,7 @@ Cox 快照 `da604d6` 完成 2,831 项实时对照，跳过 24 项绘图测试。
 | [重拟合近邻校准](methods/competing-calibration-refitted.md) | riskRegression 2026.03.11 | 36 次重抽，含同队列、双样本、局部累积发生率、伪值、自动带宽和同时带 |
 | [多状态准备](methods/mstate-prep.md) 与 [转移风险](methods/mstate-fit.md) | mstate 0.3.3 | 6 组常规宽表转换和 7 组风险拟合，其中 3 组串联验证最终状态概率与标准误 |
 | [转移特异协变量](methods/mstate-covariates.md) | mstate 0.3.3 | 5 组数值、分类或逻辑变量展开，含缺失值与短名 |
-| [多状态 Markov 检验](methods/mstate-markov.md) | mstate 0.3.3、survival 3.8-6 | 3 组轨迹及最优权重，5 个 Cox 协变量、偏移量和协方差设置 |
+| [多状态 Markov 检验](methods/mstate-markov.md) | mstate 0.3.3、survival 3.8-6 | 3 组轨迹及最优权重、13 个 Cox 配置和[独立分层校验](../validation/mstate_markov/strata.R)，覆盖三种并列方法、公式、偏移量和区间更新 |
 | [多状态占用概率](methods/multistate.md) | mstate 0.3.3 | 6 个前向和固定终点场景，含方差及对齐的协方差 |
 | [零膨胀随机截距](methods/zip-random-intercept.md) | glmmTMB 1.1.14 | 3 组拟合与给定参数的 Laplace 似然对照。记录本机 TMB 构建版本警告 |
 | [零膨胀 NB2 随机截距](methods/zinb2-random-intercept.md) | glmmTMB 1.1.14 | 2 组拟合、离散度回归、给定参数似然与独立混合特例 |

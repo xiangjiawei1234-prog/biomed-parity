@@ -73,6 +73,20 @@ print(result.cox_fit.covariates, result.cox_fit.coefficients)
 
 两个 R 对照分别使用基线协变量和在时间 7 更新的区间协变量，调用 `survival::coxph(ties="exact")` 拟合，再检验后续轨迹和乘子抽样。另以七人风险集穷举五种子集大小，核对对数分母、一阶及二阶导数。该选项只改变 Cox 拟合，后续检验依然按 Breslow 风险增量计算。
 
+### 分层风险集
+
+`strata="site"` 或 `formula="x + strata(site)"` 可按中心建立独立的风险集和基线风险，所有中心共享回归系数。多列可写为 `strata=["site", "region"]` 或 `formula="strata(site, region)"`。只按分层变量的实际组合建层。未发生目标事件的层不贡献部分似然或检验得分。时点相同但来自不同层的事件分别处理，乘子列仍按受试者及区间顺序排列。
+
+```python
+result = markov_test(
+    records, transition=2, grid=[1, 4, 7, 9],
+    formula="x + offset(off) + strata(site)",
+    ties="efron", cox_mode="full", random_state=17,
+)
+```
+
+这是对原版 MarkovTest 的扩展。[独立 R 验证](../../validation/mstate_markov/strata.R) 用 `survival::coxph` 拟合分层模型，再为每个目标事件枚举同层在险者。七个网格点和 11 组乘子下，三种并列方法的回归系数、估计方差、得分轨迹、协方差与抽样 Z 值均按绝对容差 1e−8 核对。该算例的 Efron、Breslow、精确条件似然估计分别为 −1.16495、−1.07780 和 −1.29681。
+
 ## 加权汇总
 
 `state_weights="optimal"` 对各合格状态的绝对 Z 轨迹应用对应列的最优权重，`overall_weights="optimal"` 对联合卡方轨迹应用最优权重。两项可独立设置，并用 `min_time` 指定首个网格区间的左端点，默认为 0。观测轨迹和各次自助抽样采用相同的汇总权重。也可直接传入非负权重向量，每个网格点对应一个值，或为 `state_weights` 传入按合格状态排列的矩阵。权重和为零的汇总统计量及其 p 值返回 `NaN`。

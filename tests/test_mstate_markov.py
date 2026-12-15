@@ -238,3 +238,63 @@ def test_exact_partial_likelihood_all_tied():
     assert ll == pytest.approx(-np.log(4))
     np.testing.assert_allclose(score, x[:4].mean(axis=0)-x[3])
     np.testing.assert_allclose(info, np.cov(x[:4].T, bias=True))
+
+
+def _stratified_records():
+    case = CASES[0]
+    return msprep(case["time"], case["status"], case["transitions"],
+                  start_state=case["start_state"], start_time=case["start_time"],
+                  id=case["subject_ids"], keep=dict(case["covariate_data"], site=np.array(case["subject_ids"]) % 2))
+
+
+def _compare_stratified(data):
+    records = _stratified_records()
+    for case in data["cases"]:
+        result = markov_test(records, 2, data["grid"], formula="x + offset(off)", strata="site",
+                             ties=case["ties"], cox_mode="full", multipliers=data["draws"])
+        np.testing.assert_allclose(result.cox_fit.coefficients, [case["beta"]], atol=1e-8, rtol=0)
+        np.testing.assert_allclose(result.cox_fit.covariance, [[case["var"]]], atol=1e-8, rtol=0)
+        for i, trace in enumerate(case["traces"]):
+            np.testing.assert_allclose(result.score_trace[i], trace["score"], atol=1e-8, rtol=0)
+            np.testing.assert_allclose(result.covariance[i], trace["covariance"], atol=1e-8, rtol=0)
+            np.testing.assert_allclose(result.bootstrap_z_trace[:, i], trace["bootstrap"], atol=1e-8, rtol=0)
+
+
+def test_stratified_cox_reference():
+    _compare_stratified(json.loads((HERE / "strata.json").read_text()))
+
+
+@pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="set BIOMED_R_PARITY=1 for live R")
+def test_stratified_cox_live():
+    import subprocess
+    run = subprocess.run(["Rscript", "--vanilla", str(HERE / "strata.R"), str(HERE / "cases.json")],
+                         check=True, capture_output=True, text=True, timeout=60)
+    _compare_stratified(json.loads(run.stdout))
+
+
+def test_strata_without_failures_and_one_common_stratum():
+    records = _stratified_records()
+    common = np.zeros_like(records.id)
+    plain = markov_test(records, 2, [2, 5, 7], n_bootstrap=0)
+    grouped = replace(records, covariates=dict(records.covariates, common=common))
+    one = markov_test(grouped, 2, [2, 5, 7], strata="common", n_bootstrap=0)
+    np.testing.assert_array_equal(one.score_trace, plain.score_trace)
+    no_event = replace(records, covariates=dict(records.covariates, common=(records.id == 12).astype(int)))
+    result = markov_test(no_event, 2, [2, 5, 7], strata="common", n_bootstrap=0)
+    assert np.isfinite(result.covariance).all()
+    with pytest.raises(ValueError, match="strata"):
+        markov_test(records, 2, [2], strata="missing", n_bootstrap=0)
+
+
+def test_strata_formula_and_multiple_columns():
+    records = _stratified_records()
+    records = replace(records, covariates=dict(records.covariates, region=records.id % 3))
+    args = records, 2, [2, 5, 7]
+    single = markov_test(*args, formula="~ x + strata(site)", n_bootstrap=0)
+    explicit = markov_test(*args, strata="site", covariates="x", n_bootstrap=0)
+    np.testing.assert_array_equal(single.z_trace, explicit.z_trace)
+    several = markov_test(*args, formula="strata(site, region)", n_bootstrap=0)
+    partition = markov_test(*args, strata=["site", "region"], n_bootstrap=0)
+    np.testing.assert_array_equal(several.score_trace, partition.score_trace)
+    with pytest.raises(ValueError, match="strata"):
+        markov_test(*args, formula="strata(site)", strata="region", n_bootstrap=0)
