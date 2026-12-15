@@ -1,7 +1,7 @@
 """Fixed-horizon ordinal model calibration with moving Kaplan-Meier estimates."""
 
 from dataclasses import dataclass
-from numbers import Integral
+from numbers import Integral, Real
 
 import numpy as np
 
@@ -42,20 +42,48 @@ def _km(time, event, horizon):
     return np.prod((1 - events / risk)[values <= horizon])
 
 
-def _moving_curve(score, time, event, horizon, target, radius, smoother):
+def _moving_curve(score, time, event, horizon, target, radius, smoother, *,
+                  space="n", nignore=10, varyeps=False, xinc=None, xlim=None, bass=8, span=.25):
     n = len(time)
-    centers = np.arange(9, n - 9, max(n // 200, 1))
-    if len(centers) < 2 or event.sum() < 5:
+    if event.sum() < 5 or (xlim is None and n < 2 * nignore):
         return np.full_like(target, np.nan)
     order = np.argsort(score, kind="stable")
     x, t, e = score[order], time[order], event[order]
-    windows = [slice(max(0, i - radius), i + radius + 1) for i in centers]
-    means = np.array([x[w].mean() for w in windows])
+    if space == "n":
+        step = max(n // 200, 1) if xinc is None else xinc
+        centers = np.arange(nignore - 1, n - nignore + 1, step)
+        if len(centers) < 2:
+            return np.full_like(target, np.nan)
+        if varyeps:
+            radius = min(radius, (centers[-1] - centers[0] - 2 * step) // 2)
+            if radius < 0:
+                raise ValueError("insufficient centers for adaptive windows")
+        windows = [slice(max(0, i - radius), i + radius + 1) for i in centers]
+        means = np.array([x[w].mean() for w in windows])
+    else:
+        if xlim is None:
+            lo, hi = x[nignore - 1], x[-nignore]
+            if hi - lo >= 25:
+                lo, hi = np.round([lo, hi])
+        else:
+            lo, hi = xlim
+        if hi <= lo:
+            raise ValueError("insufficient distinct window centers")
+        step = (hi - lo) / 100 if xinc is None else xinc
+        centers = lo + step * np.arange(int(np.floor((hi - lo) / step + 1e-10)) + 1)
+        centers = np.minimum(centers, hi)
+        left = np.searchsorted(x, centers - radius, side="left")
+        right = np.searchsorted(x, centers + radius, side="right")
+        keep = left < right
+        means = centers[keep]
+        windows = [slice(a, b) for a, b in zip(left[keep], right[keep], strict=True)]
+    if len(means) < 2:
+        raise ValueError("insufficient nonempty calibration windows")
     survival = np.array([_km(t[w], e[w], horizon) for w in windows])
     if smoother == "supsmu":
-        survival = _supsmu(means, survival)
+        survival = _supsmu(means, survival, bass=bass)
     elif smoother == "lowess":
-        means, survival = _lowess(means, survival, .25, 3, None)
+        means, survival = _lowess(means, survival, span, 3, None)
     unique, inverse, counts = np.unique(means, return_inverse=True, return_counts=True)
     if len(unique) < 2:
         raise ValueError("insufficient distinct window means")
@@ -64,6 +92,7 @@ def _moving_curve(score, time, event, horizon, target, radius, smoother):
 
 
 def calibrate_ordinal(x, time, horizon, grid=None, *, event=None, family="logistic", radius=30,
+                      space="n", nignore=10, xinc=None, xlim=None, varyeps=False, bass=8, span=.25,
                       smoother="supsmu", what="observed-predicted", method="boot", cluster=None,
                       terms=None, rule="aic", type="residual", sls=.05, aics=0., force=(),
                       group=None, bootstrap_indices=None, fold_order=None, permutation_indices=None,
@@ -71,6 +100,9 @@ def calibrate_ordinal(x, time, horizon, grid=None, *, event=None, family="logist
     """Estimate P(T > horizon) and its optimism-corrected calibration curve.
 
     Supply numeric times, optionally with event=0 for right censoring.
+    With space="n", radius and xinc are rank counts and varyeps can
+    shrink the radius on small resamples. With space="x", radius, xinc
+    and xlim are on the model link scale.
     The grid contains survival probabilities. Intervals refer to the selected
     statistic, which by default is the observed minus predicted probability.
     """
@@ -84,8 +116,23 @@ def calibrate_ordinal(x, time, horizon, grid=None, *, event=None, family="logist
     event = event.astype(bool)
     if not np.isscalar(horizon) or not np.isfinite(horizon) or horizon <= 0:
         raise ValueError("horizon must be positive and finite")
-    if not isinstance(radius, Integral) or radius < 1 or smoother not in ("supsmu", "lowess", "raw"):
-        raise ValueError("require a positive integer radius and supsmu, lowess or raw smoother")
+    def positive(value, integer=False):
+        return (isinstance(value, Integral if integer else Real) and not isinstance(value, bool)
+                and np.isfinite(value) and value > 0)
+
+    if space not in ("n", "x") or not positive(nignore, True) or not isinstance(varyeps, (bool, np.bool_)):
+        raise ValueError("require space='n' or 'x', positive integer nignore and boolean varyeps")
+    if not positive(radius, space == "n") or (xinc is not None and not positive(xinc, space == "n")):
+        raise ValueError("radius and xinc must be positive, and integral for rank windows")
+    if xlim is not None:
+        xlim = _finite_array(xlim, "xlim")
+        if space != "x" or xlim.shape != (2,) or xlim[0] >= xlim[1]:
+            raise ValueError("xlim must be an increasing pair for score windows")
+    if space == "x" and varyeps:
+        raise ValueError("varyeps requires rank windows")
+    if (smoother not in ("supsmu", "lowess", "raw") or not positive(span) or span > 1
+            or not isinstance(bass, Real) or isinstance(bass, bool) or not 0 <= bass <= 10):
+        raise ValueError("check smoother, bass in [0,10] and span in (0,1]")
     if what not in ("observed-predicted", "observed"):
         raise ValueError("unknown calibration statistic")
     if confidence is not None and not 0 < confidence < 1:
@@ -130,7 +177,9 @@ def calibrate_ordinal(x, time, horizon, grid=None, *, event=None, family="logist
 
     def evaluate(prob, rows, outcomes):
         score = _inverse_link(np.clip(prob[rows], .0001, .9999), family)
-        return _moving_curve(score, time[outcomes], event[outcomes], horizon, target, radius, smoother) - shift
+        return _moving_curve(score, time[outcomes], event[outcomes], horizon, target, radius, smoother,
+                             space=space, nignore=nignore, xinc=xinc, xlim=xlim, varyeps=varyeps,
+                             bass=bass, span=span) - shift
 
     original = evaluate(apparent, all_rows, all_rows)
     training, test, failures, weights, kept = [], [], [], [], []

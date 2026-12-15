@@ -15,6 +15,10 @@ DATA = json.loads((REFERENCE / "expected.json").read_text())
 def _check(d, case):
     plan = (dict(method="crossvalidation", n_resamples=4, fold_order=d["order"], radius=8)
             if case["cv"] else dict(bootstrap_indices=d["indices"]))
+    window = dict(case.get("window") or {})
+    if "eps" in window:
+        plan["radius"] = window.pop("eps")
+    plan.update(window)
     result = calibrate_ordinal(
         d["x"], d["lower"] if case["right"] else d["time"], 1,
         None if case["automatic"] else d["grid"], event=d["event"] if case["right"] else None,
@@ -63,6 +67,9 @@ def test_unavailable_predictions_and_failed_draws():
 
 @pytest.mark.parametrize("options", [
     dict(event=[0] * 160), dict(grid=[1.2]), dict(smoother="unknown"), dict(what="bad"),
+    dict(space="x", xlim=[8, 9], radius=.01), dict(space="x", varyeps=True),
+    dict(space="other"), dict(xinc=0), dict(nignore=-1), dict(xlim=[0, 2]),
+    dict(space="x", xlim=[3, 1]), dict(span=0), dict(bass=11), dict(radius=True),
     dict(radius=0), dict(confidence=0), dict(terms={"a": [0], "b": [1]}, aics=1e6),
 ])
 def test_invalid_calibration_inputs(options):

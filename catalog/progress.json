@@ -296,6 +296,7 @@
         "calibrate.orm 完整与右删失时间的固定时点校准，含移动 Kaplan–Meier、超平滑、LOWESS、自动网格与重复筛选",
         "validate.orm 右删失及混合删失结局的重采样、可比对秩统计量和逐项有效次数",
         "validate.orm 精确有序结局的五种链接、整群重抽样、分组筛选和六项校正指标",
+        "calibrate.orm 按秩或链接分数取窗，含可变半径、中心间距、范围及 LOWESS 和超平滑参数",
         "validate.lrm 的重采样内重新筛选与重拟合，含仅截距、按指标有效抽样、病例与频数权重、已知偏移量及整群抽样"
       ],
       "evidence": [
@@ -322,7 +323,7 @@
         "docs/methods/rms-backward-validation.md"
       ],
       "remaining": [
-        "有序结局的 hare 平滑及扩展窗口选项"
+        "有序结局的 hare 平滑"
       ]
     },
     "metafor-meta-analysis": {
