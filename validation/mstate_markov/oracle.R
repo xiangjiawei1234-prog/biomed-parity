@@ -150,7 +150,7 @@ results <- lapply(cases, function(case) {
       id = adjustment$id,
       cox_fit = list(
         covariates = I(default(names(stats::coef(fit$coxfit)), character())), coefficients = I(as.numeric(stats::coef(fit$coxfit))),
-        covariance = if (length(stats::coef(fit$coxfit))) stats::vcov(fit$coxfit) else list(),
+        covariance = if (length(stats::coef(fit$coxfit))) fit$coxfit$var else list(),
         log_likelihood = tail(fit$coxfit$loglik, 1L), null_log_likelihood = fit$coxfit$loglik[[1L]]
       )
     ), extra, traces(fit))

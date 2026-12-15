@@ -28,6 +28,8 @@
       {"id": "updates_at_7", "formula": "x + offset(off)", "covariate_scope": "interval", "cox_mode": "full"},
       {"id": "rhs_direct", "formula": "x + offset(off)"},
       {"id": "breslow_ties", "formula": "x + offset(off)", "ties": "breslow", "cox_mode": "full"},
+      {"id": "exact_ties", "formula": "x + offset(off)", "ties": "exact", "cox_mode": "full"},
+      {"id": "exact_intervals", "formula": "x + offset(off)", "ties": "exact", "covariate_scope": "interval", "cox_mode": "full"},
       {"id": "transformed_offset", "formula": "I(x^2) + offset(off / 2)", "cox_mode": "full"},
       {"id": "covariate", "covariates": ["x"]},
       {"id": "offset_only_mstate", "offset": "off"},

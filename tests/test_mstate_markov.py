@@ -204,3 +204,37 @@ def test_formula_and_interval_selection():
 def test_invalid_adjustment(illness_death, options, match):
     with pytest.raises(ValueError, match=match):
         markov_test(illness_death, 2, [2], n_bootstrap=0, **options)
+
+
+@pytest.mark.parametrize("size", [1, 2, 4, 6, 7])
+def test_exact_cox_subset_moments_by_enumeration(size):
+    from itertools import combinations
+    from scipy.special import logsumexp
+    from biomed_parity.mstate_markov import _subset_moments
+
+    rng = np.random.default_rng(311)
+    design = rng.normal(size=(7, 3))
+    eta = design @ np.array([.25, -.6, .35]) + 800
+    subsets = np.array(list(combinations(range(len(eta)), size)))
+    scores = eta[subsets].sum(axis=1)
+    vectors = design[subsets].sum(axis=1)
+    weights = np.exp(scores - logsumexp(scores))
+    mean = np.einsum("i,ij->j", weights, vectors)
+    covariance = np.einsum("i,ij,ik->jk", weights, vectors-mean, vectors-mean)
+    actual = _subset_moments(eta, design, size)
+    for value, expected in zip(actual, (logsumexp(scores), mean, covariance), strict=True):
+        np.testing.assert_allclose(value, expected, atol=5e-12, rtol=0)
+
+
+def test_exact_partial_likelihood_all_tied():
+    from biomed_parity.mstate_markov import _MarkovRiskSets
+
+    x = np.array([[-.7, 1], [.4, 1], [.5, 0], [1.2, 1], [0., 0]])
+    event = np.array([True, True, True, False, False])
+    sets = _MarkovRiskSets.build(np.array([0., 1., 0., 0., 3.]), np.array([3., 3., 3., 5., 5.]),
+                                 event, x, np.zeros(5))
+    ll, score, info = sets.evaluate(np.zeros(2), "exact")
+    # The fifth row enters at the tied event and is outside its risk set.
+    assert ll == pytest.approx(-np.log(4))
+    np.testing.assert_allclose(score, x[:4].mean(axis=0)-x[3])
+    np.testing.assert_allclose(info, np.cov(x[:4].T, bias=True))

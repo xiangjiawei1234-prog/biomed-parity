@@ -272,6 +272,37 @@ class _RiskIntervals:
         return np.cumsum(change, axis=0)[:-1]
 
 
+def _subset_moments(eta, design, size):
+    """Log mass, mean and covariance of the covariate sum over size-d subsets."""
+    n, p = design.shape
+    if size > n // 2:
+        # Large failure sets are cheaper via their omitted members.
+        log_mass, mean, covariance = _subset_moments(-eta, design, n - size)
+        return eta.sum() + log_mass, design.sum(axis=0) - mean, covariance
+    if size == 0:
+        return 0., np.zeros(p), np.zeros((p, p))
+    mass = np.full(size + 1, -np.inf)
+    mass[0] = 0.
+    means = np.zeros((size + 1, p))
+    covariance = np.zeros((size + 1, p, p))
+    for i, (value, row) in enumerate(zip(eta, design, strict=True)):
+        # Mix subsets excluding and including this row. Compute all
+        # cardinalities together before overwriting the previous moments.
+        end = min(size, i + 1)
+        current = slice(1, end + 1)
+        include = mass[:end] + value
+        updated = np.logaddexp(mass[current], include)
+        a = np.exp(include - updated)
+        b = np.exp(mass[current] - updated)
+        delta = means[:end] + row - means[current]
+        covariance[current] = (b[:, None, None] * covariance[current]
+                               + a[:, None, None] * covariance[:end]
+                               + np.einsum("i,ij,ik->ijk", a * b, delta, delta))
+        means[current] += a[:, None] * delta
+        mass[current] = updated
+    return mass[-1], means[-1], covariance[-1]
+
+
 @dataclass(frozen=True)
 class _MarkovRiskSets:
     intervals: _RiskIntervals
@@ -305,7 +336,11 @@ class _MarkovRiskSets:
         centered = eta - eta.max()
         values = self.moments * np.exp(centered[:, None])
         total = self.intervals.total(values)
-        remaining = total[self.ties]
+        if ties == "exact":
+            counts = np.bincount(self.ties)
+            remaining = total[counts == 1]
+        else:
+            remaining = total[self.ties]
         if ties == "efron":
             tied_events = np.zeros_like(total)
             np.add.at(tied_events, self.event_indices, values[self.event])
@@ -318,7 +353,15 @@ class _MarkovRiskSets:
         second = (remaining[:, width + 1:] / denominator[:, None]).sum(axis=0).reshape(width, width)
         likelihood = centered[self.event].sum() - np.log(denominator).sum()
         gradient = self.design[self.event].sum(axis=0) - means.sum(axis=0)
-        return likelihood, gradient, second - means.T @ means
+        information = second - means.T @ means
+        if ties == "exact":
+            for j in np.flatnonzero(counts > 1):
+                rows = (self.intervals.first <= j) & (j < self.intervals.after)
+                mass, mean, covariance = _subset_moments(centered[rows], self.design[rows], counts[j])
+                likelihood -= mass
+                gradient -= mean
+                information += covariance
+        return likelihood, gradient, information
 
 
 def _formula_design(formula, data, selected, levels):
@@ -350,8 +393,8 @@ def _formula_design(formula, data, selected, levels):
 
 
 def _fit_cox(records, risk_subject, start, stop, event, covariates, offset, cox_mode, formula, levels, ties, selected):
-    if ties not in ("efron", "breslow"):
-        raise ValueError("ties must be efron or breslow")
+    if ties not in ("efron", "breslow", "exact"):
+        raise ValueError("ties must be efron, breslow or exact")
     if formula is not None and (covariates is not None or offset is not None):
         raise ValueError("formula replaces both covariates and offset")
     if levels is not None and formula is None:
@@ -502,7 +545,7 @@ def markov_test(
     formula: str | None = None,
     factor_levels: dict | None = None,
     covariate_scope: Literal["subject", "interval"] = "subject",
-    ties: Literal["efron", "breslow"] = "efron",
+    ties: Literal["efron", "breslow", "exact"] = "efron",
     cox_mode: Literal["mstate", "full"] = "mstate",
 ) -> MarkovTestResult:
     """Test the Markov assumption for a zero-based transition.
@@ -521,7 +564,7 @@ def markov_test(
     Covariates and offset name numeric columns in records.covariates.
     Alternatively use formula for numeric terms, factors, interactions and offsets.
     covariate_scope="interval" reads the selected transition row at each episode.
-    Cox ties use Efron by default or Breslow. cox_mode="full"
+    Cox ties use Efron by default, Breslow or exact conditional likelihood. cox_mode="full"
     applies offsets to the test's risk weights and centers each covariance
     term by its own risk-set mean. The default matches mstate 0.3.3 with
     survival 3.8.6, including its offset and covariance conventions.
