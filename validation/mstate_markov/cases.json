@@ -25,6 +25,10 @@
       "off": [0.1, 0.3, -0.4, 0.5, 0.1, -0.2, -0.2, 0.3, 0.3, -0.3, 0.1, -0.1]
     },
     "adjustments": [
+      {"id": "updates_at_7", "formula": "x + offset(off)", "covariate_scope": "interval", "cox_mode": "full"},
+      {"id": "rhs_direct", "formula": "x + offset(off)"},
+      {"id": "breslow_ties", "formula": "x + offset(off)", "ties": "breslow", "cox_mode": "full"},
+      {"id": "transformed_offset", "formula": "I(x^2) + offset(off / 2)", "cox_mode": "full"},
       {"id": "covariate", "covariates": ["x"]},
       {"id": "offset_only_mstate", "offset": "off"},
       {"id": "offset_only_full", "offset": "off", "cox_mode": "full"}
@@ -57,6 +61,8 @@
       "off": [0.1, 0.3, -0.4, 0.5, 0.1, -0.2, -0.2, 0.3, 0.3, -0.3, 0.1, -0.1, 0.5, -0.4, 0.2]
     },
     "adjustments": [
+      {"id": "factor_design", "formula": "factor(binary) + x", "cox_mode": "full"},
+      {"id": "interaction", "formula": "x * binary + offset(off)", "ties": "breslow", "cox_mode": "full"},
       {"id": "two_covariates_offset_mstate", "covariates": ["x", "binary"], "offset": "off"},
       {"id": "two_covariates_offset_full", "covariates": ["x", "binary"], "offset": "off", "cox_mode": "full"}
     ]

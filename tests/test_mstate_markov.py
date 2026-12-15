@@ -169,3 +169,38 @@ def test_zero_duration_intervals_removed(illness_death):
 def test_invalid_test_inputs(illness_death, transition, grid, options, message):
     with pytest.raises(ValueError, match=message):
         markov_test(illness_death, transition, grid, **options)
+
+
+def test_formula_and_interval_selection():
+    from validation.mstate_markov.verify import split_at_seven
+
+    case = CASES[0]
+    records = msprep(case["time"], case["status"], case["transitions"],
+                     start_state=case["start_state"], start_time=case["start_time"],
+                     id=case["subject_ids"], keep=case["covariate_data"])
+    args = case["transition"], case["grid"]
+    options = dict(cox_mode="full", n_bootstrap=0)
+    fit = markov_test(records, *args, formula="~ x + offset(off)", **options)
+    direct = markov_test(records, *args, covariates="x", offset="off", **options)
+    np.testing.assert_allclose(fit.z_trace, direct.z_trace)
+    assert fit.cox_fit.ties == "efron"
+    breslow = markov_test(records, *args, formula="x + offset(off)", ties="breslow", **options)
+    assert breslow.cox_fit.ties == "breslow"
+    assert abs(breslow.cox_fit.coefficients[0] - fit.cox_fit.coefficients[0]) > .01
+    updated = split_at_seven(records, args[0])
+    result = markov_test(updated, *args, covariates="x", offset="off", covariate_scope="interval", **options)
+    assert result.cox_fit.coefficients[0] == pytest.approx(.179660934749315, abs=1e-8)
+    np.testing.assert_array_equal(fit.event_times, result.event_times)
+
+
+@pytest.mark.parametrize("options,match", [
+    ({"formula": "x", "offset": "off"}, "formula"),
+    ({"formula": "x", "covariates": ["x"]}, "formula"),
+    ({"ties": "unknown"}, "ties"),
+    ({"formula": "~ 1"}, "formula"),
+    ({"covariate_scope": "unknown"}, "covariate_scope"),
+    ({"factor_levels": {}}, "factor_levels"),
+])
+def test_invalid_adjustment(illness_death, options, match):
+    with pytest.raises(ValueError, match=match):
+        markov_test(illness_death, 2, [2], n_bootstrap=0, **options)

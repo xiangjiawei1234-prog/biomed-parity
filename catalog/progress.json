@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "as_of": "2026-12-14",
+  "as_of": "2026-12-15",
   "methods": {
     "survival-survdiff": {
       "status": "native_validated",
@@ -550,6 +550,7 @@
         "expand.covs 对转移特异的数值和因子对比展开",
         "msfit 转移分层 Cox、Aalen/Greenwood 协方差与最终状态概率串联",
         "MarkovTest log-rank 轨迹、协方差、野生 Bootstrap、状态特异及联合最优权重",
+        "MarkovTest 右侧公式、因子交互、逐区间协变量及偏移量、Breslow 与 Efron 并列处理",
         "MarkovTest Efron Cox 协变量与偏移量调整，含复现模式与完整偏移量及协方差计算"
       ],
       "evidence": [
@@ -560,7 +561,7 @@
         "docs/methods/mstate-markov.md"
       ],
       "remaining": [
-        "MarkovTest 的 R 公式、时变协变量、其他并列模型与复杂风险项"
+        "MarkovTest 的精确并列似然及分层等复杂风险项"
       ]
     },
     "glmmtmb-zero-inflated-mixed": {

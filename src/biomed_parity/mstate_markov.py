@@ -17,13 +17,14 @@ from .mstate_prep import MultiStateRecords
 
 @dataclass(frozen=True)
 class MarkovCoxFit:
-    """Efron partial likelihood for the selected transition."""
+    """Cox partial likelihood for the selected transition."""
 
     covariates: tuple[str, ...]
     coefficients: NDArray[np.float64]
     covariance: NDArray[np.float64]
     log_likelihood: float
     null_log_likelihood: float
+    ties: str = "efron"
 
 
 @dataclass(frozen=True)
@@ -272,7 +273,7 @@ class _RiskIntervals:
 
 
 @dataclass(frozen=True)
-class _EfronRiskSets:
+class _MarkovRiskSets:
     intervals: _RiskIntervals
     design: NDArray[np.float64]
     offset: NDArray[np.float64]
@@ -299,14 +300,16 @@ class _EfronRiskSets:
         return cls(_RiskIntervals.build(times, start, stop), design, offset, event,
                    event_indices, ties, fractions, moments)
 
-    def evaluate(self, beta, _ties):
+    def evaluate(self, beta, ties):
         eta = self.design @ beta + self.offset
         centered = eta - eta.max()
         values = self.moments * np.exp(centered[:, None])
         total = self.intervals.total(values)
-        tied_events = np.zeros_like(total)
-        np.add.at(tied_events, self.event_indices, values[self.event])
-        remaining = total[self.ties] - self.fractions[:, None] * tied_events[self.ties]
+        remaining = total[self.ties]
+        if ties == "efron":
+            tied_events = np.zeros_like(total)
+            np.add.at(tied_events, self.event_indices, values[self.event])
+            remaining -= self.fractions[:, None] * tied_events[self.ties]
         denominator = remaining[:, 0]
         if np.any(denominator <= 0) or not np.isfinite(denominator).all():
             raise ValueError("Cox risk sets do not have stable positive totals")
@@ -318,7 +321,41 @@ class _EfronRiskSets:
         return likelihood, gradient, second - means.T @ means
 
 
-def _fit_cox(records, risk_subject, start, stop, event, covariates, offset, cox_mode):
+def _formula_design(formula, data, selected, levels):
+    from .rms_ordinal_formula import _Columns, _compile_design, _formula_specials
+    from .survival_formula import _model_terms
+
+    if not isinstance(formula, str) or not formula.strip():
+        raise ValueError("formula must be a Cox right-hand side")
+    rhs = formula.strip().removeprefix("~").strip()
+    terms, _ = _model_terms(rhs, lambda: (f"`{name}`" for name in data), interactions=True)
+    groups, offsets, cluster, mixture = _formula_specials(terms)
+    if cluster is not None or mixture is not None or not (groups or offsets):
+        raise ValueError("formula requires fixed effects or offsets")
+    rows = _Columns(data, selected)
+    spec, _ = _compile_design(groups, offsets, rows, levels or {}, (), {})
+    design, offset = spec.encode(rows)
+    if not np.isfinite(design).all() or not np.isfinite(offset).all():
+        raise ValueError("Cox formula terms must be finite on all risk intervals")
+    main = [term[0] for term in groups if len(term) == 1]
+
+    def label(i, j):
+        term = spec.terms[i]
+        if term.kind == "factor":
+            return main[i] + term.columns[j].split("=", 1)[1]
+        return main[i] if len(term.columns) == 1 else term.columns[j]
+
+    names = tuple(":".join(label(i, j) for i, j in product) for product in spec.products)
+    return names, design, offset
+
+
+def _fit_cox(records, risk_subject, start, stop, event, covariates, offset, cox_mode, formula, levels, ties, selected):
+    if ties not in ("efron", "breslow"):
+        raise ValueError("ties must be efron or breslow")
+    if formula is not None and (covariates is not None or offset is not None):
+        raise ValueError("formula replaces both covariates and offset")
+    if levels is not None and formula is None:
+        raise ValueError("factor_levels requires formula")
     if covariates is None:
         names = ()
     elif isinstance(covariates, str):
@@ -331,13 +368,14 @@ def _fit_cox(records, risk_subject, start, stop, event, covariates, offset, cox_
         raise ValueError("covariates must contain distinct names of numeric record columns")
     if offset is not None and not isinstance(offset, str):
         raise ValueError("offset must name a numeric record column")
-    if not names and offset is None:
+    if not names and offset is None and formula is None:
         return None, np.empty((len(start), 0)), np.zeros(len(start)), np.empty((0, 0))
 
     # msdata2etm takes the first retained row's covariates for each subject.
-    rows = np.flatnonzero(records.t_start < records.t_stop)
-    _, first = np.unique(records.id[rows], return_index=True)
-    selected = rows[first[risk_subject]]
+    if selected is None:
+        rows = np.flatnonzero(records.t_start < records.t_stop)
+        _, first = np.unique(records.id[rows], return_index=True)
+        selected = rows[first[risk_subject]]
 
     def column(name):
         if name not in records.covariates:
@@ -347,8 +385,11 @@ def _fit_cox(records, risk_subject, start, stop, event, covariates, offset, cox_
             raise ValueError(f"Cox column {name!r} must align with the record rows")
         return _numeric_vector(values[selected], name)
 
-    raw_design = np.column_stack([column(name) for name in names]) if names else np.empty((len(start), 0))
-    offset_values = np.zeros(len(start)) if offset is None else column(offset)
+    if formula is not None:
+        names, raw_design, offset_values = _formula_design(formula, records.covariates, selected, levels)
+    else:
+        raw_design = np.column_stack([column(name) for name in names]) if names else np.empty((len(start), 0))
+        offset_values = np.zeros(len(start)) if offset is None else column(offset)
     offset_values = offset_values - (offset_values.min() * 0.5 + offset_values.max() * 0.5)
     scales = raw_design.std(axis=0)
     if np.any(scales == 0):
@@ -356,16 +397,16 @@ def _fit_cox(records, risk_subject, start, stop, event, covariates, offset, cox_
     design = (raw_design - raw_design.mean(axis=0)) / scales
     if names and np.linalg.matrix_rank(design) < len(names):
         raise ValueError("Cox covariates must form a full-rank design")
-    risk_sets = _EfronRiskSets.build(start, stop, event, design, offset_values)
+    risk_sets = _MarkovRiskSets.build(start, stop, event, design, offset_values)
     if names:
-        beta, likelihood, null, inverse_information = _fit_likelihood([risk_sets], len(names), "efron")
+        beta, likelihood, null, inverse_information = _fit_likelihood([risk_sets], len(names), ties)
     else:
         beta = np.empty(0)
-        likelihood, _, inverse_information = risk_sets.evaluate(beta, "efron")
+        likelihood, _, inverse_information = risk_sets.evaluate(beta, ties)
         null = likelihood
     fit = MarkovCoxFit(
         names, beta / scales, inverse_information / np.outer(scales, scales),
-        float(likelihood), float(null),
+        float(likelihood), float(null), ties,
     )
     predictor = design @ beta + (offset_values if cox_mode == "full" else 0)
     if cox_mode == "mstate" and len(names) > 1:
@@ -458,6 +499,10 @@ def markov_test(
     min_time: float = 0,
     covariates: str | Sequence[str] | None = None,
     offset: str | None = None,
+    formula: str | None = None,
+    factor_levels: dict | None = None,
+    covariate_scope: Literal["subject", "interval"] = "subject",
+    ties: Literal["efron", "breslow"] = "efron",
     cox_mode: Literal["mstate", "full"] = "mstate",
 ) -> MarkovTestResult:
     """Test the Markov assumption for a zero-based transition.
@@ -474,7 +519,9 @@ def markov_test(
     per qualifying state in state_weights. A zero total weight gives NaN.
 
     Covariates and offset name numeric columns in records.covariates.
-    Covariates are fitted with the Efron partial likelihood. cox_mode="full"
+    Alternatively use formula for numeric terms, factors, interactions and offsets.
+    covariate_scope="interval" reads the selected transition row at each episode.
+    Cox ties use Efron by default or Breslow. cox_mode="full"
     applies offsets to the test's risk weights and centers each covariance
     term by its own risk-set mean. The default matches mstate 0.3.3 with
     survival 3.8.6, including its offset and covariance conventions.
@@ -511,8 +558,19 @@ def markov_test(
     times, time_index, deaths = np.unique(event_exit, return_inverse=True, return_counts=True)
     risk_subject = episodes.subject[at_risk]
     risk_start, risk_stop, risk_event = episodes.start[at_risk], episodes.stop[at_risk], observed[at_risk]
+    selected = None
+    if covariate_scope == "interval":
+        rows = np.flatnonzero((records.transition == transition) & (records.t_start < records.t_stop))
+        order = np.lexsort((records.t_stop[rows], records.t_start[rows], records.id[rows]))
+        selected = rows[order]
+        if (not np.array_equal(records.id[selected], episodes.labels[risk_subject])
+                or not np.array_equal(records.t_start[selected], risk_start)
+                or not np.array_equal(records.t_stop[selected], risk_stop)):
+            raise ValueError("interval covariates require one selected transition row per risk interval")
+    elif covariate_scope != "subject":
+        raise ValueError("covariate_scope must be subject or interval")
     cox_fit, design, predictor, inverse_information = _fit_cox(
-        records, risk_subject, risk_start, risk_stop, risk_event, covariates, offset, cox_mode,
+        records, risk_subject, risk_start, risk_stop, risk_event, covariates, offset, cox_mode, formula, factor_levels, ties, selected,
     )
     intervals = _RiskIntervals.build(times, risk_start, risk_stop)
     risk_weight = np.exp(predictor - predictor.max())

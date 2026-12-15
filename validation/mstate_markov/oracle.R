@@ -30,6 +30,33 @@ repair_cox_trace <- function(node) {
 body(full_cox_test) <- repair_cox_trace(body(full_cox_test))
 stopifnot(all(repairs == c(1L, 2L, 1L)))
 
+# For expanded terms use the fitted Cox model matrix. MarkovTest 0.3.3
+# normally looks up coefficient labels directly in the raw data.
+adapt_cox <- function(node, ties) {
+  if (!is.call(node)) return(node)
+  if (identical(node[[1]], as.name("coxph"))) {
+    node$ties <- ties
+    node$x <- TRUE
+    return(node)
+  }
+  if (identical(node[[1]], as.name("<-")) && identical(node[[2]], as.name("Zmat")) &&
+      identical(node[[3]][[1]], as.name("as.matrix"))) return(quote(Zmat <- progfit$x))
+  as.call(lapply(as.list(node), adapt_cox, ties=ties))
+}
+
+split_at_seven <- function(d) {
+  take <- d$entry < 7 & d$exit > 7
+  before <- d[take,]
+  before$exit <- 7
+  before$to <- before$from
+  d$entry[take] <- 7
+  d <- rbind(d,before)
+  later <- d$entry >= 7
+  d$x[later] <- d$x[later]+.6*d$off[later]
+  d$off[later] <- -d$off[later]
+  d[order(d$id,d$entry),]
+}
+
 results <- lapply(cases, function(case) {
   time <- rows(case$time)
   status <- rows(case$status)
@@ -95,7 +122,24 @@ results <- lapply(cases, function(case) {
   }
   adjustments <- lapply(case$adjustments, function(adjustment) {
     test <- if (identical(adjustment$cox_mode, "full")) full_cox_test else mstate::MarkovTest
-    terms <- c(unlist(adjustment$covariates))
+    if (!is.null(adjustment$ties) || (!is.null(adjustment$formula) && identical(adjustment$cox_mode,"full")))
+      body(test) <- adapt_cox(body(test), default(adjustment$ties, "efron"))
+    extra <- list()
+    if (identical(adjustment$covariate_scope,"interval")) {
+      # Split only the regression intervals. State occupancy is unchanged.
+      b <- body(test)
+      pos <- which(vapply(as.list(b),function(node)
+        is.call(node) && identical(node[[1]],as.name("<-")) && identical(node[[2]],as.name("rdata")),TRUE))
+      stopifnot(length(pos)==1L)
+      b[[pos]][[3]] <- call("split_at_seven",b[[pos]][[3]])
+      body(test) <- b
+      environment(test) <- list2env(list(split_at_seven=split_at_seven),parent=environment(test))
+      h <- split_at_seven(mstate::msdata2etm(records,"id",c("x","off"))[mstate::msdata2etm(records)$from == edges[tr,1],])
+      set.seed(case$seed)
+      draws <- rnorm(case$replicates*nrow(h))
+      extra$multipliers <- matrix(draws,nrow=case$replicates,byrow=TRUE)[,h$to==edges[tr,2],drop=FALSE]
+    }
+    terms <- default(adjustment$formula, unlist(adjustment$covariates))
     if (!is.null(adjustment$offset)) terms <- c(terms, sprintf("offset(%s)", adjustment$offset))
     set.seed(case$seed)
     fit <- test(
@@ -105,11 +149,11 @@ results <- lapply(cases, function(case) {
     c(list(
       id = adjustment$id,
       cox_fit = list(
-        covariates = I(default(adjustment$covariates, character())), coefficients = I(as.numeric(stats::coef(fit$coxfit))),
+        covariates = I(default(names(stats::coef(fit$coxfit)), character())), coefficients = I(as.numeric(stats::coef(fit$coxfit))),
         covariance = if (length(stats::coef(fit$coxfit))) stats::vcov(fit$coxfit) else list(),
         log_likelihood = tail(fit$coxfit$loglik, 1L), null_log_likelihood = fit$coxfit$loglik[[1L]]
       )
-    ), traces(fit))
+    ), extra, traces(fit))
   })
   c(list(
     id = case$id, qualifying_states = as.integer(fit$qualset - 1L), n_events_after = fit$nobs_grid, n_subjects = fit$Nsub,

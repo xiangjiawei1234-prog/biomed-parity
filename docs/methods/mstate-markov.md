@@ -37,7 +37,7 @@ print(result.overall_pvalue)
 
 ## Cox 协变量和偏移量
 
-使用 `msprep(..., keep={...})` 保留连续变量、数值哑变量或对数风险尺度的偏移量。然后用 `covariates` 传入一个列名或列名序列，用 `offset` 传入偏移量列名。每位受试者采用首条保留记录中的变量值。协变量列需有限且满秩，可先将分类变量转换为数值哑变量。Cox 模型以 Efron 方法处理并列事件，检验的风险集计算使用 Breslow 增量。抽样和协方差包含估计系数的影响。 [mstate 模型接口](https://hputter.github.io/mstate/reference/MarkovTest.html) [Cox 模型的并列事件处理](https://stat.ethz.ch/R-manual/R-devel/library/survival/html/coxph.html)
+使用 `msprep(..., keep={...})` 保留连续变量、数值哑变量或对数风险尺度的偏移量。然后用 `covariates` 传入一个列名或列名序列，用 `offset` 传入偏移量列名。默认每位受试者采用首条保留记录中的变量值。协变量列需有限且满秩，可先将分类变量转换为数值哑变量。Cox 拟合默认以 Efron 方法处理并列事件，也可设置 `ties="breslow"`，检验的风险集计算使用 Breslow 增量。抽样和协方差包含估计系数的影响。 [mstate 模型接口](https://hputter.github.io/mstate/reference/MarkovTest.html) [Cox 模型的并列事件处理](https://stat.ethz.ch/R-manual/R-devel/library/survival/html/coxph.html)
 
 `cox_mode="mstate"` 为默认值，复现 mstate 0.3.3 和 survival 3.8.6 的行为。该版本的 `coxph` 在拟合时使用偏移量，mstate 计算轨迹时读取缺失的 `offset` 字段并代入零。mstate 还在多个协变量的协方差计算中按列回收协变量向量，并使用第一个状态的均值处理非对角元。`cox_mode="full"` 在拟合和轨迹中都使用偏移量，并对每个协变量及状态使用各自的风险集均值。 [mstate 检验源码](https://github.com/hputter/mstate/blob/master/R/MarkovTest.R)
 
@@ -49,6 +49,23 @@ adjusted = markov_test(
 )
 print(adjusted.cox_fit.coefficients)
 ```
+
+### 公式和区间协变量
+
+```python
+result = markov_test(
+    records, transition=2, grid=[2, 5, 7, 9],
+    formula="x * binary + offset(off)", ties="breslow",
+    covariate_scope="interval", cox_mode="full", random_state=17,
+)
+print(result.cox_fit.covariates, result.cox_fit.coefficients)
+```
+
+`formula` 接受右侧表达式，可加前导 `~`，与 `covariates`、`offset` 参数互斥。`x * binary` 包含两个主效应及其交互，`factor(binary)` 可指定分类变量，`factor_levels` 可指定水平顺序。支持 `I(x^2)` 和 `offset(off / 2)` 等表达式。设计矩阵须有限、无常数列且满秩。多列交互须包含对应的主效应。
+
+默认 `covariate_scope="subject"` 沿用受试者的首条保留记录。`"interval"` 按受试者、进入和退出时间匹配所选转移的风险记录。每个在险区间须恰好有一条该转移的记录。更新时在变化时刻分割区间，并为相关转移同步保留风险记录。遵循左开右闭约定，在分割时刻发生的事件使用此前区间的协变量。更改并列方法只影响 Cox 拟合及其估计误差，轨迹仍用 Breslow 增量。
+
+[对照脚本](../../validation/mstate_markov/oracle.R) 直接调用原版 `MarkovTest` 核对普通右侧公式。原版按 Cox 系数名在原数据中查找列，无法直接提取部分变换项。扩展算例读取 `coxph` 实际拟合矩阵，并在指定时切换并列方法。区间算例在时间 7 拆分 R 的回归记录，更新协变量及偏移量，按新增行数重放抽样乘子。该例更新后的系数为 0.179661，沿用受试者基线值时为 −0.183087。
 
 ## 加权汇总
 
@@ -72,4 +89,4 @@ R_LIBS_USER="$PWD/.r-lib" BIOMED_R_PARITY=1 .venv/bin/python -m pytest -q tests/
 R_LIBS_USER="$PWD/.r-lib" .venv/bin/python validation/mstate_markov/verify.py
 ```
 
-R 4.5.3 和 mstate 0.3.3 的三个合成案例覆盖并列事件、延迟入组、竞争转移、间接前驱状态、单一合格状态和奇异协方差。对照从 R 的实际随机流提取有效事件乘子供 Python 重放，同时核验两种乘子分布下的观测及抽样轨迹、协方差、统计量、p 值和分位数。加权对照核验两个最优权重函数的数值、使用各列权重的汇总，以及使用 R 返回函数的汇总，绝对容差为 `1e-12`。五个 Cox 对照覆盖单协变量、仅偏移量、两个协变量加偏移量，并核验 Cox 拟合数值和检验结果，绝对容差为 `1e-8`。`cox_mode="full"` 的对照在 R 运行时修正偏移量提取及协方差中心化。
+R 4.5.3 和 mstate 0.3.3 的三个合成案例覆盖并列事件、延迟入组、竞争转移、间接前驱状态、单一合格状态和奇异协方差。对照从 R 的实际随机流提取有效事件乘子供 Python 重放，同时核验两种乘子分布下的观测及抽样轨迹、协方差、统计量、p 值和分位数。加权对照核验两个最优权重函数的数值、使用各列权重的汇总，以及使用 R 返回函数的汇总，绝对容差为 `1e-12`。11 个 Cox 对照覆盖单协变量、仅偏移量、两个协变量加偏移量、公式转换、因子、交互、并列方法和区间更新，并核验 Cox 拟合数值和检验结果，绝对容差为 `1e-8`。`cox_mode="full"` 的对照在 R 运行时修正偏移量提取及协方差中心化。

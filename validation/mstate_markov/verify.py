@@ -1,6 +1,7 @@
 """Compare Markov test traces with R mstate using identical bootstrap draws."""
 
 import argparse
+from dataclasses import replace
 import json
 from pathlib import Path
 import subprocess
@@ -12,6 +13,22 @@ from biomed_parity.mstate_prep import msprep
 
 HERE = Path(__file__).resolve().parent
 CASES = json.loads((HERE / "cases.json").read_text(encoding="utf-8"))
+
+
+def split_at_seven(records, transition):
+    split = np.flatnonzero((records.transition == transition) & (records.t_start < 7) & (records.t_stop > 7))
+    rows = np.r_[np.arange(len(records.id)), split]
+    columns = {key: getattr(records, key)[rows] for key in (
+        "id", "subject_index", "from_state", "to_state", "transition", "t_start", "t_stop", "status",
+    )}
+    columns["t_start"][split] = 7
+    columns["t_stop"][len(records.id):] = 7
+    columns["status"][len(records.id):] = 0
+    covariates = {key: value[rows] for key, value in records.covariates.items()}
+    later = columns["t_start"] >= 7
+    covariates["x"][later] += .6 * covariates["off"][later]
+    covariates["off"][later] *= -1
+    return replace(records, covariates=covariates, **columns)
 
 
 def assert_case(case, reference):
@@ -52,7 +69,11 @@ def assert_case(case, reference):
     for adjustment, expected in zip(case.get("adjustments", []), reference["adjustments"], strict=True):
         assert adjustment["id"] == expected["id"]
         model = {key: value for key, value in adjustment.items() if key != "id"}
-        adjusted = markov_test(*args, **options, **model)
+        if adjustment.get("covariate_scope") == "interval":
+            updated = split_at_seven(records, case["transition"])
+            adjusted = markov_test(updated, *args[1:], multipliers=expected["multipliers"], **model)
+        else:
+            adjusted = markov_test(*args, **options, **model)
         fit = adjusted.cox_fit
         cox_expected = expected["cox_fit"]
         assert fit.covariates == tuple(cox_expected["covariates"])
@@ -61,7 +82,7 @@ def assert_case(case, reference):
                                    rtol=0, atol=1e-8)
         for field in ("log_likelihood", "null_log_likelihood"):
             np.testing.assert_allclose(getattr(fit, field), cox_expected[field], rtol=0, atol=1e-8)
-        traces = {field: value for field, value in expected.items() if field not in ("id", "cox_fit")}
+        traces = {field: value for field, value in expected.items() if field not in ("id", "cox_fit", "multipliers")}
         _assert_fields(f"{case['id']} {expected['id']}", adjusted, traces, atol=1e-8)
 
 
