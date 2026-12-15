@@ -64,12 +64,19 @@ print(pooled.d1(["x", "z"]))
 | --- | --- |
 | statsmodels OLS、二项 GLM | 模型残差自由度 |
 | statsmodels PHReg、lifelines CoxPHFitter | 事件数减系数个数，至少为 1 |
+| statsmodels MixedLM、原生 lmekin | 只合并固定效应，需指定完整数据自由度 |
 | 仓库内未加惩罚的普通逻辑回归 | 记录数减参数个数，截距计入参数 |
 | 含 `coefficients` 和 `covariance` 的原生对象及 Fine–Gray 公式结果 | 有 `residual_df` 时使用，否则显式指定 `complete_df` |
 
 各份自由度不同也需显式指定，可用 `complete_df=float("inf")` 选择大样本推断。带惩罚或特殊权重的模型应根据分析方法指定有效自由度。缺少完整协方差、参数名重复或参数集合不一致时拒绝合并。lifelines 的稳健或聚类 Cox 拟合不直接采用模型协方差，用户可将相应的完整稳健协方差传给 `pool_parameters`。
 
 [复现脚本](../../validation/pooled_imputation/models.R) 固定 100 人数据和 6 份补全值，用 mice 3.19.0 合并线性回归、逻辑回归及 Cox 回归。Python 测试交替交换参数顺序，核对每份估计及完整协方差，再核对合并系数、标准误、自由度、统计量、p 值与区间。逻辑回归额外执行一次 IRLS 更新，使 R 的工作权重与收敛概率对齐。Cox 算例的 53 个事件对应完整数据自由度 51。验证采用 statsmodels 0.15.0 与 lifelines 0.30.3，均为可选依赖。
+
+### 混合模型
+
+MixedLM 的参数向量还包含方差参数。`pool_models` 从 `fe_params` 读取固定效应，再按名称从完整协方差中选取固定效应子矩阵。对无标签的数组结果，使用前面的固定效应块。原生 `lmekin` 需声明固定设计的 `parameter_names`。不在不同插补之间合并个体随机效应或方差分量。
+
+[混合模型对照](../../validation/pooled_imputation/mixed.R) 使用 20 组、每组 5 人的数据，各组内协变量去均值。六份补全数据分别拟合随机截距模型，对照 `nlme::lme` 的 REML 固定效应和协方差，再用 `mice::pool.scalar` 复核合并结果。算例统一指定 `complete_df=97` 便于比较，不自动推断每个对比的 Satterthwaite 自由度。复杂随机斜率和非平衡数据下，各软件的协方差估计方法可能不同。
 
 ## 嵌套模型的似然比检验
 

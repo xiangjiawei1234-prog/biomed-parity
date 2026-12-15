@@ -433,7 +433,21 @@ def _model_parts(fit, parameter_names):
         fit = inner
     if not getattr(fit, "converged", True):
         raise ValueError("cannot pool an unconverged fit")
-    if hasattr(fit, "params") and callable(getattr(fit, "cov_params", None)):
+    if hasattr(fit, "fe_params") and callable(getattr(fit, "cov_params", None)):
+        # MixedLM includes variance parameters after the fixed effects.
+        params = fit.fe_params
+        model = fit.model
+        names = getattr(params, "index", None)
+        if names is None or callable(names):
+            names = model.exog_names
+        covariance = fit.cov_params()
+        if hasattr(covariance, "loc"):
+            covariance = covariance.loc[list(names), list(names)]
+        else:
+            covariance = np.asarray(covariance)[:len(params), :len(params)]
+        kind = (type(model), getattr(fit, "reml", None))
+        df = None
+    elif hasattr(fit, "params") and callable(getattr(fit, "cov_params", None)):
         # statsmodels results with or without pandas indexing.
         model = getattr(fit, "model", None)
         params, covariance = fit.params, fit.cov_params()

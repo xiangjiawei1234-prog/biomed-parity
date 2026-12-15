@@ -132,3 +132,56 @@ def test_fit_axes_are_aligned_independently():
     result = pool_models([fit, second], parameter_names=["z", "x"])
     np.testing.assert_array_equal(result.estimate, [3.5, 2.])
     np.testing.assert_array_equal(result.within_covariance, [[2., .25], [.25, 1.]])
+
+
+def _mixed_inputs(ref):
+    groups = np.repeat(np.arange(20), 5)
+
+    def center(v):
+        values = np.reshape(v, (20, 5))
+        return (values - values.mean(axis=1, keepdims=True)).ravel()
+
+    for x in DATA["x"]:
+        yield np.column_stack((np.ones(100), center(x), center(DATA["z"]))), ref["y"], groups
+
+
+def _mixed_check(result, ref):
+    np.testing.assert_allclose(result.estimates, ref["estimates"], rtol=0, atol=1e-7)
+    np.testing.assert_allclose(result.covariances, ref["covariances"], rtol=1e-5, atol=1e-7)
+    for scalar, row in zip(result.marginal, ref["pooled"], strict=True):
+        np.testing.assert_allclose([scalar.qbar, scalar.standard_error, scalar.df],
+                                   [row["estimate"], row["se"], row["df"]], atol=1e-6, rtol=1e-5)
+
+
+def _native_mixed(ref):
+    from biomed_parity.lmekin import lmekin
+
+    fits = [lmekin(y, x, np.eye(20)[groups], [np.eye(20)], method="REML")
+            for x, y, groups in _mixed_inputs(ref)]
+    _mixed_check(pool_models(fits, parameter_names=["const", "x", "z"], complete_df=97), ref)
+
+
+def test_mixed_kernel_models():
+    _native_mixed(json.loads((HERE / "mixed.json").read_text()))
+
+
+@pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="live R parity is opt-in")
+def test_live_mixed_models():
+    run = subprocess.run(["Rscript", "--vanilla", str(HERE / "mixed.R"), str(HERE / "models.json")],
+                         capture_output=True, text=True, check=True, timeout=60)
+    _native_mixed(json.loads(run.stdout))
+
+
+def test_statsmodels_mixed_fixed_effects():
+    sm = pytest.importorskip("statsmodels.api")
+    pd = pytest.importorskip("pandas")
+    ref = json.loads((HERE / "mixed.json").read_text())
+    fits = []
+    for i, (x, y, groups) in enumerate(_mixed_inputs(ref)):
+        frame = pd.DataFrame(x, columns=["const", "x", "z"])
+        if i % 2:
+            frame = frame[["x", "z", "const"]]
+        fits.append(sm.MixedLM(y, frame, groups=groups).fit(reml=True, method="bfgs", gtol=1e-8))
+    with pytest.raises(ValueError, match="complete_df"):
+        pool_models(fits)
+    _mixed_check(pool_models(fits, complete_df=97), ref)
