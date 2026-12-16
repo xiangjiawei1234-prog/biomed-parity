@@ -176,7 +176,7 @@ class _RiskSets:
             yield index, deaths, denominators
 
 
-def _fit_likelihood(sets, dimension, ties, *, relative_tolerance=None):
+def _fit_likelihood(sets, dimension, ties, *, relative_tolerance=None, penalty=None):
     def evaluate(beta):
         likelihood, score, information = sets[0].evaluate(beta, ties)
         for subset in sets[1:]:
@@ -184,6 +184,11 @@ def _fit_likelihood(sets, dimension, ties, *, relative_tolerance=None):
             likelihood += value
             score += gradient
             information += curvature
+        if penalty is not None:
+            shrinkage = np.einsum("ij,j->i", penalty, beta)
+            likelihood -= .5*(beta @ shrinkage)
+            score -= shrinkage
+            information += penalty
         return likelihood, score, information
 
     beta = np.zeros(dimension)

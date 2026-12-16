@@ -119,3 +119,38 @@ def test_aliases_live():
 def test_unidentifiable_design():
     with pytest.raises(ValueError, match="no estimable"):
         cox_zph([1, 2, 3], [1, 1, 1], np.ones((3, 1)))
+
+
+def _penalized(d):
+    terms = {k: np.atleast_1d(v)-1 for k, v in d["terms"].items()}
+    penalty = np.array(d["penalty"])
+    if penalty.size > len(d["beta"]):
+        penalty = penalty.reshape(len(d["beta"]), -1, order="F")
+    for beta in (None, d["beta"]):
+        fit = cox_zph(d["time"], d["event"], d["design"], terms=terms, coefficients=beta,
+                      penalty=penalty, singledf=d["single"], transform=d["transform"], eps=1e-11)
+        assert fit.labels == tuple(d["names"])
+        for output, key in [(fit.coefficients, "beta"), (fit.table, "table"),
+                            (fit.residuals, "y"), (fit.variance, "variance")]:
+            np.testing.assert_allclose(output, np.array(d[key], float), atol=1e-9, rtol=0)
+
+
+@pytest.mark.parametrize("case", json.loads((REF / "penalty.json").read_text()))
+def test_penalty(case):
+    _penalized(case)
+
+
+@pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="live R parity is opt-in")
+def test_penalty_live():
+    run = subprocess.run(["Rscript", "--vanilla", str(REF / "penalty.R")],
+                         text=True, capture_output=True, check=True)
+    for d in json.loads(run.stdout):
+        _penalized(d)
+
+
+@pytest.mark.parametrize("penalty", [[1, 0, -1], [1, 1], [1, np.inf, 0], np.diag([1, 2, -1]),
+                                     np.triu(np.ones((3, 3)))])
+def test_invalid_penalty(penalty):
+    d = CASES[0]
+    with pytest.raises(ValueError):
+        cox_zph(d["time"], d["event"], d["design"], penalty=penalty)

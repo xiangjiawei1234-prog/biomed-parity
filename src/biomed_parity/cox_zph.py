@@ -133,9 +133,11 @@ def _groups(terms, p):
     return tuple(terms), groups
 
 
-def _estimable(sets, p, ties):
+def _estimable(sets, p, ties, penalty):
     """Ordered Cholesky pivots on the null information preserve the first copy of a slope."""
     info = sum(s.evaluate(np.zeros(p), ties)[2] for s in sets)
+    if penalty is not None:
+        info += penalty
     cutoff = np.max(np.diag(info))*np.finfo(float).eps**.75
     keep = np.zeros(p, bool)
     for j in range(p):
@@ -147,9 +149,38 @@ def _estimable(sets, p, ties):
     return keep
 
 
+def _penalty_matrix(penalty, p):
+    if penalty is None:
+        return None, None
+    value = np.asarray(penalty, dtype=float)
+    if not np.isfinite(value).all():
+        raise ValueError("penalty must be finite")
+    if value.shape == (p,):
+        if (value < 0).any():
+            raise ValueError("ridge penalties must be nonnegative")
+        # survival 3.8-6 recycles a vector by column in both diagnostic blocks.
+        return np.diag(value), np.broadcast_to(value[:, None], (p, p))
+    if value.shape != (p, p) or not np.allclose(value, value.T) or np.linalg.eigvalsh(value).min() < -1e-10:
+        raise ValueError("expected a positive semidefinite penalty matrix")
+    return value, value
+
+
+def _effective_df(information, penalty, groups):
+    if penalty is None:
+        return [len(cols) for cols in groups]
+    covariance = np.linalg.inv(information+penalty)
+    product = np.einsum("ij,jk->ik", covariance, information)
+    sampling = np.einsum("ij,jk->ik", product, covariance)
+    dfs = []
+    for cols in groups:
+        block = np.ix_(cols, cols)
+        dfs.append(np.trace(np.linalg.solve(covariance[block], sampling[block])))
+    return dfs
+
+
 def cox_zph(time, event, design, *, entry=None, strata=None, weights=None, offset=None,
             ties="efron", transform="km", terms=None, singledf=False, global_test=True,
-            timefix=True, coefficients=None, eps=1e-9):
+            timefix=True, coefficients=None, eps=1e-9, penalty=None):
     """Fit an ordinary Cox model or use supplied fitted slopes, then test time interactions.
 
     Table columns are chi-square, degrees of freedom and upper-tail probability.
@@ -196,7 +227,8 @@ def cox_zph(time, event, design, *, entry=None, strata=None, weights=None, offse
         return [_RiskSets.build(t, e, matrix, w, rows, entry=entry, offset=off) for rows in indices]
 
     sets = risk_sets(x)
-    keep = _estimable(sets, p, ties)
+    penalty, diagnostic = _penalty_matrix(penalty, p)
+    keep = _estimable(sets, p, ties, penalty)
     if not keep.any():
         raise ValueError("no estimable Cox slopes")
     full_beta = np.full(p, np.nan)
@@ -207,9 +239,12 @@ def cox_zph(time, event, design, *, entry=None, strata=None, weights=None, offse
         names, groups = zip(*reduced)
         groups = list(groups)
         sets = risk_sets(x[:, keep])
+        if penalty is not None:
+            penalty = penalty[np.ix_(keep, keep)]
+            diagnostic = diagnostic[np.ix_(keep, keep)]
         p = int(keep.sum())
     if coefficients is None:
-        beta = _fit_likelihood(sets, p, ties, relative_tolerance=eps)[0]
+        beta = _fit_likelihood(sets, p, ties, relative_tolerance=eps, penalty=penalty)[0]
     else:
         supplied = np.asarray(coefficients, dtype=float)
         if supplied.shape != keep.shape or not np.isfinite(supplied[keep]).all() or not np.isnan(supplied[~keep]).all():
@@ -233,14 +268,18 @@ def cox_zph(time, event, design, *, entry=None, strata=None, weights=None, offse
         subset.evaluate(beta, ties, event_moments=accumulate)
         used[k] = (np.ptp(subset.design, axis=0) > 0)*subset.status.sum()
     info[:p, p:] = info[p:, :p].T
+    dfs = _effective_df(info[:p, :p], penalty, groups)
+    if diagnostic is not None:
+        info[:p, :p] += diagnostic
+        info[p:, p:] += diagnostic
     tests = []
     blocks = groups + ([np.arange(p)] if global_test else [])
     for i, group in enumerate(blocks):
         indices = np.r_[np.arange(p), p+group]
         inverse = np.linalg.inv(info[np.ix_(indices, indices)])[p:, p:]
         u = score[group]
-        df = len(group)
-        if i < len(groups) and singledf and df > 1:
+        df = dfs[i] if i < len(groups) else sum(dfs)
+        if i < len(groups) and singledf and len(group) > 1:
             b = beta[group]
             statistic = (b @ u)**2*np.einsum("i,ij,j", b, inverse, b)
             df = 1
@@ -258,7 +297,7 @@ def cox_zph(time, event, design, *, entry=None, strata=None, weights=None, offse
             projection[cols, j] = beta[cols]
     common = np.minimum(used[:, :, None], used[:, None, :]).sum(axis=0)
     average = info[:p, :p]/np.maximum(common, 1)
-    scale = np.einsum("ia,ij,jb->ab", projection, average, projection)
+    scale = np.einsum("ia,ib->ab", projection, np.einsum("ij,jb->ib", average, projection))
     active = used[:, [cols[0] for cols in groups]] > 0
     order = np.lexsort((np.arange(n) if entry is None else -np.arange(n), t, code))
     rows = order[e[order]]
