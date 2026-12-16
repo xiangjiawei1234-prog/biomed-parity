@@ -92,6 +92,46 @@
       ]
     },
     {
+      "id": "hmisc-concordance",
+      "category": "survival",
+      "priority": "P0",
+      "r_package": "Hmisc",
+      "r_entry_points": [
+        "rcorr.cens",
+        "rcorrp.cens"
+      ],
+      "license": "GPL-2.0-or-later",
+      "assessment": "compatibility_gap",
+      "python_candidates": [
+        "sksurv.metrics.concordance_index_censored",
+        "lifelines.utils.concordance_index"
+      ],
+      "gap": "常用接口提供 C 指数。复现 Hmisc 还需同一分母上的两个评分方向比较、Dxy 标准误、并列选项及有方向的配对数。",
+      "validation_targets": [
+        "完整及删失数据的单评分 C、Dxy、标准误和计数",
+        "两种配对规则、评分或时间并列和不确定对",
+        "缺失行和无可比较对"
+      ],
+      "sources": [
+        {
+          "label": "单评分",
+          "url": "https://rdrr.io/cran/Hmisc/man/rcorr.cens.html"
+        },
+        {
+          "label": "配对评分",
+          "url": "https://rdrr.io/cran/Hmisc/man/rcorrp.cens.html"
+        },
+        {
+          "label": "scikit-survival",
+          "url": "https://scikit-survival.readthedocs.io/en/stable/api/generated/sksurv.metrics.concordance_index_censored.html"
+        },
+        {
+          "label": "lifelines",
+          "url": "https://lifelines.readthedocs.io/en/latest/lifelines.utils.html"
+        }
+      ]
+    },
+    {
       "id": "proc-delong",
       "category": "diagnostics",
       "priority": "P0",

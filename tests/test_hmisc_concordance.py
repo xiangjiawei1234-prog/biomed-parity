@@ -1,0 +1,70 @@
+import json
+import os
+from pathlib import Path
+import subprocess
+
+import numpy as np
+import pytest
+
+from biomed_parity.hmisc_concordance import rcorr_cens, rcorrp_cens
+
+REF = Path(__file__).resolve().parents[1] / "validation" / "hmisc_concordance"
+CASES = json.loads((REF / "expected.json").read_text())
+
+
+def _check(d):
+    for outx, key in enumerate(("all", "distinct")):
+        args = (d["time"], d["event"])
+        single = rcorr_cens(d["x"], *args, outx=bool(outx))
+        np.testing.assert_allclose(single, np.array(d[key]["single"], float), atol=1e-12, rtol=0)
+        for m, expected in enumerate(d[key]["paired"], 1):
+            paired = rcorrp_cens(d["x"], d["z"], *args, method=m, outx=bool(outx))
+            np.testing.assert_allclose(paired, np.array(expected, float), atol=1e-12, rtol=0)
+
+
+@pytest.mark.parametrize("d", CASES)
+def test_recorded(d):
+    _check(d)
+
+
+@pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="live R comparison is opt-in")
+def test_live():
+    result = subprocess.run(["Rscript", "--vanilla", str(REF / "oracle.R")],
+                            text=True, capture_output=True, check=True)
+    for case in json.loads(result.stdout):
+        _check(case)
+
+
+@pytest.mark.parametrize("outx", [True, False])
+def test_rank_tree_matches_direct_pair_enumeration(outx):
+    rng = np.random.default_rng(701)
+    for n in (2, 7, 51, 108):
+        for _ in range(10):
+            x, t, e = (rng.integers(k, size=n) for k in (6, 8, 2))
+            fit = rcorr_cens(x, t, e, outx=outx)
+            # With a constant second score the paired margin equals single Dxy.
+            paired = rcorrp_cens(x, np.zeros(n), t, e, outx=outx)
+            np.testing.assert_allclose([fit.dxy, fit.sd, fit.c_index, fit.relevant, fit.uncertain],
+                                       [paired.dxy, paired.sd, paired.c_first, paired.relevant, paired.uncertain],
+                                       rtol=0, atol=1e-14)
+
+
+def test_paired_tie_convention():
+    args = ([1, 1], [1, 2], [1, 2])
+    assert rcorrp_cens(*args, method=1, outx=True).dxy == -1
+    assert rcorrp_cens(*args, method=2, outx=True).dxy == 0
+    assert rcorrp_cens(args[1], args[0], args[2], method=2).dxy == 1
+
+
+@pytest.mark.parametrize("kw", [dict(event=[0, 2]), dict(event=[0]), dict(x=[np.inf, 1]),
+                                 dict(time=[[0, 1]]), dict(outx=2)])
+def test_invalid(kw):
+    with pytest.raises(ValueError):
+        rcorr_cens(**(dict(x=[1, 2], time=[1, 2]) | kw))
+
+
+def test_invalid_pair():
+    with pytest.raises(ValueError):
+        rcorrp_cens([1, 2], [None, 3], [2, 1])
+    with pytest.raises(ValueError):
+        rcorrp_cens([1, 2], [1, 2], [2, 1], method=3)
