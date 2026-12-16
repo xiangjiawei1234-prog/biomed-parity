@@ -34,7 +34,7 @@
       "status": "native_validated",
       "covered": [
         "rcorr_cens 的双向秩扫描、精确并列与 Dxy 标准误",
-        "rcorrp_cens 的两种配对比较、缺失与不确定对"
+        "rcorrp_cens 的两种配对比较、缺失与不确定对及可分辨分差的秩扫描"
       ],
       "evidence": [
         "docs/methods/hmisc-concordance.md",
@@ -42,7 +42,7 @@
         "tests/test_hmisc_concordance.py"
       ],
       "remaining": [
-        "大样本配对比较的计算成本"
+        "第二种配对规则与浮点近并列时的二次计算成本"
       ]
     },
     "proc-delong": {

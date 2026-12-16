@@ -34,7 +34,7 @@ class PairedConcordance(NamedTuple):
     dxy_second: float
 
 
-def _single(x, time, event, outx, counts):
+def _sweep(x, time, event, outx):
     # Sweep by time twice. Events precede censoring within a time point.
     # Delay insertion of simultaneous events until all have been queried.
     n = len(x)
@@ -42,7 +42,7 @@ def _single(x, time, event, outx, counts):
     order = np.lexsort((~event, time)).tolist()
     ranks = (ranks+1).tolist()
     m = len(multiplicity)
-    degree, margin = np.zeros(n), np.zeros(n)
+    degree, margin, ties = np.zeros((3, n))
     possible = n*(n-1)
     if outx:
         possible -= int(multiplicity @ (multiplicity-1))
@@ -65,6 +65,7 @@ def _single(x, time, event, outx, counts):
                         k &= k-1
                     tied = freq[ranks[j]]
                     degree[j] += total-tied if outx else total
+                    ties[j] += tied
                     signed = 2*less+tied-total
                     margin[j] += signed if forward else -signed
             if event[i] or not forward:
@@ -82,6 +83,11 @@ def _single(x, time, event, outx, counts):
                     possible += sum(v*(v-1) for v in Counter(ranks[j] for j in order[start:stop]).values())
             start = stop
         order.reverse()
+    return degree, margin, possible, ties
+
+
+def _single(x, time, event, outx, counts):
+    degree, margin, possible, _ = _sweep(x, time, event, outx)
     relevant, d, sd = _estimate(degree, margin)
     return Concordance((1+d)/2, d, sd, *counts, relevant, int((relevant+margin.sum())/2),
                        possible-relevant)
@@ -116,6 +122,44 @@ def _compare(x, time, event, z, outx, method):
     if not other:
         return _single(x, time, event, outx, counts)
     z = other[0]
+    if method == 1 and n >= 256:
+        fast = _paired_sweep(x, z, time, event, outx, counts)
+        if fast is not None:
+            return fast
+    return _direct(x, z, time, event, outx, method, counts)
+
+
+def _paired_sweep(x, z, time, event, outx, counts):
+    # For separated scores, comparing changes equals ranking the difference.
+    # Close gaps may change the sign when the subtractions are reassociated.
+    bound = max(np.max(np.abs(x)), np.max(np.abs(z)))
+    if bound > np.finfo(float).max/8:
+        return None
+    delta = x-z
+    exact = bound <= 2**50 and np.all(x == np.trunc(x)) and np.all(z == np.trunc(z))
+    if not exact:
+        order = np.argsort(delta)
+        close = np.diff(delta[order]) <= 16*np.finfo(float).eps*bound
+        left, right = order[:-1][close], order[1:][close]
+        if np.any((x[left] != x[right]) | (z[left] != z[right])):
+            return None
+    degree, margin, possible, tied = _sweep(delta, time, event, False)
+    decisive = (degree-tied).sum()
+    if outx:
+        # Exclude joint ties only. Different scores may have the same delta.
+        joint = np.unique(np.column_stack((x, z)), axis=0, return_inverse=True)[1].reshape(-1)
+        degree, _, possible, _ = _sweep(joint, time, event, True)
+    relevant, d, sd = _estimate(degree, margin)
+    denominator = relevant or np.nan
+    d1, d2 = (_sweep(v, time, event, False)[1].sum()/denominator for v in (x, z))
+    first = (decisive+margin.sum()) / (2*denominator)
+    second = (decisive-margin.sum()) / (2*denominator)
+    return PairedConcordance(d, sd, first, second, *counts, relevant, possible-relevant,
+                             (1+d1)/2, (1+d2)/2, d1, d2)
+
+
+def _direct(x, z, time, event, outx, method, counts):
+    n = len(x)
     # Each unordered pair contributes to the influence of both participants.
     degree = np.zeros(n)
     margin = np.zeros(n)
