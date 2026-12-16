@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "as_of": "2026-12-14",
+  "as_of": "2026-12-16",
   "categories": [
     {
       "id": "survival",
@@ -466,6 +466,9 @@
         "Ocens2ord",
         "cph",
         "calibrate",
+        "val.surv",
+        "polspline::hare",
+        "polspline::phare",
         "validate",
         "datadist",
         "Predict",
@@ -491,6 +494,10 @@
         "有序模型簇随机截距、混合尺度、自适应积分及预测"
       ],
       "sources": [
+        {
+          "label": "单分数风险回归",
+          "url": "https://search.r-project.org/CRAN/refmans/polspline/html/hare.html"
+        },
         {
           "label": "CRAN 软件包",
           "url": "https://cran.r-project.org/web/packages/rms/index.html"

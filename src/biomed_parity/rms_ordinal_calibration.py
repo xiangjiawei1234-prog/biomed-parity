@@ -7,6 +7,7 @@ import numpy as np
 
 from ._lowess import _lowess
 from ._supsmu import _supsmu
+from .hare import fit_hare
 from .calibration import _validation_plan, _validation_summary
 from .ordinal_censoring import encode_censored_ordinal
 from .rms_fastbw import BackwardElimination, _term_indices, fast_backward
@@ -93,7 +94,7 @@ def _moving_curve(score, time, event, horizon, target, radius, smoother, *,
 
 def calibrate_ordinal(x, time, horizon, grid=None, *, event=None, family="logistic", radius=30,
                       space="n", nignore=10, xinc=None, xlim=None, varyeps=False, bass=8, span=.25,
-                      smoother="supsmu", what="observed-predicted", method="boot", cluster=None,
+                      smoother="supsmu", maxdim=5, penalty=None, what="observed-predicted", method="boot", cluster=None,
                       terms=None, rule="aic", type="residual", sls=.05, aics=0., force=(),
                       group=None, bootstrap_indices=None, fold_order=None, permutation_indices=None,
                       n_resamples=None, seed=None, confidence=.95):
@@ -130,7 +131,7 @@ def calibrate_ordinal(x, time, horizon, grid=None, *, event=None, family="logist
             raise ValueError("xlim must be an increasing pair for score windows")
     if space == "x" and varyeps:
         raise ValueError("varyeps requires rank windows")
-    if (smoother not in ("supsmu", "lowess", "raw") or not positive(span) or span > 1
+    if (smoother not in ("supsmu", "lowess", "raw", "hare") or not positive(span) or span > 1
             or not isinstance(bass, Real) or isinstance(bass, bool) or not 0 <= bass <= 10):
         raise ValueError("check smoother, bass in [0,10] and span in (0,1]")
     if what not in ("observed-predicted", "observed"):
@@ -177,6 +178,9 @@ def calibrate_ordinal(x, time, horizon, grid=None, *, event=None, family="logist
 
     def evaluate(prob, rows, outcomes):
         score = _inverse_link(np.clip(prob[rows], .0001, .9999), family)
+        if smoother == "hare":
+            model = fit_hare(time[outcomes], event[outcomes], score, maxdim=maxdim, penalty=penalty)
+            return model.survival(horizon, target)[:, 0] - shift
         return _moving_curve(score, time[outcomes], event[outcomes], horizon, target, radius, smoother,
                              space=space, nignore=nignore, xinc=xinc, xlim=xlim, varyeps=varyeps,
                              bass=bass, span=span) - shift
