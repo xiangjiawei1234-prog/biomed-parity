@@ -41,7 +41,7 @@ class _RiskSets:
         return cls(design[order], status[order], weights[order], starts, order, windows,
                    None if offset is None else offset[order])
 
-    def evaluate(self, beta, ties, *, linearize=False):
+    def evaluate(self, beta, ties, *, linearize=False, event_moments=None):
         eta = np.einsum("ni,i->n", self.design, beta)
         if self.offset is not None:
             eta += self.offset
@@ -103,7 +103,10 @@ class _RiskSets:
             likelihood -= total_weight * (np.log(denominators).mean() + shift)
             average_mean = means.mean(axis=0)
             score -= total_weight * average_mean
-            information += total_weight * (seconds.mean(axis=0) - np.einsum("ni,nj->ij", means, means) / len(means))
+            curvature = total_weight * (seconds.mean(axis=0) - np.einsum("ni,nj->ij", means, means) / len(means))
+            information += curvature
+            if event_moments is not None:
+                event_moments(self.order[left:right][death], death_rows-average_mean, curvature)
 
             if linearize:
                 increments = (total_weight / len(fractions)) / denominators
@@ -173,7 +176,7 @@ class _RiskSets:
             yield index, deaths, denominators
 
 
-def _fit_likelihood(sets, dimension, ties):
+def _fit_likelihood(sets, dimension, ties, *, relative_tolerance=None):
     def evaluate(beta):
         likelihood, score, information = sets[0].evaluate(beta, ties)
         for subset in sets[1:]:
@@ -186,6 +189,7 @@ def _fit_likelihood(sets, dimension, ties):
     beta = np.zeros(dimension)
     value, gradient, information = evaluate(beta)
     null = value
+    converged = False
     initial_scale = np.max(np.diag(information))
     for _ in range(50):
         try:
@@ -194,7 +198,7 @@ def _fit_likelihood(sets, dimension, ties):
             raise ValueError("Cox information matrix is singular") from exc
         if not np.isfinite(direction).all() or np.any(np.abs(beta) > 60):
             raise ValueError("the Cox fit has no stable finite solution")
-        if np.max(np.abs(direction)) <= 1e-9:
+        if converged or np.max(np.abs(direction)) <= (1e-9 if relative_tolerance is None else 1e-13):
             try:
                 covariance = np.linalg.solve(information, np.eye(dimension))
             except np.linalg.LinAlgError as exc:
@@ -212,6 +216,8 @@ def _fit_likelihood(sets, dimension, ties):
                 break
         else:
             raise ValueError("the Cox fit failed to improve the partial likelihood")
+        if relative_tolerance is not None:
+            converged = abs(next_value-value) <= relative_tolerance*abs(next_value)
         beta = candidate
         value, gradient, information = next_value, next_gradient, next_information
     raise ValueError("the Cox fit failed to converge")

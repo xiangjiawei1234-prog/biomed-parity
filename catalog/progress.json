@@ -30,6 +30,20 @@
       ],
       "remaining": []
     },
+    "survival-cox-zph": {
+      "status": "native_validated",
+      "covered": [
+        "普通 Cox 拟合及指定系数的比例风险得分检验、缩放残差、分层和延迟入组"
+      ],
+      "evidence": [
+        "docs/methods/cox-zph.md",
+        "validation/cox_zph/expected.json",
+        "tests/test_cox_zph.py"
+      ],
+      "remaining": [
+        "诊断曲线、自动处理秩亏列、惩罚和随机效应分支"
+      ]
+    },
     "hmisc-concordance": {
       "status": "native_validated",
       "covered": [

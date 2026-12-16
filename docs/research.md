@@ -12,11 +12,15 @@
 
 | 优先级 | 安排依据 | 方法 |
 | --- | --- | --- |
-| P0 | 生存终点或诊断比较可直接进入临床研究分析，兼容差异会影响区间、检验或结论。输入和输出能用小样本逐项验证。 | `survival::survdiff`、`survRM2::rmst2`、pROC DeLong、Hmisc 配对一致性 |
+| P0 | 生存终点或诊断比较可直接进入临床研究分析，兼容差异会影响区间、检验或结论。输入和输出能用小样本逐项验证。 | `survival::survdiff`、`survRM2::rmst2`、pROC DeLong、Hmisc 配对一致性、`cox.zph` |
 | P1 | 常见于删失生存、试验设计、预测模型、抽样、缺失数据与证据综合。优先复用已有覆盖，围绕有实质影响的差异建立对照。 | `cmprsk`、`riskRegression::Score`、`icenReg`、`regPOspline`、`flexsurv`、`gsDesign`、`rms`、`metafor`、`survey`、`mice`、`coxme` |
 | P2 | 需多阶段模型、特定随机效应或多矩阵中间结果。按研究设计与参考案例逐组推进。 | `mstate`、`JMbayes2`、`glmmTMB`、`limma`、`edgeR`、`DESeq2`、`variancePartition` |
 
 P0 首批实现的排序权衡临床应用与短周期可验证性。P1 的试验设计和抽样工具同样可能直接影响研究结论，其多配置验证范围较大。多个 Python 候选已存在时，重现方法的优先级取决于现成候选的实测差异。
+
+## 2026-12-16 比例风险诊断
+
+[lifelines 的比例风险检验](https://lifelines.readthedocs.io/en/latest/lifelines.statistics.html#lifelines.statistics.proportional_hazard_test)说明采用 R 早期的近似方法。[survival 3.0 及之后版本](https://stat.ethz.ch/R-manual/R-devel/library/survival/html/cox.zph.html)计算时间交互的完整得分检验。即使使用同一种时间变换，也不能据接口名称认定统计量一致。[本地对照](methods/cox-zph.md)涵盖普通 Cox 模型的逐项和整体检验。
 
 ## 2026-12-16 删失一致性
 
