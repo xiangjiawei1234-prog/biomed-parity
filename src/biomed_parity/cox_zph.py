@@ -133,6 +133,20 @@ def _groups(terms, p):
     return tuple(terms), groups
 
 
+def _estimable(sets, p, ties):
+    """Ordered Cholesky pivots on the null information preserve the first copy of a slope."""
+    info = sum(s.evaluate(np.zeros(p), ties)[2] for s in sets)
+    cutoff = np.max(np.diag(info))*np.finfo(float).eps**.75
+    keep = np.zeros(p, bool)
+    for j in range(p):
+        pivot = info[j, j]
+        if pivot > cutoff:
+            keep[j] = True
+            cross = info[j+1:, j]
+            info[j+1:, j+1:] -= np.outer(cross, cross)/pivot
+    return keep
+
+
 def cox_zph(time, event, design, *, entry=None, strata=None, weights=None, offset=None,
             ties="efron", transform="km", terms=None, singledf=False, global_test=True,
             timefix=True, coefficients=None, eps=1e-9):
@@ -176,15 +190,35 @@ def cox_zph(time, event, design, *, entry=None, strata=None, weights=None, offse
     g = transformed-transformed[e].mean()
     if np.ptp(g[e]) == 0:
         raise ValueError("the transformation must vary across event times")
-    sets = [_RiskSets.build(t, e, x, w, np.flatnonzero(code == i), entry=entry, offset=off)
-            for i in range(len(levels))]
-    beta = (_fit_likelihood(sets, p, ties, relative_tolerance=eps)[0] if coefficients is None
-            else _numeric_vector(coefficients, "coefficients"))
-    if beta.shape != (p,):
-        raise ValueError("coefficient count must match design columns")
+    indices = [np.flatnonzero(code == i) for i in range(len(levels))]
+
+    def risk_sets(matrix):
+        return [_RiskSets.build(t, e, matrix, w, rows, entry=entry, offset=off) for rows in indices]
+
+    sets = risk_sets(x)
+    keep = _estimable(sets, p, ties)
+    if not keep.any():
+        raise ValueError("no estimable Cox slopes")
+    full_beta = np.full(p, np.nan)
+    if not keep.all():
+        index = np.cumsum(keep)-1
+        reduced = [(name, index[cols[keep[cols]]]) for name, cols in zip(names, groups)
+                   if keep[cols].any()]
+        names, groups = zip(*reduced)
+        groups = list(groups)
+        sets = risk_sets(x[:, keep])
+        p = int(keep.sum())
+    if coefficients is None:
+        beta = _fit_likelihood(sets, p, ties, relative_tolerance=eps)[0]
+    else:
+        supplied = np.asarray(coefficients, dtype=float)
+        if supplied.shape != keep.shape or not np.isfinite(supplied[keep]).all() or not np.isnan(supplied[~keep]).all():
+            raise ValueError("supply one coefficient per column, using NaN only for redundant slopes")
+        beta = supplied[keep]
+    full_beta[keep] = beta
     info = np.zeros((2*p, 2*p))
     score = np.zeros(p)
-    residual = np.zeros_like(x)
+    residual = np.zeros((n, p))
     used = np.zeros((len(sets), p), dtype=int)
 
     def accumulate(rows, differences, curvature):
@@ -234,7 +268,7 @@ def cox_zph(time, event, design, *, entry=None, strata=None, weights=None, offse
         loc = np.ix_(code[rows] == k, mask)
         if mask.any():
             scaled[loc] = np.linalg.solve(scale[np.ix_(mask, mask)], raw[loc].T).T + center[mask]
-    return CoxZPH(beta, names+(("GLOBAL",) if global_test else ()), np.array(tests), t[rows],
+    return CoxZPH(full_beta, names+(("GLOBAL",) if global_test else ()), np.array(tests), t[rows],
                   transformed[rows], scaled, np.linalg.inv(scale), rows,
                   None if strata is None else np.asarray(strata)[rows],
                   "user" if callable(transform) else transform)

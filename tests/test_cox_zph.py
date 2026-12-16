@@ -91,3 +91,31 @@ def test_curve_invalid():
                dict(term="x1", df=1000)):
         with pytest.raises(ValueError):
             result.curve(**kw)
+
+
+def _aliases(d):
+    terms = {k: np.atleast_1d(v)-1 for k, v in d["terms"].items()}
+    for beta in (None, d["beta"]):
+        fit = cox_zph(d["time"], d["event"], d["design"], terms=terms, coefficients=beta)
+        assert fit.labels == tuple(d["names"])
+        for output, key in [(fit.coefficients, "beta"), (fit.table, "table"),
+                            (fit.residuals, "y"), (fit.variance, "variance")]:
+            np.testing.assert_allclose(output, np.array(d[key], float), atol=1e-9, rtol=0)
+
+
+@pytest.mark.parametrize("case", json.loads((REF / "aliases.json").read_text()))
+def test_redundant_columns(case):
+    _aliases(case)
+
+
+@pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="live R parity is opt-in")
+def test_aliases_live():
+    run = subprocess.run(["Rscript", "--vanilla", str(REF / "aliases.R")],
+                         text=True, capture_output=True, check=True)
+    for d in json.loads(run.stdout):
+        _aliases(d)
+
+
+def test_unidentifiable_design():
+    with pytest.raises(ValueError, match="no estimable"):
+        cox_zph([1, 2, 3], [1, 1, 1], np.ones((3, 1)))
