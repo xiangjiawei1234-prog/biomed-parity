@@ -22,7 +22,7 @@ P0 首批实现的排序权衡临床应用与短周期可验证性。P1 的试�
 
 [lifelines 的比例风险检验](https://lifelines.readthedocs.io/en/latest/lifelines.statistics.html#lifelines.statistics.proportional_hazard_test)说明采用 R 早期的近似方法。[survival 3.0 及之后版本](https://stat.ethz.ch/R-manual/R-devel/library/survival/html/cox.zph.html)计算时间交互的完整得分检验。即使使用同一种时间变换，也不能据接口名称认定统计量一致。[本地对照](methods/cox-zph.md)涵盖普通 Cox 模型的逐项和整体检验。
 
-[statsmodels 的正则化 Cox 接口](https://www.statsmodels.org/stable/generated/statsmodels.duration.hazard_regression.PHReg.fit_regularized.html)文档列出弹性网。复现 [survival 的惩罚样条](https://stat.ethz.ch/R-manual/R-devel/library/survival/html/pspline.html)还需要二阶差分惩罚、边界延伸和选参路径。已对照[单个样条项的拟合、预测和诊断](methods/cox-pspline.md)。
+[statsmodels 的正则化 Cox 接口](https://www.statsmodels.org/stable/generated/statsmodels.duration.hazard_regression.PHReg.fit_regularized.html)文档列出弹性网。复现 [survival 的惩罚样条](https://stat.ethz.ch/R-manual/R-devel/library/survival/html/pspline.html)还需要二阶差分惩罚、边界延伸和选参路径。已对照[单项和多项样条的拟合、预测及单项诊断](methods/cox-pspline.md)。
 
 ## 2026-12-16 删失一致性
 

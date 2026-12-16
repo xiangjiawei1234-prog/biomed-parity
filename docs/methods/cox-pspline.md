@@ -1,6 +1,6 @@
 # Cox 回归中的惩罚样条
 
-[参考入口](https://stat.ethz.ch/R-manual/R-devel/library/survival/html/pspline.html)为 `survival::pspline`。适用于一个连续协变量可能具有非线性效应的右删失 Cox 模型。可同时加入若干未惩罚的线性协变量，输入设计不含截距，须预先对齐完整记录。
+[参考入口](https://stat.ethz.ch/R-manual/R-devel/library/survival/html/pspline.html)为 `survival::pspline`。适用于连续协变量可能具有非线性效应的 Cox 模型。可同时加入若干未惩罚的线性协变量，输入设计不含截距，须预先对齐完整记录。
 
 ```python
 from biomed_parity.cox_pspline import fit_cox_pspline
@@ -29,4 +29,21 @@ check = cox_zph(time, event, fit.design, coefficients=fit.coefficients,
 
 ## 验收边界
 
-[固定参数和目标自由度](../../validation/cox_pspline/oracle.R)覆盖二次和三次样条、Efron 与 Breslow、单项模型和外推，逐项核对基函数、搜索路径、惩罚、系数、有效自由度、新样本预测与标准误、[比例风险检验](cox-zph.md)。[信息准则对照](../../validation/cox_pspline/aic.R)含 6 组，覆盖明显非线性和接近线性解。当前仅实现一个惩罚样条项的自动选择，不含多项联合搜索、分层、延迟入组或抽样权重。
+[固定参数和目标自由度](../../validation/cox_pspline/oracle.R)覆盖二次和三次样条、Efron 与 Breslow、单项模型和外推，逐项核对基函数、搜索路径、惩罚、系数、有效自由度、新样本预测与标准误、[比例风险检验](cox-zph.md)。[信息准则对照](../../validation/cox_pspline/aic.R)含 6 组，覆盖明显非线性和接近线性解。
+
+## 多个样条项和延迟入组
+
+```python
+from biomed_parity.cox_pspline import PSplineTerm, fit_cox_psplines
+
+fit = fit_cox_psplines(
+    time, event,
+    {"age": PSplineTerm(age, df=3), "marker": PSplineTerm(marker, theta=.6)},
+    entry=start, strata=site, weights=weight, offset=offset, max_steps=20,
+)
+lp, se = fit.predict({"age": new_age, "marker": new_marker}, offset=new_offset)
+```
+
+按输入映射的顺序在未惩罚列后追加各项。`fit.terms["age"].columns` 是其系数位置，`history` 给出选参记录。每轮在同一个模型上重新计算各项自由度，所有项同时满足条件才停止。可将固定惩罚与目标自由度混用。单项与多项均支持延迟入组、分层、正病例权重与偏移。权重用于部分似然，标准误按惩罚拟合的模型协方差计算，未实现调查设计或稳健方差。
+
+[四组联合对照](../../validation/cox_pspline/multiple.R)核对系数、逐项搜索、对数部分似然、有效自由度和预测。新样本线性预测加上新偏移（省略时取零），再减训练偏移的非加权均值，这与 R 的 `reference="zero"` 一致。

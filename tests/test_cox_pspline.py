@@ -97,3 +97,39 @@ def test_failed_search_and_mismatched_new_design():
     fit = fit_cox_pspline(*args, theta=.5)
     with pytest.raises(ValueError):
         fit.predict([1, 2], covariates=[[1], [2]])
+
+
+def _multiple(d):
+    from biomed_parity.cox_pspline import PSplineTerm, fit_cox_psplines
+
+    x = PSplineTerm(d["x"], theta=.6, nterm=8) if d["fixed"] else PSplineTerm(d["x"], df=3)
+    terms = {"x": x, "z": PSplineTerm(d["z"])}
+    fit = fit_cox_psplines(d["time"], d["event"], terms, covariates=np.asarray(d["w"])[:, None],
+                            entry=d["entry"], weights=d["weights"], strata=d["strata"],
+                            offset=d["offset"], eps=1e-11, max_steps=20)
+    new = {"z": [2, -2, 1, 4], "x": [-4, -1, 1, 2]}
+    pred, se = fit.predict(new, covariates=np.array([1, 2, 0, -1])[:, None], offset=d["newoff"])
+    for v, key in [(fit.coefficients, "beta"), (fit.effective_df, "df"), (pred, "pred"),
+                   (se, "se"), (fit.terms["z"].history, "second"), (fit.log_likelihood, "loglik")]:
+        np.testing.assert_allclose(v, d[key], atol=1e-8, rtol=0)
+    if d["first"]:
+        np.testing.assert_allclose(fit.terms["x"].history, d["first"], atol=1e-8, rtol=0)
+    else:
+        assert fit.terms["x"].theta == .6
+    with pytest.raises(ValueError):
+        fit.predict({"x": [1]})
+    with pytest.raises(ValueError):
+        fit.predict(new, covariates=np.ones((4, 1)), offset=[0])
+
+
+@pytest.mark.parametrize("case", json.loads((REF / "multiple.json").read_text()))
+def test_multiple(case):
+    _multiple(case)
+
+
+@pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="live R parity is opt-in")
+def test_multiple_live():
+    result = subprocess.run(["Rscript", "--vanilla", str(REF / "multiple.R")],
+                            text=True, capture_output=True, check=True)
+    for d in json.loads(result.stdout):
+        _multiple(d)
