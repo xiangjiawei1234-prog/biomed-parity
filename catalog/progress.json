@@ -285,6 +285,18 @@
       "evidence": ["docs/methods/lmekin.md", "validation/lmekin/expected.json", "validation/lmekin/candidate-results.json", "validation/lmekin/satterthwaite.json"],
       "remaining": ["零边界小样本推断、强交叉结构下稀疏分解的性能"]
     },
+    "hmisc-improvement": {
+      "status": "native_validated",
+      "covered": [
+        "improve_prob 的二分类连续 NRI、IDI、事件与非事件分解、标准误及区间表"
+      ],
+      "evidence": [
+        "docs/methods/hmisc-improvement.md",
+        "validation/hmisc_improvement/expected.json",
+        "tests/test_hmisc_improvement.py"
+      ],
+      "remaining": []
+    },
     "rms-clinical-modeling": {
       "status": "native_validated",
       "covered": [

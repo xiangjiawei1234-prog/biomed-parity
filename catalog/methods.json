@@ -507,6 +507,42 @@
       ]
     },
     {
+      "id": "hmisc-improvement",
+      "category": "clinical-modeling",
+      "priority": "P1",
+      "r_package": "Hmisc",
+      "r_entry_points": [
+        "improveProb",
+        "print.improveProb"
+      ],
+      "license": "GPL-2.0-or-later",
+      "assessment": "compatibility_gap",
+      "python_candidates": [
+        "reclassification",
+        "LambertLeong/AUC_NRI_IDI_python_functions"
+      ],
+      "gap": "已有 Python 连续 NRI 和 IDI 实现。需要核对 Hmisc 组别分解、解析标准误、正态区间和零方差输出。",
+      "validation_targets": [
+        "完整记录、改善方向和并列概率",
+        "事件及非事件分解、标准误、Z、P 与正态区间",
+        "单例组与零方差"
+      ],
+      "sources": [
+        {
+          "label": "R 帮助",
+          "url": "https://rdrr.io/cran/Hmisc/man/rcorrp.cens.html"
+        },
+        {
+          "label": "Python 包",
+          "url": "https://pypi.org/project/reclassification/"
+        },
+        {
+          "label": "Python 配对比较",
+          "url": "https://github.com/LambertLeong/AUC_NRI_IDI_python_functions"
+        }
+      ]
+    },
+    {
       "id": "rms-clinical-modeling",
       "category": "clinical-modeling",
       "priority": "P1",

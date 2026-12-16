@@ -22,6 +22,8 @@ P0 首批实现的排序权衡临床应用与短周期可验证性。P1 的试�
 
 [scikit-survival](https://scikit-survival.readthedocs.io/en/stable/api/generated/sksurv.metrics.concordance_index_censored.html) 和 [lifelines](https://lifelines.readthedocs.io/en/latest/lifelines.utils.html) 已能估计 C 指数。这两个入口未直接提供 [Hmisc 配对统计](https://rdrr.io/cran/Hmisc/man/rcorrp.cens.html)的两套胜负规则及标准误。临床模型增量比较中，评分方向、尺度与并列会影响结论，因此列为 P0。[迁移与验收](methods/hmisc-concordance.md)覆盖单评分和同一批受试者的两个评分。
 
+二分类概率改善已有 [Python 包](https://pypi.org/project/reclassification/) 和[支持配对 Bootstrap 的实现](https://github.com/LambertLeong/AUC_NRI_IDI_python_functions)。本仓库针对 [Hmisc::improveProb](https://rdrr.io/cran/Hmisc/man/rcorrp.cens.html) 补齐[连续 NRI 和 IDI 的分组估计与正态推断](methods/hmisc-improvement.md)，列为 P1。没有据此判定其他工具缺少这些指标。
+
 ## 2026-12-13 样条比例风险模型复核
 
 在 228 人肺癌队列中，lifelines 0.30.3 的自动与显式结点模型在参数对应后都重现了 R 的 12 个生存预测值，最大绝对差小于 6e-7。显式结点多出一个零基列，协方差秩为 8，参数数为 9。仓库提供检查协方差后转换为原生模型的入口。[候选包实测和适用边界](../validation/adoption/lifelines/README.md)
