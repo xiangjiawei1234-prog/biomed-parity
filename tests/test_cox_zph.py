@@ -154,3 +154,36 @@ def test_invalid_penalty(penalty):
     d = CASES[0]
     with pytest.raises(ValueError):
         cox_zph(d["time"], d["event"], d["design"], penalty=penalty)
+
+
+def _mixed(d):
+    from biomed_parity.cox_zph import cox_zph_mixed
+    from biomed_parity.coxme_covariance import coxme_covariance
+
+    args = d["time"], d["event"], d["design"]
+    fit = coxme_covariance(*args, d["group"], np.eye(15), kernel_scales=[d["theta"]], ties=d["ties"])
+    result = cox_zph_mixed(fit, *args, ties=d["ties"])
+    offset = d["lp"]-np.einsum("ij,j->i", d["design"], d["beta"])
+    fixed = cox_zph(*args, offset=offset, coefficients=d["beta"], ties=d["ties"])
+    raw = cox_zph(*args, offset=offset, coefficients=d["beta"], ties="efron")
+    for key in ("table", "residuals", "variance"):
+        np.testing.assert_allclose(getattr(result, key), d[key], atol=1e-7, rtol=0)
+        np.testing.assert_allclose(getattr(fixed, key), d[key], atol=1e-10, rtol=0)
+        np.testing.assert_allclose(getattr(raw, key), d["original"][key], atol=1e-10, rtol=0)
+
+
+@pytest.mark.parametrize("case", json.loads((REF / "mixed.json").read_text()))
+def test_coxme(case):
+    _mixed(case)
+
+
+@pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="live R parity is opt-in")
+def test_mixed_live():
+    env = os.environ.copy()
+    if "BIOMED_COXME_REFERENCE_LIB" in env:
+        env["R_LIBS_USER"] = os.pathsep.join(filter(None, (env["BIOMED_COXME_REFERENCE_LIB"],
+                                                           env.get("R_LIBS_USER"))))
+    run = subprocess.run(["Rscript", "--vanilla", str(REF / "mixed.R")],
+                         text=True, capture_output=True, check=True, env=env)
+    for case in json.loads(run.stdout):
+        _mixed(case)
