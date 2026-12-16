@@ -42,7 +42,7 @@
         "tests/test_hmisc_concordance.py"
       ],
       "remaining": [
-        "第一种配对规则中浮点近并列时的二次计算成本"
+        "第一种配对规则中大量不同分数组合具有近似相同分差时的最坏情况成本"
       ]
     },
     "proc-delong": {

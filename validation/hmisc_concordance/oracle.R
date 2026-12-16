@@ -19,5 +19,6 @@ cases <- list(
     compare(rnorm(n),rnorm(n),rexp(n),rbinom(n,1,.6)),
     compare(sample(1:5,n,TRUE),sample(1:6,n,TRUE),sample(1:9,n,TRUE),rbinom(n,1,.5)),
     compare(sample(1:9,300,TRUE),sample(1:6,300,TRUE),sample(1:17,300,TRUE),rbinom(300,1,.5)),
-    compare(rnorm(270),rnorm(270),rexp(270),rbinom(270,1,.7)))
+    compare(rnorm(270),rnorm(270),rexp(270),rbinom(270,1,.7)),
+    compare(sample(0:7,350,TRUE)/10,sample(0:7,350,TRUE)/10,sample(1:12,350,TRUE),rbinom(350,1,.6)))
 cat(jsonlite::toJSON(cases, auto_unbox=TRUE, digits=17, na="null", null="null", pretty=TRUE))

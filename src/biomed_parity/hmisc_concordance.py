@@ -208,16 +208,41 @@ def _paired_sweep(x, z, time, event, outx, counts):
         return None
     delta = x-z
     exact = bound <= 2**50 and np.all(x == np.trunc(x)) and np.all(z == np.trunc(z))
-    if not exact:
-        order = np.argsort(delta)
-        close = np.diff(delta[order]) <= 16*np.finfo(float).eps*bound
-        left, right = order[:-1][close], order[1:][close]
-        if np.any((x[left] != x[right]) | (z[left] != z[right])):
-            return None
     degree, margin, possible, tied = _sweep(delta, time, event, False)
     decisive = (degree-tied).sum()
+    if not exact and not np.array_equal(x, z):
+        decisive += _correct_close_scores(x, z, delta, time, event, margin, bound)
     dx, dz = (_sweep(v, time, event, False)[1] for v in (x, z))
     return _finish_pair(x, z, time, event, outx, counts, degree, margin, possible, decisive, dx, dz)
+
+
+def _correct_close_scores(x, z, delta, time, event, margin, bound):
+    """Recompute only close gaps where floating-point reassociation can matter."""
+    order = np.lexsort((z, x, delta))
+    sorted_delta = delta[order]
+    gap = 16*np.finfo(float).eps*bound
+    end = np.searchsorted(sorted_delta, sorted_delta+gap, side="right")
+    # Identical score profiles are tied under either evaluation order.
+    changed = (np.diff(x[order]) != 0) | (np.diff(z[order]) != 0)
+    boundaries = np.r_[np.flatnonzero(changed)+1, len(order)]
+    start = np.repeat(boundaries, np.diff(np.r_[0, boundaries]))
+    adjustment = 0
+    for pos in np.flatnonzero(start < end):
+        i = order[pos]
+        j = order[start[pos]:end[pos]]
+        direct = np.sign((x[j]-x[i]) - (z[j]-z[i]))
+        ranked = np.sign(delta[j]-delta[i])
+        differs = direct != ranked
+        if not differs.any():
+            continue
+        j = j[differs]
+        earlier = event[i] & ((time[i] < time[j]) | ((time[i] == time[j]) & ~event[j]))
+        later = event[j] & ((time[j] < time[i]) | ((time[i] == time[j]) & ~event[i]))
+        correction = (direct-ranked)[differs] * (earlier.astype(int)-later)
+        margin[i] += correction.sum()
+        margin[j] += correction
+        adjustment += 2*((np.abs(direct)-np.abs(ranked))[differs] * (earlier | later)).sum()
+    return adjustment
 
 
 def _finish_pair(x, z, time, event, outx, counts, degree, margin, possible, decisive, dx, dz):

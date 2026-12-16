@@ -95,11 +95,23 @@ def test_paired_sweep_against_direct(outx, kind, method):
     np.testing.assert_allclose(rcorrp_cens(x, z, t, e, outx=outx, method=method), ref, atol=1e-14, rtol=0)
 
 
-def test_reassociation_falls_back():
+def test_reassociation_is_corrected():
     from biomed_parity.hmisc_concordance import _paired_sweep
 
     x = np.tile([1., 1e-20], 150)
     z = np.tile([1., 0.], 150)
     t = np.tile([1., 2.], 150)
-    assert _paired_sweep(x, z, t, np.ones(len(t), bool), False, (300, 0, 300)) is None
+    assert _paired_sweep(x, z, t, np.ones(len(t), bool), False, (300, 0, 300)).dxy == 0
     assert rcorrp_cens(x, z, t).dxy == 0
+
+
+@pytest.mark.parametrize("outx", [False, True])
+def test_decimal_ties_and_censoring(outx):
+    from biomed_parity.hmisc_concordance import _direct
+
+    rng = np.random.default_rng(57)
+    x, z = rng.integers(0, 8, (2, 500))/10
+    t = rng.integers(0, 7, size=len(x))
+    e = rng.random(len(x)) < .6
+    ref = _direct(x, z, t, e, outx, 1, (len(x), 0, e.sum()))
+    np.testing.assert_allclose(rcorrp_cens(x, z, t, e, outx=outx), ref, atol=1e-14, rtol=0)
