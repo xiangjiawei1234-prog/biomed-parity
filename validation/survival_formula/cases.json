@@ -70,5 +70,14 @@
   {"id":"sample_sd", "formula":"Surv(t, event) ~ arm", "subset_expression":"abs(t-mean(t, na.rm=TRUE)) < sd(t, na.rm=TRUE)"},
   {"id":"quartile_groups", "formula":"Surv(t, event) ~ cut(t, quantile(t, na.rm=TRUE), include.lowest=TRUE)"},
   {"id":"quantile_strata", "formula":"Surv(t, event) ~ arm + strata(cut(t, quantile(t, c(0,.3,.7,1), na.rm=TRUE, type=8), include.lowest=TRUE))"},
-  {"id":"quantile_threshold", "formula":"Surv(t, event) ~ I(t >= quantile(t, .42, TRUE, FALSE, 3))", "subset":true}
+  {"id":"quantile_threshold", "formula":"Surv(t, event) ~ I(t >= quantile(t, .42, TRUE, FALSE, 3))", "subset":true},
+  {"id":"rank_missing_last", "formula":"Surv(t, event) ~ I(rank(block) > 94)"},
+  {"id":"rank_missing_first", "formula":"Surv(t, event) ~ I(rank(block, FALSE, 'min') > 47)"},
+  {"id":"rank_keep", "formula":"Surv(t, event) ~ I(rank(block, na.last='keep', ties.method='max') > 47)"},
+  {"id":"rank_first", "formula":"Surv(t, event) ~ I(rank(individual, ties.method='first') <= 35)", "subset":true},
+  {"id":"rank_last", "formula":"Surv(t, event) ~ arm", "subset_expression":"rank(individual, ties.method='last') <= 35"},
+  {"id":"scale_default", "formula":"Surv(t, event) ~ I(scale(t) > .8)"},
+  {"id":"scale_rms", "formula":"Surv(t, event) ~ I(scale(t, center=FALSE) > 1)"},
+  {"id":"scale_fixed", "formula":"Surv(t, event) ~ I(scale(individual, 5, 3) > 1)"},
+  {"id":"center_only", "formula":"Surv(t, event) ~ I(scale(block, scale=FALSE) > 0)"}
 ]

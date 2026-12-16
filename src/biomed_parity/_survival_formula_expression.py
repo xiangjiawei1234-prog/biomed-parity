@@ -11,6 +11,7 @@ import tokenize
 import warnings
 
 import numpy as np
+from scipy.stats import rankdata
 from scipy.special import expit, gammainc, gammaincc, gammaln, hyp1f1, hyperu, logit, log_ndtr, ndtr
 
 
@@ -411,6 +412,50 @@ def _summary_expression(name, node, names, evaluate):
     return _masked_result(float(value))
 
 
+def _transform_vector(name, node, names, evaluate):
+    params = ("x", "na.last", "ties.method") if name == "rank" else ("x", "center", "scale")
+    args = {k: evaluate(v) for k, v in _named_arguments(node, names, params, name).items()}
+    x = args.pop("x", None)
+    if x is None or x.ndim != 1 or x.dtype.kind not in "buif":
+        raise ValueError(f"{name} requires a numeric vector")
+    if any(v.ndim or np.ma.is_masked(v) for v in args.values()):
+        raise ValueError(f"{name} requires nonmissing scalar options")
+    options = {k: v.item() for k, v in args.items()}
+    mask = np.ma.getmaskarray(x)
+    values = x.compressed().astype(float)
+    result = np.zeros(len(x))
+    if name == "rank":
+        ties = options.get("ties.method", "average")
+        last = options.get("na.last", True)
+        if ties not in ("min", "max", "average", "first", "last"):
+            raise ValueError("unsupported ties.method for rank")
+        if not isinstance(last, bool) and last != "keep":
+            raise ValueError("rank na.last must be TRUE, FALSE or 'keep'")
+        if ties == "last":
+            ranks = rankdata(values[::-1], method="ordinal")[::-1]
+        else:
+            ranks = rankdata(values, method="ordinal" if ties == "first" else ties)
+        result[~mask] = ranks + (mask.sum() if last is False else 0)
+        if last == "keep":
+            return _masked_result(result, mask)
+        result[mask] = np.arange(1, mask.sum()+1) + (len(values) if last else 0)
+        return _masked_result(result)
+    center, scale = options.get("center", True), options.get("scale", True)
+    if not all(isinstance(v, Real) and np.isfinite(v) for v in (center, scale)):
+        raise ValueError("scale center and scale must be logical or finite numeric scalars")
+    with np.errstate(all="ignore"):
+        if center is True and values.size:
+            values -= float(np.mean(values, dtype=np.longdouble))
+        elif center is not False:
+            values -= center
+        if scale is True:
+            values /= np.sqrt(np.sum(values**2) / max(len(values)-1, 1))
+        elif scale is not False:
+            values /= scale
+    result[~mask] = values
+    return _masked_result(result, mask)
+
+
 def _evaluate_expression(node, names, read, functions=None):
     def evaluate(child):
         return _evaluate_expression(child, names, read, functions)
@@ -451,6 +496,8 @@ def _evaluate_expression(node, names, read, functions=None):
                     raise ValueError("invalid or duplicate named argument in formula function")
                 keywords[_column_name(parameter)] = evaluate(argument.value)
             return _masked_result(function(*values, **keywords))
+        if name in ("rank", "scale"):
+            return _transform_vector(name, node, names, evaluate)
         if name in ("mean", "sd", "median", "quantile"):
             return _summary_expression(name, node, names, evaluate)
         if name in _PROBABILITY_ARGS:

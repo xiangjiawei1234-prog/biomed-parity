@@ -205,3 +205,11 @@ def test_nine_quantile_rules():
 def test_invalid_sample_summary(expr):
     with pytest.raises(ValueError):
         survdiff_formula(f"Surv(t, event) ~ I(individual > {expr})", EXPECTED["data"])
+
+
+@pytest.mark.parametrize("expr", ["rank(t, ties.method='random')", "rank(t, na.last=NA)",
+                                  "scale(t, center=c(1,2))", "scale(t, scale='bad')",
+                                  "rank(arm)", "scale(arm)"])
+def test_unsupported_rank_scale(expr):
+    with pytest.raises(ValueError):
+        survdiff_formula(f"Surv(t, event) ~ I({expr} > 0)", EXPECTED["data"])

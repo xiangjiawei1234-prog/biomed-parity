@@ -62,6 +62,14 @@
           "url": "https://cran.r-project.org/web/packages/survival/index.html"
         },
         {
+          "label": "数值秩",
+          "url": "https://stat.ethz.ch/R-manual/R-devel/library/base/html/rank.html"
+        },
+        {
+          "label": "单列标准化",
+          "url": "https://stat.ethz.ch/R-manual/R-devel/library/base/html/scale.html"
+        },
+        {
           "label": "样本分位数",
           "url": "https://stat.ethz.ch/R-manual/R-devel/library/stats/html/quantile.html"
         },

@@ -20,6 +20,7 @@
         "单样本参考生存概率的指数、Gamma、Weibull、正态、对数正态与逻辑分布，含对数尾概率",
         "升序与降序数值序列、访视范围子集和按序列生成的分段断点",
         "筛选前计算的截尾均值、中位数、样本标准差及九类分位数分组",
+        "数值秩的五种确定性并列规则、缺失排序及单列中心化和标准化",
         "print.survdiff 分组及单样本报告、总体检验和缺失摘要"
       ],
       "evidence": [
@@ -27,9 +28,7 @@
         "docs/methods/survdiff-formula.md",
         "docs/methods/survdiff-reporting.md"
       ],
-      "remaining": [
-        "按秩分组与标准化变换"
-      ]
+      "remaining": []
     },
     "proc-delong": {
       "status": "native_validated",
