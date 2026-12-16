@@ -71,8 +71,9 @@ def test_invalid_pair():
 
 
 @pytest.mark.parametrize("outx", [True, False])
-@pytest.mark.parametrize("kind", ["integer", "real", "duplicate", "same", "censored"])
-def test_paired_sweep_against_direct(outx, kind):
+@pytest.mark.parametrize("kind", ["integer", "real", "duplicate", "same", "censored", "skew"])
+@pytest.mark.parametrize("method", [1, 2])
+def test_paired_sweep_against_direct(outx, kind, method):
     from biomed_parity.hmisc_concordance import _direct, _paired_sweep
 
     rng = np.random.default_rng(55)
@@ -82,14 +83,16 @@ def test_paired_sweep_against_direct(outx, kind):
         x, z = rng.integers(-5, 6, (2, n)).astype(float)
     if kind == "duplicate":
         x[1::2], z[1::2] = x[::2], z[::2]
+    if kind == "skew":
+        x[10:] = 1.
     if kind == "same":
         z = x = np.round(x)
     t = rng.integers(10, size=n)
     e = (rng.random(n) < (.6 if kind != "censored" else 0))
     counts = (n, 0, int(e.sum()))
-    ref = _direct(x, z, t, e, outx, 1, counts)
+    ref = _direct(x, z, t, e, outx, method, counts)
     assert _paired_sweep(x, z, t, e, outx, counts) is not None
-    np.testing.assert_allclose(rcorrp_cens(x, z, t, e, outx=outx), ref, atol=1e-14, rtol=0)
+    np.testing.assert_allclose(rcorrp_cens(x, z, t, e, outx=outx, method=method), ref, atol=1e-14, rtol=0)
 
 
 def test_reassociation_falls_back():
