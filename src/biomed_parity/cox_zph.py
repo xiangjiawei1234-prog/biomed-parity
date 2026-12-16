@@ -5,6 +5,8 @@ from collections.abc import Mapping
 from numbers import Integral, Real
 
 import numpy as np
+from scipy.interpolate import BSpline
+from scipy.linalg import null_space
 from scipy.stats import chi2, rankdata
 
 from ._cox import _RiskSets, _fit_likelihood
@@ -22,6 +24,73 @@ class CoxZPH:
     variance: np.ndarray
     rows: np.ndarray
     strata: np.ndarray | None
+    transform: str
+
+    def curve(self, term, *, df=4, points=40):
+        """Return x, fitted beta, upper and lower two-SE envelopes as columns."""
+        column = self._column(term)
+        if any(isinstance(v, bool) or not isinstance(v, Integral) or v < 2 for v in (df, points)):
+            raise ValueError("df and points must be integers of at least two")
+        x = self.transformed
+        y = self.residuals[:, column]
+        keep = np.isfinite(y)
+        if df > len(np.unique(x[keep])):
+            raise ValueError("not enough distinct event times for spline fit")
+        grid = np.linspace(x.min(), x.max(), points)
+        # The prediction grid participates in knot selection, including when
+        # some strata contribute no residuals for this term.
+        both = np.r_[grid, x]
+        lo, hi = grid[0], grid[-1]
+        knots = np.quantile(both, np.linspace(0, 1, df)[1:-1])
+        for boundary, sign in ((lo, 1), (hi, -1)):
+            edge = knots == boundary
+            if edge.any():
+                if edge.all():
+                    raise ValueError("all interior knots coincide with one boundary")
+                knots[edge] += sign*np.min(np.abs(knots[~edge]-boundary))/8
+        full = np.r_[np.repeat(lo, 4), knots, np.repeat(hi, 4)]
+        basis = BSpline(full, np.eye(df+2), 3)
+        natural = null_space(basis([lo, hi], nu=2))
+        design = np.einsum("ni,ij->nj", basis(both), natural)
+        observed = design[points:][keep]
+        pred = design[:points]
+        beta, _, rank, _ = np.linalg.lstsq(observed, y[keep], rcond=1e-7)
+        if rank < df:
+            raise ValueError("singular spline fit")
+        fitted = np.einsum("ni,i->n", pred, beta)
+        r = np.linalg.qr(observed, mode="r")
+        projection = np.linalg.solve(r.T, pred.T)
+        width = 2*np.sqrt(self.variance[column, column]*np.sum(projection**2, axis=0))
+        axis = np.exp(grid) if self.transform == "log" else grid
+        return np.column_stack((axis, fitted, fitted+width, fitted-width))
+
+    def _column(self, term):
+        labels = self.labels[:self.residuals.shape[1]]
+        if term not in labels:
+            raise ValueError("select a fitted term by name")
+        return labels.index(term)
+
+    def plot(self, term, *, df=4, points=40, residuals=True, se=True, hr=False, ax=None):
+        """Plot one fitted term and its optional two-SE envelope on a Matplotlib axis."""
+        curve = self.curve(term, df=df, points=points)
+        if ax is None:
+            import matplotlib.pyplot as plt
+            _, ax = plt.subplots()
+        column = self._column(term)
+        x = self.time if self.transform == "log" else self.transformed
+        convert = np.exp if hr else np.asarray
+        if residuals:
+            ax.scatter(x, convert(self.residuals[:, column]), s=14, color="#435466", alpha=.45)
+        ax.plot(curve[:, 0], convert(curve[:, 1]), color="#086a74", linewidth=2)
+        if se:
+            ax.plot(curve[:, 0], convert(curve[:, 2:]), color="#086a74", linestyle="--", linewidth=1)
+        if self.transform == "log":
+            ax.set_xscale("log")
+        if hr:
+            ax.set_yscale("log")
+        ax.set_xlabel("Time" if self.transform in ("identity", "log") else f"Transformed time ({self.transform})")
+        ax.set_ylabel(("HR(t)" if hr else "Beta(t)") + " for " + term)
+        return ax
 
 
 def _transform(time, event, entry, transform):
@@ -167,4 +236,5 @@ def cox_zph(time, event, design, *, entry=None, strata=None, weights=None, offse
             scaled[loc] = np.linalg.solve(scale[np.ix_(mask, mask)], raw[loc].T).T + center[mask]
     return CoxZPH(beta, names+(("GLOBAL",) if global_test else ()), np.array(tests), t[rows],
                   transformed[rows], scaled, np.linalg.inv(scale), rows,
-                  None if strata is None else np.asarray(strata)[rows])
+                  None if strata is None else np.asarray(strata)[rows],
+                  "user" if callable(transform) else transform)

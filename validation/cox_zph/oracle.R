@@ -14,7 +14,12 @@ run <- function(transform="km", strata=FALSE, weighted=FALSE, delayed=FALSE, tie
     form <- if (strata) resp ~ x + group + strata(site) + offset(off) else resp ~ x + group + offset(off)
     fit <- coxph(form, a, weights=weight, x=TRUE, y=TRUE, ties=ties, control=coxph.control(eps=eps))
     z <- cox.zph(fit,transform=if(custom) sqrt else transform,terms=grouped,singledf=single,global=global)
-    list(eps=eps,design=unname(fit$x),time=a$time,event=a$event,weight=a$weight,offset=a$off,
+    df <- if (custom) 2 else if (single) 5 else 4
+    lines <- lapply(seq_len(ncol(z$y)),function(j) {
+        curve <- plot(z,var=j,plot=FALSE,df=df,nsmo=31)
+        unname(cbind(curve$x,curve$y))
+    })
+    list(curves=lines,df=df,eps=eps,design=unname(fit$x),time=a$time,event=a$event,weight=a$weight,offset=a$off,
          entry=if(delayed) a$entry else NULL,strata=if(strata) a$site else NULL,ties=ties,
          transform=if(custom) "sqrt" else transform,grouped=grouped,single=single,global=global,
          beta=unname(coef(fit)),table=unname(z$table),rows=rownames(z$table), x=z$x,

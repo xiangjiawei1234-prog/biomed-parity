@@ -98,7 +98,8 @@
       "r_package": "survival",
       "r_entry_points": [
         "coxph",
-        "cox.zph"
+        "cox.zph",
+        "plot.cox.zph"
       ],
       "license": "LGPL-2.0-or-later",
       "assessment": "compatibility_gap",

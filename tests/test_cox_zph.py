@@ -25,6 +25,8 @@ def _check(d, fixed=False):
                         (result.residuals, "y"), (result.variance, "var")):
         np.testing.assert_allclose(actual, np.asarray(d[key], dtype=float), atol=1e-9, rtol=0)
     np.testing.assert_array_equal(np.asarray(d["time"])[result.rows], result.time)
+    for name, expected in zip(result.labels, d["curves"]):
+        np.testing.assert_allclose(result.curve(name, df=d["df"], points=31), expected, atol=1e-9, rtol=0)
     if d["site"] is not None:
         np.testing.assert_array_equal(result.strata, d["site"])
 
@@ -62,3 +64,30 @@ def test_invalid(options):
     d = CASES[0]
     with pytest.raises(ValueError):
         cox_zph(d["time"], d["event"], d["design"], **options)
+
+
+def test_plot_and_envelope():
+    plt = pytest.importorskip("matplotlib.pyplot")
+    d = CASES[2]
+    result = cox_zph(d["time"], d["event"], d["design"], transform="log")
+    ax = result.plot("x1", hr=True)
+    expected = result.curve("x1")
+    assert ax.get_xscale() == ax.get_yscale() == "log"
+    assert len(ax.collections) == 1
+    for i, line in enumerate(ax.lines, 1):
+        np.testing.assert_allclose(line.get_ydata(), np.exp(expected[:, i]))
+    assert len(ax.lines) == 3
+    ax.figure.canvas.draw()
+    plt.close(ax.figure)
+    ax = result.plot("x1", residuals=False, se=False)
+    assert len(ax.collections) == 0 and len(ax.lines) == 1
+    plt.close(ax.figure)
+
+
+def test_curve_invalid():
+    d = CASES[0]
+    result = cox_zph(d["time"], d["event"], d["design"])
+    for kw in (dict(term="GLOBAL"), dict(term="x1", df=1), dict(term="x1", points=1),
+               dict(term="x1", df=1000)):
+        with pytest.raises(ValueError):
+            result.curve(**kw)
