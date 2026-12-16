@@ -338,6 +338,79 @@ def _parallel_extreme(name, values, remove):
     return _masked_result(result, missing)
 
 
+def _sample_quantiles(x, probabilities, method):
+    """Hyndman–Fan order statistics with R 4.5 boundary rounding."""
+    p = np.ma.asarray(probabilities, dtype=float)
+    eps = np.finfo(float).eps
+    if p.ndim > 1 or np.any((p.compressed() < -100*eps) | (p.compressed() > 1+100*eps)):
+        raise ValueError("quantile probabilities must be in [0, 1]")
+    mask = np.ma.getmaskarray(p)
+    if not len(x):
+        return _masked_result(np.zeros(p.shape), True)
+    p = np.clip(p.filled(0.), 0., 1.)
+    ordered = np.sort(x)
+    n = len(x)
+    a, b = ((0, 1), (0, 1), (-.5, 1.5), (0, 1), (.5, .5), (0, 0),
+            (1, 1), (1/3, 1/3), (3/8, 3/8))[method-1]
+    position = a + p * (n + 1 - a - b)
+    fuzz = 0 if method == 7 else 4*eps
+    left = np.floor(position * (1 + fuzz)).astype(int)
+    if method == 1:
+        weight = (position > left).astype(float)
+    elif method == 2:
+        weight = np.where(position > left, 1., .5)
+    elif method == 3:
+        weight = ((position != left) | (left % 2 != 0)).astype(float)
+    else:
+        weight = np.where(np.abs(position-left) < fuzz, 0., position-left)
+    lo = ordered[np.clip(left-1, 0, n-1)]
+    hi = ordered[np.clip(left, 0, n-1)]
+    with np.errstate(invalid="ignore"):
+        mixed = (1-weight)*lo + weight*hi
+    return _masked_result(np.where((weight == 0) | (lo == hi), lo, np.where(weight == 1, hi, mixed)), mask)
+
+
+def _summary_expression(name, node, names, evaluate):
+    params = {"quantile": ("x", "probs", "na.rm", "names", "type"),
+              "mean": ("x", "trim", "na.rm")}.get(name, ("x", "na.rm"))
+    args = {k: evaluate(v) for k, v in _named_arguments(node, names, params, name).items()}
+    x = args.get("x")
+    if x is None or x.ndim > 1 or x.dtype.kind not in "buif":
+        raise ValueError(f"{name} requires a numeric vector")
+
+    def scalar(key, default, kinds):
+        value = args.get(key)
+        if value is None:
+            return default
+        if value.ndim or value.dtype.kind not in kinds or np.ma.is_masked(value) or not np.isfinite(value.item()):
+            raise ValueError(f"invalid {name} argument {key}")
+        return value.item()
+
+    if not scalar("na.rm", False, "b") and np.ma.is_masked(x):
+        if name == "quantile":
+            raise ValueError("quantile requires na.rm=TRUE for missing data")
+        return _masked_result(0., True)
+    data = x.compressed().astype(float)
+    if name == "quantile":
+        scalar("names", True, "b")
+        method = scalar("type", 7, "iuf")
+        if method not in range(1, 10):
+            raise ValueError("quantile type must be an integer from 1 to 9")
+        return _sample_quantiles(data, args.get("probs", np.linspace(0, 1, 5)), int(method))
+    if not len(data) or (name == "sd" and len(data) < 2):
+        return _masked_result(np.nan if name == "mean" else 0., True)
+    with np.errstate(invalid="ignore"):
+        if name == "sd":
+            value = np.std(data, ddof=1)
+        else:
+            trim = scalar("trim", 0., "iuf") if name == "mean" else .5
+            if 0 < trim < .5:
+                k = int(trim*len(data))
+                data = np.sort(data)[k:len(data)-k]
+            value = np.median(data) if trim >= .5 else np.mean(data, dtype=np.longdouble)
+    return _masked_result(float(value))
+
+
 def _evaluate_expression(node, names, read, functions=None):
     def evaluate(child):
         return _evaluate_expression(child, names, read, functions)
@@ -378,6 +451,8 @@ def _evaluate_expression(node, names, read, functions=None):
                     raise ValueError("invalid or duplicate named argument in formula function")
                 keywords[_column_name(parameter)] = evaluate(argument.value)
             return _masked_result(function(*values, **keywords))
+        if name in ("mean", "sd", "median", "quantile"):
+            return _summary_expression(name, node, names, evaluate)
         if name in _PROBABILITY_ARGS:
             return _probability(name, node, names, evaluate)
         if name in ("pmin", "pmax"):

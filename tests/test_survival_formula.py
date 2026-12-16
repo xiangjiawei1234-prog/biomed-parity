@@ -172,3 +172,36 @@ def test_gamma_log_tails_beyond_probability_underflow():
 def test_gamma_reciprocal_scale_and_rate():
     with pytest.warns(UserWarning, match="rate or scale"):
         survdiff_formula("Surv(t, event) ~ offset(pgamma(t, 2, .05, 20, FALSE))", EXPECTED["data"])
+
+
+def test_nine_quantile_rules():
+    from biomed_parity._survival_formula_expression import _sample_quantiles
+
+    # R 4.5.3 stats::quantile, including nearest-even and exact order statistics.
+    x = np.array([-3., 0., 1., 4., 9., 11., 13., 18.])
+    probs = [0, 1/16, 3/16, .25, .5, .7, 1]
+    expected = [
+        [-3, -3, 0, 0, 4, 11, 18],
+        [-3, -3, 0, .5, 6.5, 11, 18],
+        [-3, -3, 0, 0, 4, 11, 18],
+        [-3, -3, -1.5, 0, 4, 10.2, 18],
+        [-3, -3, 0, .5, 6.5, 11.2, 18],
+        [-3, -3, -.9375, .25, 6.5, 11.6, 18],
+        [-3, -1.6875, .3125, .75, 6.5, 10.8, 18],
+        [-3, -3, -.3125, 5/12, 6.5, 34/3, 18],
+        [-3, -3, -.234375, .4375, 6.5, 11.3, 18],
+    ]
+    for method, row in enumerate(expected, 1):
+        np.testing.assert_allclose(_sample_quantiles(x, probs, method), row, rtol=0, atol=1e-13)
+    assert _sample_quantiles(x, 5/16, 3) == 0
+    assert _sample_quantiles(x, 5/16, 1) == 1
+    assert np.ma.is_masked(_sample_quantiles(x, np.ma.masked, 7))
+    assert _sample_quantiles(x[:0], probs, 7).mask.all()
+
+
+@pytest.mark.parametrize("expr", ["quantile(t)", "quantile(individual, 1.2)",
+                                  "quantile(individual, .2, type=10)", "sd(t, na.rm=1)",
+                                  "mean(individual, trim=c(.1,.2))"])
+def test_invalid_sample_summary(expr):
+    with pytest.raises(ValueError):
+        survdiff_formula(f"Surv(t, event) ~ I(individual > {expr})", EXPECTED["data"])

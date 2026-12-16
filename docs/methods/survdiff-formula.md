@@ -23,6 +23,7 @@ print(fit.result.statistic, fit.result.pvalue)
 - 时间、事件、普通组、`strata` 和 `offset` 均可使用逐行表达式。支持算术、比较、逻辑 `&`、`|`、`!`，及 `I`、`log`、`log1p`、`exp`、`sqrt`、`round`、`is.na`、`ifelse` 等函数。`I(...)` 内按算术处理符号。 [R 模型公式](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/formula.html)
 - 分组和分层支持 `factor`、`as.factor`、`ordered` 和 `as.ordered`。`levels=c(...)` 定义分组顺序，`labels=c(...)` 可重命名或合并组。`exclude=NULL` 可将缺失值作为一个水平保留。 [R 因子参数](https://stat.ethz.ch/R-manual/R-devel/library/base/html/factor.html)
 - `cut` 可按临床阈值或指定的等宽区间数对数值分组。`right` 决定区间闭合方向，`include.lowest` 可纳入另一侧边界。`labels` 可命名或合并区间，`labels=FALSE` 可在子集表达式中使用从 1 起算的分段编号。区间之外和输入缺失的值按缺失处理。 [R 数值分段](https://stat.ethz.ch/R-manual/R-devel/library/base/html/cut.html)
+- 分组、分层和筛选可使用 `mean`（含截尾比例 `trim`）、`median`、样本标准差 `sd` 和 [R 的九种分位数算法](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/quantile.html)。例如 `cut(age, quantile(age, na.rm=TRUE), include.lowest=TRUE)` 默认按第 7 型四分位数分组。分位点重合时需改用不同断点。公式中的汇总在应用子集和删除缺失行之前计算。若希望按某一子集的分布确定界值，请先筛选数据再传入函数。分位数仅返回数值，未保留百分比名称。
 - `%in%` 可按 `c(...)` 或其他向量限定纳入名单。例如 `subset="site %in% c('north', 'south')"`。名单可以显式包含 `NA`。Python 的 `None` 和显式掩码表示 R 的 `NA`，浮点 `np.nan` 表示 `NaN`。两者在数值集合中独立匹配。`is.na` 同时识别两者，`is.nan` 只识别后者。可用 `is.finite` 和 `is.infinite` 筛选有限值和无穷值。如果数据读入时已把两种缺失都转换成浮点 NaN，则无法恢复原始区别。 [R 匹配语义](https://stat.ethz.ch/R-manual/R-devel/library/base/html/match.html) · [R 运算优先级](https://stat.ethz.ch/R-manual/R-devel/library/base/html/Syntax.html)
 - `Surv(pmin(t, 60), event == 1 & t <= 60)` 将随访截到 60，并把之后发生的事件视作截止时仍未发生。若截止前全无事件，统计量为零，p 值为 NaN。`pmin` 和 `pmax` 支持数值向量、常量和 `na.rm=TRUE`。忽略缺失的规则可能改变纳入记录，应在分析前明确指定。
 - 数值变换另支持 `trunc`、`expm1` 及标准逻辑分布的 `qlogis`。
@@ -55,4 +56,4 @@ fit = survdiff_formula(
 
 分层摘要 `fit.strata_table` 保留单个 `strata(...)` 在筛选前已定义且筛选后计数为零的层。`fit.result.strata` 与检验矩阵的列对齐，列出实际参与计算的层。 [R 参考实现](https://github.com/therneau/survival/blob/master/R/survdiff.R)
 
-R 4.5.3、survival 3.8-6 的公开函数验证了 53 组公式，涵盖命名和转换后的响应、逻辑子集、组合分组、因子重编码、公式项展开与删除、多列分层、反引号、`1/2` 状态编码和单样本概率偏移。数值分段对照核对了未排序与无穷断点、边界、合并标签、等宽区间及按编号筛选。集合对照核对了字符和数值、缺失、空集合、复合条件及序列、乘法与否定的优先顺序。两套 Python 环境各通过 148 项生存、有序公式、竞争风险与目录检查。 [R 对照脚本](../../validation/survival_formula/oracle.R)
+R 4.5.3、survival 3.8-6 的公开函数验证了 59 组公式，涵盖命名和转换后的响应、逻辑子集、组合分组、因子重编码、公式项展开与删除、多列分层、反引号、`1/2` 状态编码和单样本概率偏移。数值分段对照核对了未排序与无穷断点、边界、合并标签、等宽区间及按编号筛选。集合对照核对了字符和数值、缺失、空集合、复合条件及序列、乘法与否定的优先顺序。两套 Python 环境各通过 148 项生存、有序公式、竞争风险与目录检查。 [R 对照脚本](../../validation/survival_formula/oracle.R)

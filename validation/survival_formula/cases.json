@@ -64,5 +64,11 @@
   {"id":"gamma_scale", "formula":"Surv(t, event) ~ offset(exp(pgamma(t, shape=1.5, scale=20, lower.tail=FALSE, log.p=TRUE)))", "rho":0.5},
   {"id":"gamma_lower", "formula":"Surv(t, event) ~ I(pgamma(t, 3, scale=25) > .45)", "subset_expression":"pgamma(t, 1.7, log.p=TRUE) > -4"},
   {"id":"gamma_extreme", "formula":"Surv(t, event) ~ arm", "subset_expression":"pgamma(t*16, 2.5, lower.tail=FALSE, log.p=TRUE) > -1250"},
-  {"id":"gamma_extreme_lower", "formula":"Surv(t, event) ~ arm", "subset_expression":"pgamma(t/2000, 150, log.p=TRUE) > -1100"}
+  {"id":"gamma_extreme_lower", "formula":"Surv(t, event) ~ arm", "subset_expression":"pgamma(t/2000, 150, log.p=TRUE) > -1100"},
+  {"id":"median_before_subset", "formula":"Surv(t, event) ~ I(individual > median(individual))", "subset_expression":"individual <= 9"},
+  {"id":"trimmed_group", "formula":"Surv(t, event) ~ I(t > mean(t, trim=.15, na.rm=TRUE)) + strata(hospital)"},
+  {"id":"sample_sd", "formula":"Surv(t, event) ~ arm", "subset_expression":"abs(t-mean(t, na.rm=TRUE)) < sd(t, na.rm=TRUE)"},
+  {"id":"quartile_groups", "formula":"Surv(t, event) ~ cut(t, quantile(t, na.rm=TRUE), include.lowest=TRUE)"},
+  {"id":"quantile_strata", "formula":"Surv(t, event) ~ arm + strata(cut(t, quantile(t, c(0,.3,.7,1), na.rm=TRUE, type=8), include.lowest=TRUE))"},
+  {"id":"quantile_threshold", "formula":"Surv(t, event) ~ I(t >= quantile(t, .42, TRUE, FALSE, 3))", "subset":true}
 ]
