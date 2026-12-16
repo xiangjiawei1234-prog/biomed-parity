@@ -99,20 +99,31 @@
       "r_entry_points": [
         "coxph",
         "cox.zph",
-        "plot.cox.zph"
+        "plot.cox.zph",
+        "pspline"
       ],
       "license": "LGPL-2.0-or-later",
       "assessment": "compatibility_gap",
       "python_candidates": [
-        "lifelines.statistics.proportional_hazard_test"
+        "lifelines.statistics.proportional_hazard_test",
+        "statsmodels.duration.hazard_regression.PHReg.fit_regularized"
       ],
       "gap": "lifelines 文档说明采用早期近似法。survival 3.0 以来使用完整时间交互得分检验，需核对分层、并列、多列项和逐事件缩放。",
       "validation_targets": [
+        "单项惩罚样条、目标自由度与信息准则、预测和标准误",
         "逐列、逐项、单自由度及全局统计",
         "事件变换时间、缩放 Schoenfeld 残差和方差",
         "左截断与右删失、权重、偏移和结构性缺失"
       ],
       "sources": [
+        {
+          "label": "R 惩罚样条",
+          "url": "https://stat.ethz.ch/R-manual/R-devel/library/survival/html/pspline.html"
+        },
+        {
+          "label": "statsmodels Cox 正则化",
+          "url": "https://www.statsmodels.org/stable/generated/statsmodels.duration.hazard_regression.PHReg.fit_regularized.html"
+        },
         {
           "label": "R 比例风险检验",
           "url": "https://stat.ethz.ch/R-manual/R-devel/library/survival/html/cox.zph.html"
