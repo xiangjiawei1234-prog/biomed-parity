@@ -75,6 +75,24 @@ print(round(result.auc, 3), tuple(round(x, 3) for x in result.confidence_interva
 
 逐项覆盖范围、R 包对应关系及未覆盖场景见[完整方法文档](https://github.com/xiangjiawei1234-prog/biomed-parity/tree/main/docs/methods)和[迁移目录](https://github.com/xiangjiawei1234-prog/biomed-parity/blob/main/catalog/progress.json)。
 
+## 开发版新增方法
+
+下表对应 `main` 分支。使用 PyPI 安装的 0.5.0 时，请查阅[该版本的方法文档](https://github.com/xiangjiawei1234-prog/biomed-parity/tree/v0.5.0/docs/methods)。
+
+| 分析任务 | 方法与示例 |
+| --- | --- |
+| 检查协变量效应是否随时间变化 | [Cox 比例风险假设检验](https://github.com/xiangjiawei1234-prog/biomed-parity/blob/main/docs/methods/cox-zph.md) |
+| 分析多中心或家系生存数据 | [共享脆弱性模型](https://github.com/xiangjiawei1234-prog/biomed-parity/blob/main/docs/methods/cox-frailty.md) · [随机截距与随机斜率](https://github.com/xiangjiawei1234-prog/biomed-parity/blob/main/docs/methods/coxme-covariance.md) · [复杂抽样下的混合效应 Cox 模型](https://github.com/xiangjiawei1234-prog/biomed-parity/blob/main/docs/methods/survey-mixed-cox.md) |
+| 插补分层数据中的缺失值 | [两层多分类插补](https://github.com/xiangjiawei1234-prog/biomed-parity/blob/main/docs/methods/multilevel-nominal.md) · [与分析模型相容的联合插补](https://github.com/xiangjiawei1234-prog/biomed-parity/blob/main/docs/methods/jomo-substantive.md) |
+| 评估有序结局预测模型 | [内部验证](https://github.com/xiangjiawei1234-prog/biomed-parity/blob/main/docs/methods/rms-ordinal-validation.md) · [校准](https://github.com/xiangjiawei1234-prog/biomed-parity/blob/main/docs/methods/rms-ordinal-calibration.md) |
+| 根据期中结果重估样本量 | [两阶段条件把握度重估](https://github.com/xiangjiawei1234-prog/biomed-parity/blob/main/docs/methods/group-sequential-reassessment.md) |
+
+在独立虚拟环境中安装开发版需要 Git。复现分析时可将下方的 `main` 换成具体的提交哈希。
+
+```sh
+python -m pip install "biomed-parity @ git+https://github.com/xiangjiawei1234-prog/biomed-parity.git@main"
+```
+
 ## 如何验证
 
 仓库中的 `validation/` 保存参考输入、R 脚本和带版本信息的数值快照。默认测试读取快照，无需安装 R。Bootstrap 通常使用固定重采样索引，随机插补按分布和蒙特卡洛误差核对。各方法的容差、兼容范围和已知差异见方法文档及[验证记录](https://github.com/xiangjiawei1234-prog/biomed-parity/blob/main/docs/validation.md)。
