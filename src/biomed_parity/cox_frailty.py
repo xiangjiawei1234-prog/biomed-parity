@@ -1,10 +1,10 @@
-"""Shared Gamma and Gaussian frailty in proportional hazards models."""
+"""Shared Gamma, Gaussian and Student t frailty in proportional hazards models."""
 
 from dataclasses import dataclass, replace
 from numbers import Real
 
 import numpy as np
-from scipy.special import logsumexp
+from scipy.special import gammaln, logsumexp
 
 from ._cox import _RiskSets, _fit_likelihood
 from ._survival_inputs import _encode_labels, _event_vector, _fix_near_ties, _numeric_vector
@@ -126,7 +126,7 @@ def _sparse_solution(h, cross, diagonal, score):
     return np.r_[db, du], fixed_cov, off, var
 
 
-def _mode(sets, p, k, family, theta, ties, sparse_ids):
+def _mode(sets, p, k, family, theta, ties, sparse_ids, tdf):
     def evaluate(beta, reporting=False):
         if sparse_ids is not None:
             value, score, h, cross, diagonal = _sparse_moments(sets, sparse_ids, beta, p, ties, reporting=reporting)
@@ -144,6 +144,13 @@ def _mode(sets, p, k, family, theta, ties, sparse_ids):
             slope = np.expm1(b)/theta
             strength = np.exp(b)/theta
             penalty = (np.expm1(b)-b).sum()/theta
+        elif family == "t":
+            scale = theta*(tdf-2)
+            square = b*b
+            slope = (tdf+1)*b/(scale+square)
+            strength = (tdf+1)*(scale-square)/(scale+square)**2
+            constant = .5*np.log(np.pi*scale)+gammaln(tdf/2)-gammaln((tdf+1)/2)
+            penalty = k*constant + .5*(tdf+1)*np.log1p(square/scale).sum()
         else:
             slope = b/theta
             strength = np.full(k, 1/theta)
@@ -171,7 +178,15 @@ def _mode(sets, p, k, family, theta, ties, sparse_ids):
         for scale in 2.**-np.arange(26):
             candidate = beta+scale*step
             b = candidate[p:]
-            b -= logsumexp(b)-np.log(k) if family == "gamma" else b.mean()
+            if family == "t":
+                scale2 = theta*(tdf-2)
+                total = scale2+b*b
+                derivative = np.sum((scale2-b*b)/total**2)
+                if derivative <= 0:
+                    continue
+                b -= np.sum(b/total)/derivative
+            else:
+                b -= logsumexp(b)-np.log(k) if family == "gamma" else b.mean()
             trial = evaluate(candidate)
             if trial[0]-trial[1] >= value-penalty-1e-11:
                 state, beta = trial, candidate
@@ -183,8 +198,13 @@ def _mode(sets, p, k, family, theta, ties, sparse_ids):
 
 def fit_cox_frailty(time, event, design, group, *, theta=None, family="gamma", sparse=None,
                     ties="efron", entry=None, strata=None, weights=None, tolerance=None, max_steps=20,
-                    df=None, criterion=None):
+                    df=None, criterion=None, tdf=5):
     """Fit a shared random intercept with fixed or estimated variance."""
+    if family == "t":
+        if not isinstance(tdf, Real) or not np.isfinite(tdf) or tdf <= 2:
+            raise ValueError("t degrees of freedom must exceed two")
+        if theta is None and df is None and criterion is None:
+            criterion = "aic"
     if sum(v is not None for v in (theta, df, criterion)) > 1:
         raise ValueError("choose only one of theta, df or criterion")
     if criterion not in (None, "aic", "aicc"):
@@ -195,10 +215,10 @@ def fit_cox_frailty(time, event, design, group, *, theta=None, family="gamma", s
         tolerance = .1 if df is not None else 1e-5
     if theta is None:
         return _select_variance(time, event, design, group, family, sparse, ties, entry, strata,
-                                weights, tolerance, max_steps, df, criterion)
+                                weights, tolerance, max_steps, df, criterion, tdf)
     if not isinstance(theta, Real) or not np.isfinite(theta) or theta < 0:
         raise ValueError("theta must be a nonnegative variance")
-    if family not in ("gamma", "gaussian") or ties not in ("efron", "breslow"):
+    if family not in ("gamma", "gaussian", "t") or ties not in ("efron", "breslow"):
         raise ValueError("invalid family or tie handling")
     t = _numeric_vector(time, "time")
     e = _event_vector(event)
@@ -239,7 +259,7 @@ def fit_cox_frailty(time, event, design, group, *, theta=None, family="gamma", s
         effects = np.zeros(k) if sparse else np.full(k, np.nan)
         return CoxFrailty(beta, labels, effects, fixed, fixed.copy(), np.zeros(k), dfs,
                           value, null, 0., value if family == "gamma" else None, theta, family, sparse)
-    beta, null, value, penalty, info, strength = _mode(sets, p, k, family, theta, ties, ids if sparse else None)
+    beta, null, value, penalty, info, strength = _mode(sets, p, k, family, theta, ties, ids if sparse else None, tdf)
     if sparse:
         _, fixed, off, random_var = _sparse_solution(*info, np.zeros(p+k))
         sampling = fixed-np.einsum("ki,k,kj->ij", off, strength, off)
@@ -247,6 +267,8 @@ def fit_cox_frailty(time, event, design, group, *, theta=None, family="gamma", s
     else:
         if family == "gaussian":
             null -= .5*k*np.log(2*np.pi*theta)
+        elif family == "t":
+            null -= k*(.5*np.log(np.pi*theta*(tdf-2))+gammaln(tdf/2)-gammaln((tdf+1)/2))
         covariance = np.linalg.inv(info)
         fixed = covariance[:p, :p]
         random_var = covariance.diagonal()[p:]
@@ -302,7 +324,7 @@ def _gaussian_trial(history):
     return trial
 
 
-def _select_variance(time, event, design, group, family, sparse, ties, entry, strata, weights, tolerance, max_steps, df, criterion):
+def _select_variance(time, event, design, group, family, sparse, ties, entry, strata, weights, tolerance, max_steps, df, criterion, tdf):
     from .cox_pspline import _aic_trial
 
     if not isinstance(max_steps, int) or max_steps < 1 or not np.isfinite(tolerance) or tolerance <= 0:
@@ -315,7 +337,7 @@ def _select_variance(time, event, design, group, family, sparse, ties, entry, st
         theta = .1 if criterion else 1.
     halves = 0
     for _ in range(max_steps):
-        fit = fit_cox_frailty(time, event, design, group, theta=theta, family=family,
+        fit = fit_cox_frailty(time, event, design, group, theta=theta, family=family, tdf=tdf,
                               sparse=sparse, ties=ties, entry=entry, strata=strata, weights=weights)
         value = fit.effective_df[-1]
         if df is not None:
@@ -380,6 +402,13 @@ def _df_trial(history, target, halves):
             i -= 1
     (a, low), (b, mid), (c, high) = pairs[i:i+3]
     if not low < mid < high:
-        raise ArithmeticError("frailty degrees of freedom are not increasing")
+        # Heavy-tailed penalties can turn locally. Preserve an observed bracket
+        # instead of fitting a power curve through a nonmonotone triple.
+        brackets = [(x1, x2) for (x1, y1), (x2, y2) in zip(pairs, pairs[1:])
+                    if y1 <= target <= y2 and x1 < x2]
+        if not brackets:
+            raise ArithmeticError("cannot bracket the target effective degrees of freedom")
+        lo, hi = min(brackets, key=lambda bounds: bounds[1]-bounds[0])
+        return .5*(lo+hi), 0
     power = np.log((high-low)/(mid-low))/np.log((c-a)/(b-a))
     return a+(b-a)*((target-low)/(mid-low))**(1/power), 0

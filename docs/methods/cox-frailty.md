@@ -1,6 +1,6 @@
 # Cox 共享脆弱性模型
 
-[参考入口](https://stat.ethz.ch/R-manual/R-devel/library/survival/html/frailty.html)为 survival 3.8-6 的 `coxph`、`frailty.gamma`、`frailty.gaussian` 和 `cox.zph`。每组共享一个随机截距，用于表示同一中心或家庭成员间未被固定协变量解释的风险差异。
+[参考入口](https://stat.ethz.ch/R-manual/R-devel/library/survival/html/frailty.html)为 survival 3.8-6 的 `coxph`、`frailty.gamma`、`frailty.gaussian`、`frailty.t` 和 `cox.zph`。每组共享一个随机截距，用于表示同一中心或家庭成员间未被固定协变量解释的风险差异。
 
 ```python
 from biomed_parity.cox_frailty import fit_cox_frailty, cox_zph_frailty
@@ -29,10 +29,16 @@ Gamma 搜索从普通 Cox 模型与方差 1 开始，在方差平方根尺度上
 
 ## 验收与限制
 
-[十三组固定方差对照](../../validation/cox_frailty/oracle.R)覆盖稠密与稀疏、两种分布、零方差、分层及延迟入组。[七组搜索对照](../../validation/cox_frailty/search.R)检查每轮搜索记录、最终系数及自由度，含方差接近零的算例。稀疏路径两端的内层停止准则不同，固定方差比较绝对容差为 3e-7，自动搜索系数为 4e-7，高斯稀疏搜索中间量为 3e-6。另有[八组方差选择对照](../../validation/cox_frailty/criteria.R)，稠密路径逐轮绝对容差 1e-9，稀疏路径的目标自由度搜索为 2e-7，信息准则搜索为 5e-6。未覆盖 t 分布和多个随机项。
+[十六组固定方差对照](../../validation/cox_frailty/oracle.R)覆盖稠密与稀疏、三种分布、零方差、分层及延迟入组。[七组搜索对照](../../validation/cox_frailty/search.R)检查每轮搜索记录、最终系数及自由度，含方差接近零的算例。稀疏路径两端的内层停止准则不同，固定方差比较绝对容差为 3e-7，自动搜索系数为 4e-7，高斯稀疏搜索中间量为 3e-6。另有[十一组方差选择对照](../../validation/cox_frailty/criteria.R)，稠密路径逐轮绝对容差 1e-9，稀疏路径的目标自由度搜索为 2e-7，信息准则搜索为 5e-6。未覆盖多个随机项。
 
 ## 备选方差选择方法
 
 `theta`、`df` 和 `criterion` 至多指定一项。`df=6` 表示搜索随机项有效自由度接近 6 的方差，默认允许绝对差 0.1。历史的两列为方差及有效自由度，首行是零点。
 
 `criterion="aic"` 和 `criterion="aicc"` 分别使用普通和小样本修正的信息准则。搜索记录包含方差、未扣除惩罚的对数部分似然、随机项有效自由度和两个越大越好的选择分数。修正以观察到的事件数计算。最终 `theta` 对应搜索记录的最后一次实际拟合。
+
+## t 分布与非单调搜索
+
+`family="t"` 表示对数风险随机效应服从 Student t 分布，`tdf` 默认 5，必须大于 2。给定方差 θ 后，尺度平方等于 θ 乘以 (tdf−2)/tdf。省略方差和目标自由度时使用 AIC。稀疏修正 AIC 算例中似然曲面较平，方差轨迹最大绝对差约为 8.1e-6，选择分数最大绝对差小于 1e-6，测试分别核对两者。
+
+固定方差测试包括 t 分布自由度 5 和 8。自动选参对照使用 12。自由度为 5 的一组探索性对照中，R 提示中间迭代未收敛。若局部有效自由度不再单调，Python 在已知夹住目标值的最窄区间二分。一次目标 8 的计算得到约 8.071。[独立 R 复核](../../validation/cox_frailty/heavy_tail.R)固定 Python 选出的方差，验证条件拟合和自由度，未将这条搜索路径计作 R 外层算法复现。重尾惩罚可能出现多个局部解，未验证全局最优性。

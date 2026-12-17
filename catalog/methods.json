@@ -102,7 +102,8 @@
         "plot.cox.zph",
         "pspline",
         "frailty.gamma",
-        "frailty.gaussian"
+        "frailty.gaussian",
+        "frailty.t"
       ],
       "license": "LGPL-2.0-or-later",
       "assessment": "compatibility_gap",
@@ -112,7 +113,7 @@
       ],
       "gap": "lifelines 文档说明采用早期近似法。survival 3.0 以来使用完整时间交互得分检验，需核对分层、并列、多列项和逐事件缩放。",
       "validation_targets": [
-        "Gamma 与高斯共享脆弱性的稀疏和稠密拟合、方差搜索及诊断",
+        "Gamma、高斯和 t 共享脆弱性的稀疏和稠密拟合、方差搜索及诊断",
         "单项和多项惩罚样条、目标自由度与信息准则、预测和标准误",
         "逐列、逐项、单自由度及全局统计",
         "事件变换时间、缩放 Schoenfeld 残差和方差",

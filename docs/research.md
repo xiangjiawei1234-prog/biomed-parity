@@ -20,7 +20,7 @@ P0 首批实现的排序权衡临床应用与短周期可验证性。P1 的试�
 
 ## 2026-12-17 共享脆弱性
 
-[普通 Cox 的共享脆弱性](https://stat.ethz.ch/R-manual/R-devel/library/survival/html/frailty.html)与[混合 Cox 协方差核](methods/coxme-covariance.md)在随机效应分布、方差更新和稀疏近似上需要分别验证。新增[Gamma 与高斯对照](methods/cox-frailty.md)，逐轮检查方差估计，并保留零方差时两种实现的输出差异。
+[普通 Cox 的共享脆弱性](https://stat.ethz.ch/R-manual/R-devel/library/survival/html/frailty.html)与[混合 Cox 协方差核](methods/coxme-covariance.md)在随机效应分布、方差更新和稀疏近似上需要分别验证。新增[Gamma、高斯与 t 分布对照](methods/cox-frailty.md)，逐轮检查方差估计，并保留零方差时两种实现的输出差异。
 
 ## 2026-12-16 比例风险诊断
 
