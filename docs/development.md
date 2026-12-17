@@ -14,6 +14,16 @@
 | `validation/<方法>/` | 人工构造用例、参考输出、参考生成脚本和可选候选评估 |
 | `tests/` | Python 回归、边界条件和本地 R 对照 |
 
+## 生存模型开发入口
+
+| 目标 | 实现与验证 |
+| --- | --- |
+| 对照临床评分 | [单评分与配对一致性](methods/hmisc-concordance.md)和[二分类风险改善](methods/hmisc-improvement.md) |
+| 估计非线性效应 | [惩罚样条](methods/cox-pspline.md)支持单项和多项搜索、分层、延迟入组及新数据预测 |
+| 表示中心间异质性 | [共享脆弱性](methods/cox-frailty.md)支持三种分布，[混合 Cox 模型](methods/coxme-covariance.md)支持协方差核 |
+| 检查比例风险假设 | [时间交互得分检验和残差曲线](methods/cox-zph.md)含指定系数、重新拟合、惩罚项和混合模型 |
+| 校正固定时点预测 | [有序回归校准](methods/rms-ordinal-calibration.md)含右删失和 HARE |
+
 ## 实施和验收
 
 1. 明确 estimand、输入假设及输出契约。记录参照组和因子顺序、删失和并列值处理、权重、区间、自由度、缺失值，以及不可估计时的表现。

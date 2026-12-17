@@ -58,4 +58,4 @@ fit = survdiff_formula(
 
 分层摘要 `fit.strata_table` 保留单个 `strata(...)` 在筛选前已定义且筛选后计数为零的层。`fit.result.strata` 与检验矩阵的列对齐，列出实际参与计算的层。 [R 参考实现](https://github.com/therneau/survival/blob/master/R/survdiff.R)
 
-R 4.5.3、survival 3.8-6 的公开函数验证了 68 组公式，涵盖命名和转换后的响应、逻辑子集、组合分组、因子重编码、公式项展开与删除、多列分层、反引号、`1/2` 状态编码和单样本概率偏移。数值分段对照核对了未排序与无穷断点、边界、合并标签、等宽区间及按编号筛选。集合对照核对了字符和数值、缺失、空集合、复合条件及序列、乘法与否定的优先顺序。两套 Python 环境各通过 148 项生存、有序公式、竞争风险与目录检查。 [R 对照脚本](../../validation/survival_formula/oracle.R)
+R 4.5.3、survival 3.8-6 的公开函数验证了 [81 组公式](../../validation/survival_formula/cases.json)，涵盖命名和转换后的响应、逻辑子集、组合分组、因子重编码、公式项展开与删除、多列分层、反引号、`1/2` 状态编码和单样本概率偏移。数值分段对照核对了未排序与无穷断点、边界、合并标签、等宽区间及按编号筛选。集合对照核对了字符和数值、缺失、空集合、复合条件及序列、乘法与否定的优先顺序。两套 Python 环境各通过 148 项生存、有序公式、竞争风险与目录检查。 [R 对照脚本](../../validation/survival_formula/oracle.R)

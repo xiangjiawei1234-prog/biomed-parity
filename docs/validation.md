@@ -96,8 +96,13 @@ Cox 快照 `da604d6` 完成 2,831 项实时对照，跳过 24 项绘图测试。
 | 统计入口 | R 参考 | 覆盖 |
 | --- | --- | --- |
 | [生存曲线比较](methods/survdiff.md) | survival 3.8-6 | 17 份固定输入及 100 组有种子的随机输入。含分层、近并列事件和单样本参照 |
-| [生存曲线比较公式](methods/survdiff-formula.md) | survival 3.8-6 | 61 组公开公式调用，含五类参考分布、极端尾概率、行政截尾、零事件、逐行极值、数值分段、序列及 NA 与 NaN 的分别匹配，核对命名参数、零计数层、边界、优先级、偏移及统计结果。两套环境各通过 163 项生存、有序公式、竞争风险与目录检查 |
+| [生存曲线比较公式](methods/survdiff-formula.md) | survival 3.8-6 | 81 组公开公式调用，含九种分位数、秩、标准化、六类参考分布、极端尾概率、行政截尾、零事件、逐行极值、数值分段、序列及 NA 与 NaN 的分别匹配，核对命名参数、零计数层、边界、优先级、偏移及统计结果。两套环境各通过 163 项生存、有序公式、竞争风险与目录检查 |
 | [生存曲线比较报告](methods/survdiff-reporting.md) | survival 3.8-6 | 10 组原生输出，含单样本、分层、无事件及缺失行 |
+| [单评分与配对一致性](methods/hmisc-concordance.md) | Hmisc 5.3-1 | 11 组，核对 Dxy、标准误、配对方向、不确定对、并列和近似并列 |
+| [连续 NRI 与 IDI](methods/hmisc-improvement.md) | Hmisc 5.3-1 | 7 组，含事件与非事件分解、零方差、单例组和正态区间 |
+| [比例风险诊断](methods/cox-zph.md) | survival 3.8-6、coxme 2.2-22 | 9 组主对照、5 组冗余列、5 组惩罚、2 组混合模型。另核对自然样条诊断曲线 |
+| [Cox 惩罚样条](methods/cox-pspline.md) | survival 3.8-6 | 5 组固定参数及目标自由度、6 组信息准则、4 组多项联合搜索和预测 |
+| [共享脆弱性](methods/cox-frailty.md) | survival 3.8-6 | 16 组固定方差、7 组自动估计、11 组目标自由度及信息准则。另核对重尾非单调算例选出的条件拟合 |
 | [ROC DeLong](methods/roc-delong.md) | pROC 1.19.1 | 28 个 AUC、区间、配对及不配对场景 |
 | [部分 AUC 与 Bootstrap](methods/roc-bootstrap.md) | pROC 1.19.1 | 41 个完整/部分面积场景，61 次指定分层重抽样，含配对 Bootstrap 检验 |
 | [ROC 坐标与阈值区间](methods/roc-thresholds.md) | pROC 1.19.1 | 47 个坐标场景与 13 个固定重抽样区间场景；8214 行快照，坐标字段逐位一致 |
@@ -151,7 +156,7 @@ Cox 快照 `da604d6` 完成 2,831 项实时对照，跳过 24 项绘图测试。
 | [列线图分页](methods/nomogram.md#分页绘图) | rms 8.2-1 `plot.nomogram` | 四组模型各两种分页方式，核对实际绘图的页数和纵坐标。Matplotlib 3.11.2 环境通过 12 项列线图及目录检查，含实时 R |
 | [二分类与有序结局重采样](methods/logistic-validation.md#重采样方法) | rms 8.2-1 | 两类结局各 5 折、24 次 .632 和 12 次置换，另有 12 次分层有序结局抽样。核对有效次数、区间、校正值与筛选记录 |
 | [删失结局内部验证](methods/rms-ordinal-validation.md#删失结局的内部验证) | rms 8.2-1 `validate.orm` | 右删失和混合删失共 20 次抽样，逐列核对五项指标，另以穷举配对核对并列时间与预测。两套环境各通过 113 项相关检查，含实时 R |
-| [有序回归固定时点校准](methods/rms-ordinal-calibration.md) | rms 8.2-1 `calibrate.orm` | 7 组、64 次重拟合，覆盖完整与右删失结局、三种平滑设置、筛选、自动网格和四折验证。逐行预测及 11 列输出绝对容差 1e-8 |
+| [有序回归固定时点校准](methods/rms-ordinal-calibration.md) | rms 8.2-1 `calibrate.orm` | 14 组、122 次重拟合，覆盖完整与右删失结局、四种平滑设置（含 HARE）、筛选、自动网格和四折验证。逐行预测及 11 列输出绝对容差 1e-8 |
 | [有序结局内部验证](methods/rms-ordinal-validation.md) | rms 8.2-1 `validate.orm` | 六组 72 次抽样，逐项核对筛选结果、六项指标、90% 区间和有效次数，最大绝对差小于 3e-11。两套环境各通过 110 项相关检查，含实时 R |
 | [有序回归逐阈值拟合优度](methods/rms-ordinal.md#逐阈值拟合优度) | rms 8.2-1 `residuals.orm` | 十组普通公式、两组簇公式。固定 R 系数后，簇模型五个诊断字段绝对差均小于 2e-11。两套环境各通过 102 项相关检查，含实时 R |
 | [有序回归公式与预测](methods/rms-ordinal.md#公式缺失行与预测) | rms 8.2-1 的 `orm`、`orm.fit` | 五组公式，核对设计与筛选行、系数、协方差和新数据概率。最大差分别为 `2.7e-15`、`1.5e-12`、`1.3e-10`、`2.6e-13`。两套环境各通过 105 项有序回归及公式相关检查 |
