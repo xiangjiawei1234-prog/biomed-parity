@@ -196,6 +196,13 @@ def _crossed(d):
     site, unit = (np.eye(max(d[k]))[np.array(d[k])-1] for k in ("site", "unit"))
     random = np.column_stack((site, unit))
     kernel = np.diag(np.repeat([.3, .2], [site.shape[1], unit.shape[1]]))
+    if d["slopes"]:
+        x = np.asarray(d["design"])
+        random = np.column_stack((site, site*x[:, :1], site*x[:, 1:], unit))
+        kernel = np.eye(random.shape[1])*.2
+        covariance = [[.3, .05, .02], [.05, .2, .03], [.02, .03, .15]]
+        width = 3*site.shape[1]
+        kernel[:width, :width] = np.kron(covariance, np.eye(site.shape[1]))
     args = d["time"], d["event"], d["design"]
     model = coxme_covariance_design(*args, random, kernel, kernel_scales=[1], start=d["entry"],
                                     ties=d["ties"], offset=d["offset"])
