@@ -247,3 +247,64 @@ def test_profile_correlated_nuisance_and_flat_limits():
     flat = _profile_intervals(lambda x: 0., np.zeros(1), 0., np.ones(1), np.array([True]), .95)
     np.testing.assert_array_equal(flat.lower, [0.])
     np.testing.assert_array_equal(flat.upper, [np.inf])
+
+
+SLOPES = json.loads((REFERENCE / "slopes.json").read_text())
+
+
+@pytest.fixture(scope="module")
+def slope_models():
+    from biomed_parity.coxme_covariance import coxme_random_slopes
+
+    models = []
+    for d in SLOPES:
+        x = np.array(d["design"])
+        z = x[:, 0] if len(d["covariance"]) == 2 else x
+        models.append(coxme_random_slopes(d["time"], d["event"], x, d["group"], z, ties=d["ties"]))
+    return models
+
+
+def _check_slopes(models, cases):
+    for fit, case in zip(models, cases, strict=True):
+        p = len(case["covariance"])
+        assert fit.integrated_df == 2+p*(p+1)//2
+        assert np.min(np.linalg.eigvalsh(fit.slope_covariance)) > 0
+        np.testing.assert_allclose(fit.slope_covariance, case["covariance"], atol=1e-5, rtol=0)
+        np.testing.assert_allclose(fit.coefficients, case["beta"], atol=1e-6, rtol=0)
+        np.testing.assert_allclose(fit.random_effects.reshape(p, -1).T, case["random"], atol=2e-5, rtol=0)
+        assert fit.integrated_log_likelihood == pytest.approx(case["integrated"], abs=1e-7)
+        diag = cox_zph_mixed(fit, case["time"], case["event"], case["design"], ties=case["ties"])
+        np.testing.assert_allclose(diag.table, case["table"], atol=2e-5, rtol=0)
+        np.testing.assert_allclose(diag.residuals, case["residuals"], atol=2e-5, rtol=0)
+
+
+def test_unstructured_slopes(slope_models):
+    _check_slopes(slope_models, SLOPES)
+
+
+@pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="live R parity is opt-in")
+def test_unstructured_slopes_live(slope_models):
+    _check_slopes(slope_models, _live_reference("slopes.R"))
+
+
+@pytest.mark.parametrize("slopes", [np.ones(6), np.arange(5), np.full(6, np.nan),
+                                    np.column_stack((np.arange(6), np.arange(6)))])
+def test_invalid_random_slopes(slopes):
+    from biomed_parity.coxme_covariance import coxme_random_slopes
+
+    with pytest.raises(ValueError):
+        coxme_random_slopes(np.arange(6), np.ones(6), np.arange(6)[:, None], [1, 2, 3]*2, slopes)
+
+
+@pytest.mark.parametrize("factor", [.001, 1000.])
+def test_random_slopes_change_units(slope_models, factor):
+    from biomed_parity.coxme_covariance import coxme_random_slopes
+
+    d = SLOPES[1]
+    design = np.asarray(d["design"])
+    model = coxme_random_slopes(d["time"], d["event"], design, d["group"],
+                                factor*design[:, 0], ties=d["ties"])
+    restored = model.slope_covariance*np.outer([1, factor], [1, factor])
+    np.testing.assert_allclose(restored, slope_models[1].slope_covariance, atol=2e-6, rtol=0)
+    np.testing.assert_allclose(model.linear_predictor, slope_models[1].linear_predictor, atol=5e-6, rtol=0)
+    assert model.integrated_log_likelihood == pytest.approx(slope_models[1].integrated_log_likelihood, abs=1e-8)

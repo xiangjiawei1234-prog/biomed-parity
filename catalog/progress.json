@@ -53,7 +53,7 @@
         "tests/test_cox_zph.py"
       ],
       "remaining": [
-        "随机斜率的非结构化协方差估计、重尾非单调搜索的更多对照"
+        "非结构化协方差零边界诊断与重尾非单调搜索的更多对照"
       ]
     },
     "hmisc-concordance": {
@@ -165,6 +165,7 @@
         "单个或多个协方差核定义的相关簇随机截距，含给定及估计尺度",
         "右删失、延迟入组、Breslow 和 Efron 并列、分层及病例权重",
         "已知对数风险偏移量，含分层和左进入及含偏移的零模型",
+        "独立簇内随机截距与一个或两个斜率的非结构化协方差估计、单位换算和条件诊断",
         "显式随机设计与多个协方差核，含相关中心截距及斜率、交叉实验室效应和列顺序",
         "固定系数和协方差、随机效应众数、线性预测、积分和惩罚部分似然",
         "固定效应线性对比与风险比区间、有效自由度、两种整体似然检验及信息准则改善量",
@@ -177,6 +178,7 @@
       ],
       "evidence": [
         "docs/methods/coxme-covariance.md",
+        "validation/coxme_covariance/slopes.json",
         "validation/coxme_covariance/expected.json",
         "validation/coxme_covariance/expected-random-design.json",
         "validation/coxme_covariance/laplace-expected.json",

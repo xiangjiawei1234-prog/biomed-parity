@@ -102,7 +102,7 @@ Cox 快照 `da604d6` 完成 2,831 项实时对照，跳过 24 项绘图测试。
 | [生存曲线比较报告](methods/survdiff-reporting.md) | survival 3.8-6 | 10 组原生输出，含单样本、分层、无事件及缺失行 |
 | [单评分与配对一致性](methods/hmisc-concordance.md) | Hmisc 5.3-1 | 11 组，核对 Dxy、标准误、配对方向、不确定对、并列和近似并列 |
 | [连续 NRI 与 IDI](methods/hmisc-improvement.md) | Hmisc 5.3-1 | 7 组，含事件与非事件分解、零方差、单例组和正态区间 |
-| [比例风险诊断](methods/cox-zph.md) | survival 3.8-6、coxme 2.2-22 | 9 组主对照、5 组冗余列、5 组惩罚、6 组固定方差混合模型及 1 组独立估计双核方差。另核对自然样条诊断曲线 |
+| [比例风险诊断](methods/cox-zph.md) | survival 3.8-6、coxme 2.2-22 | 9 组主对照、5 组冗余列、5 组惩罚、6 组固定方差混合模型、1 组独立估计双核方差、3 组估计非结构化协方差。另核对自然样条诊断曲线 |
 | [Cox 惩罚样条](methods/cox-pspline.md) | survival 3.8-6 | 5 组固定参数及目标自由度、6 组信息准则、4 组多项联合搜索和预测 |
 | [共享脆弱性](methods/cox-frailty.md) | survival 3.8-6 | 16 组固定方差、7 组自动估计、11 组目标自由度及信息准则。另核对重尾非单调算例选出的条件拟合 |
 | [ROC DeLong](methods/roc-delong.md) | pROC 1.19.1 | 28 个 AUC、区间、配对及不配对场景 |

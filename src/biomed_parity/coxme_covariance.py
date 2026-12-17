@@ -7,6 +7,7 @@ from typing import Literal
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 from scipy.linalg import cho_factor, cho_solve
+from scipy.optimize import minimize
 from scipy.special import chdtrc, ndtr, ndtri
 
 from ._covariance_kernels import _kernel_components
@@ -62,6 +63,7 @@ class CoxCovarianceFit:
     effective_df: float | None = None
     event_count: int | None = None
     kernel_profile: CoxKernelProfile | None = None
+    slope_covariance: NDArray[np.float64] | None = None
 
     def contrast(self, contrasts: ArrayLike | None = None, *, confidence_level: float = .95) -> CoxFixedContrast:
         """Fixed log hazard contrasts and pointwise hazard ratio intervals."""
@@ -275,9 +277,50 @@ def coxme_covariance_design(
                                   refine_samples, refine_method, refine_df, random_state, profile_level)
 
 
+def coxme_random_slopes(time, event, covariates, cluster, slopes, *, start=None, strata=None,
+                        weights=None, offset=None, ties="efron", cluster_order=None):
+    """Estimate a common unstructured intercept/slope covariance across independent clusters.
+
+    Pass slopes without the random intercept. The random effects are arranged by
+    coefficient, then by cluster. The fitted covariance is in slope_covariance.
+    """
+    t = _numeric_vector(time, "time")
+    z = np.asarray(slopes, float)
+    if z.ndim == 1:
+        z = z[:, None]
+    if z.ndim != 2 or len(z) != len(t) or not z.shape[1] or not np.isfinite(z).all():
+        raise ValueError("slopes must contain finite values aligned with time")
+    basis = np.column_stack((np.ones(len(t)), z))
+    q = basis.shape[1]
+    levels, groups = _encode_labels(cluster, cluster_order, len(t), "cluster")
+    if len(levels) <= q or np.linalg.matrix_rank(basis) != q:
+        raise ValueError("need independent slopes and more clusters than random coefficients")
+    # Optimize the covariance on centered unit-variance slope coordinates.
+    # Return to the original basis before evaluating the risk set, so the
+    # baseline moments and conditional predictions share the caller's units.
+    spread = z.std(axis=0)
+    transform = np.diag(np.r_[1., 1/spread])
+    transform[0, 1:] = -z.mean(axis=0)/spread
+    indicators = np.eye(len(levels))[groups]
+    random = np.column_stack([indicators*v[:, None] for v in basis.T])
+    labels = tuple(f"{j}:{level}" for j in range(q) for level in levels)
+    return _fit_covariance_design(t, event, covariates, random, labels, np.eye(len(labels)), [1.],
+                                  start, strata, weights, offset, ties, 0, "control", 4., None, None,
+                                  slope_transform=transform)
+
+
+def _unstructured(parameters, transform):
+    q = len(transform)
+    lower = np.zeros((q, q))
+    lower[np.tril_indices(q)] = parameters
+    np.fill_diagonal(lower, np.exp(lower.diagonal()))
+    root = np.einsum("ij,jk->ik", transform, lower)
+    return np.einsum("ik,jk->ij", root, root)
+
+
 def _fit_covariance_design(time, event, covariates, random_design, labels, covariance_kernels,
                            kernel_scales, start, strata, weights, offset, ties,
-                           refine_samples, refine_method, refine_df, random_state, profile_level):
+                           refine_samples, refine_method, refine_df, random_state, profile_level, slope_transform=None):
     _check_refinement(refine_samples, refine_method, refine_df)
     if ties not in ("breslow", "efron"):
         raise ValueError("ties must be breslow or efron")
@@ -325,8 +368,12 @@ def _fit_covariance_design(time, event, covariates, random_design, labels, covar
 
     def profile(log_scales, *, return_fit=False):
         current_scales = scales.copy()
-        current_scales[estimate] = np.exp(log_scales) / average_variance
-        covariance = np.einsum("g,gij->ij", current_scales, kernels)
+        if slope_transform is None:
+            current_scales[estimate] = np.exp(log_scales) / average_variance
+            covariance = np.einsum("g,gij->ij", current_scales, kernels)
+        else:
+            block = _unstructured(log_scales, slope_transform)
+            covariance = np.kron(block, np.eye(count//len(slope_transform)))
         root, _ = cho_factor(covariance, lower=True)
         prior = cho_solve((root, True), identity)
         beta, penalized, partial, information = _mode(sets, prior, initial, dimension, ties)
@@ -351,6 +398,18 @@ def _fit_covariance_design(time, event, covariates, random_design, labels, covar
                                     float(effective_df), int(event.sum()))
         return -integrated
 
+    if slope_transform is not None:
+        diagonal = np.equal(*np.tril_indices(len(slope_transform)))
+        solution = minimize(profile, np.zeros(len(diagonal)), method="L-BFGS-B", jac="3-point",
+                            bounds=[(-6, 4) if diag else (None, None) for diag in diagonal],
+                            options={"ftol": 1e-13, "gtol": 1e-6, "maxiter": 120})
+        if not solution.success:
+            raise ArithmeticError("random slope covariance failed to converge")
+        if np.any((solution.x[diagonal] <= -6) | (solution.x[diagonal] >= 4)):
+            raise ArithmeticError("random slope covariance reached a Cholesky parameter boundary")
+        fit = profile(solution.x, return_fit=True)
+        return replace(fit, slope_covariance=_unstructured(solution.x, slope_transform),
+                       integrated_df=dimension+len(solution.x), kernel_scales=np.empty(0))
     parameters = _optimize_scales(profile, np.zeros(estimate.sum()))
     fit = profile(parameters, return_fit=True)
     if profile_level is None:

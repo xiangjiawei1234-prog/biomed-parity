@@ -113,3 +113,22 @@ fit = CoxMixedEffects.fit(
 `interlace-lme` 0.3.2 在相同随机斜率案例中，固定系数最大绝对差为 0.112，该版本的公式入口拒绝三列 `Surv(start, stop, event)`。其结果保存在同一候选对照中。 [interlace 项目文档](https://heliopais.github.io/interlace/index.html) · [候选对照](../../validation/coxme_covariance/candidate-results.json)
 
 较大稀疏核和 `coxme` 的蒙特卡洛拉普拉斯误差修正仍待扩展。高斯结局的 ML 与 REML 另有 `lmekin` 接口。 [本地复验](../../validation/coxme_covariance/README.md) · [高斯协方差核](lmekin.md)
+
+## 直接估计随机截距和斜率的协方差
+
+`coxme_random_slopes` 假定不同簇独立，每个簇内的随机截距和随机斜率共享同一个待估计的非结构化协方差矩阵。若设计中有一个随机斜率，会估计两个方差和一个协方差。两个随机斜率对应六个自由参数。单独传入固定设计和随机斜率列，固定设计不含截距，随机截距由函数添加。
+
+```python
+from biomed_parity.coxme_covariance import coxme_random_slopes
+from biomed_parity.cox_zph import cox_zph_mixed
+
+fit = coxme_random_slopes(time, event, x, site, x[:, 0], ties="efron")
+print(fit.slope_covariance)
+check = cox_zph_mixed(fit, time, event, x, ties="efron")
+```
+
+`slope_covariance` 的首行和首列代表截距，后续按斜率输入顺序排列。`random_effects` 和 `random_covariance` 先按系数，再按簇排列。默认簇顺序为标签排序，可用 `cluster_order` 指定。以 `0:中心名` 标记各截距，下一段以 `1:中心名` 标记第一个斜率。此入口的 `kernel_scales` 为空，因为整个协方差块都参与估计。预测时显式随机设计应使用原始单位。
+
+在中心化并标准化的斜率坐标中对 Cholesky 因子进行优化，以对角元素的对数保证正定。每次评价先将协方差还原到原单位，再拟合随机效应众数并计算拉普拉斯积分似然。标准化尺度上对数对角元素达到数值搜索边界 −6 或 4 时报告异常。当前要求簇数大于每簇随机系数数目，使用稠密矩阵，未提供零方差边界估计和协方差参数区间。单个样本的收敛不保证全局最优。
+
+[三组 R 对照](../../validation/coxme_covariance/slopes.R)各有 320 条随访和 16 个簇。单斜率使用 coxme 2.2-22 默认协方差结构，分别核对 Breslow、Efron。R 的 VarCorr 非对角元素表示相关系数，比较前转换为协方差。双斜率算例中默认优化过程遇到无效协方差，改用 R 的 optim 驱动固定矩阵 coxmeMlist 拟合，通过正定参数化独立估计六个参数。三组均核对协方差、固定系数、随机效应、积分似然、比例风险检验表和缩放残差。另检验将输入单位放大或缩小 1,000 倍后协方差换算及预测的一致性。
