@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from biomed_parity.cox_zph import cox_zph_mixed
 from biomed_parity._coxme_profile import _profile_intervals
 from biomed_parity.coxme_covariance import coxme_covariance, coxme_covariance_design
 
@@ -152,6 +153,18 @@ def _check_random_design(fit, reference):
     np.testing.assert_allclose(fixed.partial_log_likelihood, expected["partial"], atol=1e-8, rtol=0)
     np.testing.assert_allclose(fixed.penalized_log_likelihood, expected["raw_loglik"][2], atol=1e-8, rtol=0)
     np.testing.assert_allclose(fixed.null_log_likelihood, expected["raw_loglik"][0], atol=1e-8, rtol=0)
+
+    data = reference["data"]
+    design = np.column_stack((data["x"], data["z"]))
+    for model, tolerance in ((fixed, 1e-9), (fit, 6e-5)):
+        for include, expected_diag in zip((False, True), expected["diagnostics"], strict=True):
+            result = cox_zph_mixed(model, data["time"], data["event"], design, entry=data["entry"],
+                                   ties="breslow", include_offset=include)
+            np.testing.assert_allclose(result.time, expected_diag["time"], atol=1e-13, rtol=0)
+            np.testing.assert_allclose(result.transformed, expected_diag["x"], atol=1e-13, rtol=0)
+            for field in ("table", "residuals", "variance"):
+                np.testing.assert_allclose(getattr(result, field), expected_diag[field], atol=tolerance, rtol=0)
+
 
 
 def test_crossed_random_design_matches_saved_coxme(random_design_fit):

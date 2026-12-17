@@ -27,6 +27,14 @@ stopifnot(identical(names(ran), labels))
 results <- list(beta = unname(coef(fit)), fixed_covariance = unname(vcov(fit)), variance = unname(coxme::VarCorr(fit)[[1L]]),
                 random = unname(ran), linear = predict(fit, type = "lp"), raw_loglik = fit$loglik,
                 partial = as.numeric(logLik(fit, type = "penalized")), integrated = as.numeric(logLik(fit, type = "integrated")))
+# Use the fitted tie convention for diagnostics on both predictor scales.
+diagnostics <- function(model, include_offset) {
+    model$method <- model$ties
+    if (include_offset) model$linear.predictor <- model$linear.predictor + data$known_offset
+    z <- survival::cox.zph(model, transform="km")
+    list(table=unname(z$table), residuals=unname(z$y), variance=unname(z$var), time=z$time, x=z$x)
+}
+results$diagnostics <- lapply(c(FALSE, TRUE), function(include) diagnostics(fit, include))
 cat(jsonlite::toJSON(list(R = as.character(getRversion()), coxme = as.character(packageVersion("coxme")),
     data = as.list(data[c("time", "entry", "event", "x", "z", "site", "lab", "known_offset")]), labels = labels,
     kernels = list(unname(site_kernel), unname(lab_kernel)), fit = results), auto_unbox = TRUE, digits = 17,
