@@ -14,7 +14,7 @@ CASES = json.loads((REF / "expected.json").read_text())
 
 def _check(d):
     args = d["time"], d["event"], d["x"], d["group"]
-    options = dict(entry=d["entry"], strata=d["site"], ties=d["ties"])
+    options = dict(weights=d["weights"], entry=d["entry"], strata=d["site"], ties=d["ties"])
     fit = fit_cox_frailty(*args, theta=d["theta"], family=d["family"], sparse=d["sparse"], **options)
     tol = 3e-7 if d["sparse"] else 1e-9
     for value, key in [(fit.coefficients, "beta"), (fit.random_effects, "random"),
@@ -58,7 +58,7 @@ def test_modes_agree(family):
         a.predict([[1, 2]], [11])
 
 
-@pytest.mark.parametrize("option", [dict(theta=-1), dict(theta=np.inf), dict(family="unknown"),
+@pytest.mark.parametrize("option", [dict(weights=[0]), dict(theta=-1), dict(theta=np.inf), dict(family="unknown"),
                                     dict(entry=CASES[0]["time"]), dict(sparse=1), dict(ties="exact")])
 def test_bad_input(option):
     d = CASES[0]

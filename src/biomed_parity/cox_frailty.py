@@ -48,7 +48,7 @@ def _correction(counts, theta):
                for d in counts if d)
 
 
-def _sparse_moments(sets, ids, beta, p, ties):
+def _sparse_moments(sets, ids, beta, p, ties, *, reporting=False):
     """Risk moments for indicator columns without expanding the group design."""
     fixed, random = beta[:p], beta[p:]
     k = len(random)
@@ -62,7 +62,7 @@ def _sparse_moments(sets, ids, beta, p, ties):
         x = risk.design
         eta = np.einsum("ni,i->n", x, fixed)+random[group]
         shift = eta.max()
-        mass = np.exp(eta-shift)
+        mass = risk.weights*np.exp(eta-shift)
         total = 0.
         first = np.zeros(p)
         second = np.zeros_like(h)
@@ -88,11 +88,12 @@ def _sparse_moments(sets, ids, beta, p, ties):
             d = len(failures)
             if not d:
                 continue
-            loglik += eta[failures].sum()
-            score[:p] += x[failures].sum(axis=0)
-            np.add.at(score[p:], group[failures], 1.)
+            observed = risk.weights[failures]
+            loglik += observed @ eta[failures]
+            score[:p] += np.einsum("n,ni->i", observed, x[failures])
+            np.add.at(score[p:], group[failures], observed)
             steps = d if ties == "efron" else 1
-            weight = d/steps
+            weight = observed.sum()/steps
             for j in range(steps):
                 if j:
                     update(failures, -1/d)
@@ -103,7 +104,9 @@ def _sparse_moments(sets, ids, beta, p, ties):
                 score[p:] -= weight*prob
                 h += weight*(second/total-np.outer(mu, mu))
                 cross += weight*(group_x/total-np.outer(prob, mu))
-                diagonal += weight*prob*(1-prob)
+                # survival 3.8-6 counts one sparse diagonal increment per failure,
+                # even when the remaining information blocks use case weights.
+                diagonal += (d/steps if reporting else weight)*prob*(1-prob)
             if steps > 1:
                 update(failures, (d-1)/d)
     return loglik, score, h, cross, diagonal
@@ -124,9 +127,9 @@ def _sparse_solution(h, cross, diagonal, score):
 
 
 def _mode(sets, p, k, family, theta, ties, sparse_ids):
-    def evaluate(beta):
+    def evaluate(beta, reporting=False):
         if sparse_ids is not None:
-            value, score, h, cross, diagonal = _sparse_moments(sets, sparse_ids, beta, p, ties)
+            value, score, h, cross, diagonal = _sparse_moments(sets, sparse_ids, beta, p, ties, reporting=reporting)
         else:
             value = 0.
             score = np.zeros_like(beta)
@@ -162,6 +165,8 @@ def _mode(sets, p, k, family, theta, ties, sparse_ids):
         else:
             step = _sparse_solution(*info, score)[0]
         if np.max(abs(step)) < 1e-11:
+            if sparse_ids is not None and any(np.any(r.weights != 1) for r in sets):
+                info = evaluate(beta, reporting=True)[3]
             return beta, null, value, penalty, info, strength
         for scale in 2.**-np.arange(26):
             candidate = beta+scale*step
@@ -177,11 +182,11 @@ def _mode(sets, p, k, family, theta, ties, sparse_ids):
 
 
 def fit_cox_frailty(time, event, design, group, *, theta=None, family="gamma", sparse=None,
-                    ties="efron", entry=None, strata=None, tolerance=1e-5, max_steps=20):
+                    ties="efron", entry=None, strata=None, weights=None, tolerance=1e-5, max_steps=20):
     """Fit a shared random intercept with fixed or estimated variance."""
     if theta is None:
         return _select_variance(time, event, design, group, family, sparse, ties, entry, strata,
-                                tolerance, max_steps)
+                                weights, tolerance, max_steps)
     if not isinstance(theta, Real) or not np.isfinite(theta) or theta < 0:
         raise ValueError("theta must be a nonnegative variance")
     if family not in ("gamma", "gaussian") or ties not in ("efron", "breslow"):
@@ -193,6 +198,9 @@ def fit_cox_frailty(time, event, design, group, *, theta=None, family="gamma", s
     if (x.ndim != 2 or not x.shape[1] or not np.isfinite(x).all() or len(x) != n
             or len(e) != n or not e.any()):
         raise ValueError("require aligned design and outcomes with at least one failure")
+    w = np.ones(n) if weights is None else _numeric_vector(weights, "weights")
+    if len(w) != n or np.any(w <= 0):
+        raise ValueError("require one positive case weight per row")
     p = x.shape[1]
     labels, ids = _encode_labels(group, None, n, "group")
     k = len(labels)
@@ -213,7 +221,7 @@ def fit_cox_frailty(time, event, design, group, *, theta=None, family="gamma", s
             raise ValueError("entry must precede exit")
     sites, code = _encode_labels(np.zeros(n) if strata is None else strata, None, n, "strata")
     full = x if sparse or theta == 0 else np.column_stack((x, np.eye(k)[ids]))
-    sets = [_RiskSets.build(t, e, full, np.ones(n), np.flatnonzero(code == j), entry=entry)
+    sets = [_RiskSets.build(t, e, full, w, np.flatnonzero(code == j), entry=entry)
             for j in range(len(sites))]
     if theta == 0:
         beta, value, null, fixed = _fit_likelihood(sets, p, ties)
@@ -243,13 +251,13 @@ def fit_cox_frailty(time, event, design, group, *, theta=None, family="gamma", s
 
 
 def cox_zph_frailty(fit, time, event, design, group, *, ties="efron", entry=None, strata=None,
-                     transform="km", global_test=True):
+                     weights=None, transform="km", global_test=True):
     """Test one-column fixed terms with the shared log frailty held fixed."""
     from scipy.stats import chi2
     from .cox_zph import cox_zph
 
     offset = fit.predict(design, group)-fit.predict(design)
-    result = cox_zph(time, event, design, ties=ties, entry=entry, strata=strata, transform=transform,
+    result = cox_zph(time, event, design, ties=ties, entry=entry, strata=strata, weights=weights, transform=transform,
                      global_test=global_test, offset=offset, coefficients=fit.coefficients)
     table = result.table.copy()
     table[:len(fit.coefficients), 1] = fit.effective_df[:-1]
@@ -285,7 +293,7 @@ def _gaussian_trial(history):
     return trial
 
 
-def _select_variance(time, event, design, group, family, sparse, ties, entry, strata, tolerance, max_steps):
+def _select_variance(time, event, design, group, family, sparse, ties, entry, strata, weights, tolerance, max_steps):
     from .cox_pspline import _aic_trial
 
     if not isinstance(max_steps, int) or max_steps < 1 or not np.isfinite(tolerance) or tolerance <= 0:
@@ -294,11 +302,11 @@ def _select_variance(time, event, design, group, family, sparse, ties, entry, st
     theta = 1.
     for _ in range(max_steps):
         fit = fit_cox_frailty(time, event, design, group, theta=theta, family=family,
-                              sparse=sparse, ties=ties, entry=entry, strata=strata)
+                              sparse=sparse, ties=ties, entry=entry, strata=strata, weights=weights)
         if family == "gamma":
             if not history:
                 base = fit_cox_frailty(time, event, design, group, theta=0., family=family,
-                                       sparse=sparse, ties=ties, entry=entry, strata=strata).log_likelihood
+                                       sparse=sparse, ties=ties, entry=entry, strata=strata, weights=weights).log_likelihood
                 history.append((0., base, base))
             corrected = fit.corrected_log_likelihood
             history.append((theta, fit.log_likelihood-fit.penalty, corrected))
