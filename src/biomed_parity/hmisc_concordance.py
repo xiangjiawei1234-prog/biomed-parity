@@ -218,12 +218,16 @@ def _paired_sweep(x, z, time, event, outx, counts):
 
 def _correct_close_scores(x, z, delta, time, event, margin, bound):
     """Recompute only close gaps where floating-point reassociation can matter."""
-    order = np.lexsort((z, x, delta))
+    # Error-free TwoDiff: delta + residual is the exact real difference.
+    # Equal exact contrasts imply x[j]-x[i] and z[j]-z[i] round identically.
+    # This also avoids a quadratic scan for distinct scores shifted by a constant.
+    reconstructed = x-delta
+    residual = (x-(delta+reconstructed)) + (reconstructed-z)
+    order = np.lexsort((residual, delta))
     sorted_delta = delta[order]
     gap = 16*np.finfo(float).eps*bound
     end = np.searchsorted(sorted_delta, sorted_delta+gap, side="right")
-    # Identical score profiles are tied under either evaluation order.
-    changed = (np.diff(x[order]) != 0) | (np.diff(z[order]) != 0)
+    changed = (np.diff(sorted_delta) != 0) | (np.diff(residual[order]) != 0)
     boundaries = np.r_[np.flatnonzero(changed)+1, len(order)]
     start = np.repeat(boundaries, np.diff(np.r_[0, boundaries]))
     adjustment = 0

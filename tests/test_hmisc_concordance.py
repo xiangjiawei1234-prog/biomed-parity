@@ -115,3 +115,31 @@ def test_decimal_ties_and_censoring(outx):
     e = rng.random(len(x)) < .6
     ref = _direct(x, z, t, e, outx, 1, (len(x), 0, e.sum()))
     np.testing.assert_allclose(rcorrp_cens(x, z, t, e, outx=outx), ref, atol=1e-14, rtol=0)
+
+
+def test_exact_shift_skips_all_pair_corrections(monkeypatch):
+    from biomed_parity.hmisc_concordance import _correct_close_scores
+
+    n = 10000
+    x = np.arange(n, dtype=float)/32
+    z = x+.125
+    margin = np.zeros(n)
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("no direct pair evaluation is necessary for an exact shift")
+
+    monkeypatch.setattr(np, "sign", unexpected)
+    assert _correct_close_scores(x, z, x-z, x, np.ones(n, bool), margin, z.max()) == 0
+    assert not margin.any()
+
+
+def test_rounded_equal_deltas_can_have_different_residuals():
+    from biomed_parity.hmisc_concordance import _direct
+
+    # All rounded x-z are one, but the exact differences need not agree.
+    rng = np.random.default_rng(550)
+    x = np.ones(320)
+    z = rng.uniform(0, 2**-55, len(x))
+    t, e = rng.integers(12, size=len(x)), rng.random(len(x)) < .7
+    expected = _direct(x, z, t, e, False, 1, (len(x), 0, e.sum()))
+    np.testing.assert_allclose(rcorrp_cens(x, z, t, e), expected, atol=1e-14, rtol=0)
