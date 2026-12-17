@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "as_of": "2026-12-16",
+  "as_of": "2026-12-17",
   "categories": [
     {
       "id": "survival",
@@ -100,7 +100,9 @@
         "coxph",
         "cox.zph",
         "plot.cox.zph",
-        "pspline"
+        "pspline",
+        "frailty.gamma",
+        "frailty.gaussian"
       ],
       "license": "LGPL-2.0-or-later",
       "assessment": "compatibility_gap",
@@ -110,12 +112,17 @@
       ],
       "gap": "lifelines 文档说明采用早期近似法。survival 3.0 以来使用完整时间交互得分检验，需核对分层、并列、多列项和逐事件缩放。",
       "validation_targets": [
+        "Gamma 与高斯共享脆弱性的稀疏和稠密拟合、方差搜索及诊断",
         "单项和多项惩罚样条、目标自由度与信息准则、预测和标准误",
         "逐列、逐项、单自由度及全局统计",
         "事件变换时间、缩放 Schoenfeld 残差和方差",
         "左截断与右删失、权重、偏移和结构性缺失"
       ],
       "sources": [
+        {
+          "label": "R 共享脆弱性",
+          "url": "https://stat.ethz.ch/R-manual/R-devel/library/survival/html/frailty.html"
+        },
         {
           "label": "R 惩罚样条",
           "url": "https://stat.ethz.ch/R-manual/R-devel/library/survival/html/pspline.html"

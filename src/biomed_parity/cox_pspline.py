@@ -87,7 +87,7 @@ def _next(history, target, halves):
     return a+(b-a)*((high-target)/(high-mid))**(1/exponent), 0
 
 
-def _aic_trial(history, column):
+def _aic_trial(history, column, *, upper=1.):
     """Bracket the largest information score and interpolate its local maximum."""
     if len(history) <= 2:
         return .95 if len(history) == 1 else .725
@@ -95,9 +95,11 @@ def _aic_trial(history, column):
     i = max(range(len(samples)), key=lambda j: samples[j][1])
     center, height = samples[i]
     if i == 0 or i == len(samples)-1:
-        edge, other = (0., samples[1][0]) if i == 0 else (1., samples[-2][0])
+        edge, other = (0., samples[1][0]) if i == 0 else (upper, samples[-2][0])
+        if center == edge:
+            return edge+.1*(other-edge)
         proposed = center+3*(center-other)
-        return proposed if 0 < proposed < 1 else edge+.1*(center-edge)
+        return proposed if 0 < proposed < upper else edge+.1*(center-edge)
     left, low = samples[i-1]
     right, high = samples[i+1]
     a, b = center-left, right-center

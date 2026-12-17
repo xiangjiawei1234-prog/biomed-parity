@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "as_of": "2026-12-16",
+  "as_of": "2026-12-17",
   "methods": {
     "survival-survdiff": {
       "status": "native_validated",
@@ -33,11 +33,15 @@
     "survival-cox-zph": {
       "status": "native_validated",
       "covered": [
+        "Gamma 和高斯共享脆弱性模型、方差估计、稀疏消元、固定效应诊断",
         "单项及多项惩罚样条的联合拟合、目标自由度与信息准则搜索、延迟入组、分层、预测和标准误",
         "普通 Cox 拟合及指定系数的比例风险得分检验、缩放残差、分层、延迟入组、冗余列处理、固定惩罚的有效自由度、混合模型的固定效应诊断及自然样条诊断曲线"
       ],
       "evidence": [
         "docs/methods/cox-zph.md",
+        "docs/methods/cox-frailty.md",
+        "validation/cox_frailty/expected.json",
+        "validation/cox_frailty/search.json",
         "docs/methods/cox-pspline.md",
         "validation/cox_pspline/expected.json",
         "validation/cox_pspline/aic.json",
@@ -46,7 +50,7 @@
         "tests/test_cox_zph.py"
       ],
       "remaining": [
-        "共享脆弱性模型"
+        "共享脆弱性的 t 分布、指定自由度、AIC 和病例权重"
       ]
     },
     "hmisc-concordance": {

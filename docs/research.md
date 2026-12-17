@@ -18,6 +18,10 @@
 
 P0 首批实现的排序权衡临床应用与短周期可验证性。P1 的试验设计和抽样工具同样可能直接影响研究结论，其多配置验证范围较大。多个 Python 候选已存在时，重现方法的优先级取决于现成候选的实测差异。
 
+## 2026-12-17 共享脆弱性
+
+[普通 Cox 的共享脆弱性](https://stat.ethz.ch/R-manual/R-devel/library/survival/html/frailty.html)与[混合 Cox 协方差核](methods/coxme-covariance.md)在随机效应分布、方差更新和稀疏近似上需要分别验证。新增[Gamma 与高斯对照](methods/cox-frailty.md)，逐轮检查方差估计，并保留零方差时两种实现的输出差异。
+
 ## 2026-12-16 比例风险诊断
 
 [lifelines 的比例风险检验](https://lifelines.readthedocs.io/en/latest/lifelines.statistics.html#lifelines.statistics.proportional_hazard_test)说明采用 R 早期的近似方法。[survival 3.0 及之后版本](https://stat.ethz.ch/R-manual/R-devel/library/survival/html/cox.zph.html)计算时间交互的完整得分检验。即使使用同一种时间变换，也不能据接口名称认定统计量一致。[本地对照](methods/cox-zph.md)涵盖普通 Cox 模型的逐项和整体检验。
