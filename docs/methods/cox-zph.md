@@ -43,6 +43,10 @@ for label, (stat, df, p) in zip(fit.labels, fit.table):
 
 ## 混合模型的固定效应诊断
 
-`cox_zph_mixed(fit, time, event, design, ties="efron")` 接受 `coxme_covariance` 或 `coxme_covariance_design` 的结果。沿用原始行顺序、固定效应设计、入组时间、分层和病例权重。函数把拟合的随机效应和偏移保留在风险评分中，只检验固定效应，不对随机效应做时间交互检验。
+`cox_zph_mixed(fit, time, event, design, ties="efron")` 接受 `coxme_covariance` 或 `coxme_covariance_design` 的结果。沿用原始行顺序、固定效应设计、入组时间、分层和病例权重。函数把拟合的随机效应保留在风险评分中，只检验固定效应，不对随机效应做时间交互检验。
 
 **并列规则须显式指定。** 在本机 coxme 2.2-22 与 survival 3.8-6 组合中，前者把规则放在 `ties`，后者读取 `method`。[两组对照](../../validation/cox_zph/mixed.R)保留原始对象结果，并另用副本将 `ties` 写入 `method`。原始 Breslow 对象的直接诊断在本机与 Efron 路径一致，和明确指定 Breslow 的检验表最大绝对差约 0.049。两组以固定随机截距方差拟合，给定相同预测值时对照容差为 1e-10，连同两端重新拟合时为 1e-7。
+
+**已知偏移的处理。** 本机 coxme 2.2-22 的拟合使用偏移，但存储的 `linear.predictor` 未加回已知偏移。为与 `cox.zph` 的实际输入一致，`cox_zph_mixed` 默认使用该预测量。设 `include_offset=True` 可改用包含已知偏移的完整风险评分。该选项不改变普通 `cox_zph` 的偏移约定。
+
+[两组多随机项对照](../../validation/cox_zph/crossed.R)包含中心与单元的交叉和嵌套截距、左截断、并列事件及非零偏移。两项方差分别固定为 0.3 和 0.2。对照先使用 R 存储的预测量，再在副本中显式加入偏移，分别比较检验表、残差和方差，绝对容差 1e-9。

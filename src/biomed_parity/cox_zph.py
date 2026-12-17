@@ -314,15 +314,19 @@ def cox_zph(time, event, design, *, entry=None, strata=None, weights=None, offse
 
 
 def cox_zph_mixed(fit, time, event, design, *, ties, entry=None, strata=None, weights=None,
-                  transform="km", terms=None, singledf=False, global_test=True, timefix=True):
-    """Test fixed effects conditional on fitted random effects and the model offset.
+                  transform="km", terms=None, singledf=False, global_test=True, timefix=True,
+                  include_offset=False):
+    """Test fixed effects conditional on fitted random effects.
 
     Use the original fixed design and rows. Specify ties explicitly because coxme
     and survival store their tie handling under different field names.
     """
     x = np.asarray(design, dtype=float)
     beta = np.asarray(fit.coefficients, dtype=float)
-    predictor = np.asarray(fit.risk_linear_predictor, dtype=float)
+    if not isinstance(include_offset, (bool, np.bool_)):
+        raise ValueError("include_offset must be logical")
+    # coxme 2.2-22 omits the known offset from the stored linear predictor.
+    predictor = np.asarray(fit.risk_linear_predictor if include_offset else fit.linear_predictor, dtype=float)
     if x.ndim != 2 or x.shape != (predictor.size, beta.size) or predictor.ndim != 1 or beta.ndim != 1:
         raise ValueError("mixed Cox design must align with fitted rows and fixed slopes")
     fixed = np.einsum("ni,i->n", x, beta)

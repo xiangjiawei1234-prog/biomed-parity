@@ -187,3 +187,38 @@ def test_mixed_live():
                          text=True, capture_output=True, check=True, env=env)
     for case in json.loads(run.stdout):
         _mixed(case)
+
+
+def _crossed(d):
+    from biomed_parity.cox_zph import cox_zph_mixed
+    from biomed_parity.coxme_covariance import coxme_covariance_design
+
+    site, unit = (np.eye(max(d[k]))[np.array(d[k])-1] for k in ("site", "unit"))
+    random = np.column_stack((site, unit))
+    kernel = np.diag(np.repeat([.3, .2], [site.shape[1], unit.shape[1]]))
+    args = d["time"], d["event"], d["design"]
+    model = coxme_covariance_design(*args, random, kernel, kernel_scales=[1], start=d["entry"],
+                                    ties=d["ties"], offset=d["offset"])
+    np.testing.assert_allclose(model.coefficients, d["beta"], atol=1e-9, rtol=0)
+    assert np.ptp(model.linear_predictor-d["lp"]) < 1e-9
+    for options, expected in [({}, d), ({"include_offset": True}, d["included"])]:
+        test = cox_zph_mixed(model, *args, entry=d["entry"], ties=d["ties"], transform="rank", **options)
+        for key in ("table", "residuals", "variance"):
+            np.testing.assert_allclose(getattr(test, key), expected[key], atol=1e-9, rtol=0)
+
+
+@pytest.mark.parametrize("case", json.loads((REF / "crossed.json").read_text()))
+def test_crossed_and_nested(case):
+    _crossed(case)
+
+
+@pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="live R parity is opt-in")
+def test_crossed_live():
+    env = os.environ.copy()
+    if "BIOMED_COXME_REFERENCE_LIB" in env:
+        env["R_LIBS_USER"] = os.pathsep.join(filter(None, (env["BIOMED_COXME_REFERENCE_LIB"],
+                                                           env.get("R_LIBS_USER"))))
+    run = subprocess.run(["Rscript", "--vanilla", str(REF / "crossed.R")],
+                         text=True, capture_output=True, check=True, env=env)
+    for case in json.loads(run.stdout):
+        _crossed(case)
