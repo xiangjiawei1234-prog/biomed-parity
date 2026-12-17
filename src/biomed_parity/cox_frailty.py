@@ -182,11 +182,20 @@ def _mode(sets, p, k, family, theta, ties, sparse_ids):
 
 
 def fit_cox_frailty(time, event, design, group, *, theta=None, family="gamma", sparse=None,
-                    ties="efron", entry=None, strata=None, weights=None, tolerance=1e-5, max_steps=20):
+                    ties="efron", entry=None, strata=None, weights=None, tolerance=None, max_steps=20,
+                    df=None, criterion=None):
     """Fit a shared random intercept with fixed or estimated variance."""
+    if sum(v is not None for v in (theta, df, criterion)) > 1:
+        raise ValueError("choose only one of theta, df or criterion")
+    if criterion not in (None, "aic", "aicc"):
+        raise ValueError("criterion must be aic or aicc")
+    if df is not None and (not isinstance(df, Real) or not 0 < df < len(np.unique(group))):
+        raise ValueError("df must be positive and less than the number of groups")
+    if tolerance is None:
+        tolerance = .1 if df is not None else 1e-5
     if theta is None:
         return _select_variance(time, event, design, group, family, sparse, ties, entry, strata,
-                                weights, tolerance, max_steps)
+                                weights, tolerance, max_steps, df, criterion)
     if not isinstance(theta, Real) or not np.isfinite(theta) or theta < 0:
         raise ValueError("theta must be a nonnegative variance")
     if family not in ("gamma", "gaussian") or ties not in ("efron", "breslow"):
@@ -293,17 +302,41 @@ def _gaussian_trial(history):
     return trial
 
 
-def _select_variance(time, event, design, group, family, sparse, ties, entry, strata, weights, tolerance, max_steps):
+def _select_variance(time, event, design, group, family, sparse, ties, entry, strata, weights, tolerance, max_steps, df, criterion):
     from .cox_pspline import _aic_trial
 
     if not isinstance(max_steps, int) or max_steps < 1 or not np.isfinite(tolerance) or tolerance <= 0:
         raise ValueError("require positive search tolerance and iteration limit")
     history = []
-    theta = 1.
+    if df is not None:
+        history = [(0., 0.)]
+        theta = 3*df/len(time)
+    else:
+        theta = .1 if criterion else 1.
+    halves = 0
     for _ in range(max_steps):
         fit = fit_cox_frailty(time, event, design, group, theta=theta, family=family,
                               sparse=sparse, ties=ties, entry=entry, strata=strata, weights=weights)
-        if family == "gamma":
+        value = fit.effective_df[-1]
+        if df is not None:
+            history.append((theta, value))
+            if len(history) > 2 and abs(value-df) < tolerance:
+                return replace(fit, history=np.array(history))
+            theta, halves = _df_trial(history, df, halves)
+        elif criterion:
+            failures = int(np.sum(event))
+            adjusted = (value-failures+value*(value+1)/2-1 if failures < value+2
+                        else (value+1)/(1-(value+2)/failures)-1)
+            ll = fit.log_likelihood
+            history.append((theta, ll, value, ll-value, ll-adjusted))
+            column = 4 if criterion == "aicc" else 3
+            if len(history) <= 2:
+                theta = 1. if len(history) == 1 else .55
+            elif abs(1-history[-1][column]/history[-2][column]) < tolerance:
+                return replace(fit, history=np.array(history))
+            else:
+                theta = _aic_trial(history, column, upper=np.inf)
+        elif family == "gamma":
             if not history:
                 base = fit_cox_frailty(time, event, design, group, theta=0., family=family,
                                        sparse=sparse, ties=ties, entry=entry, strata=strata, weights=weights).log_likelihood
@@ -328,3 +361,25 @@ def _select_variance(time, event, design, group, family, sparse, ties, entry, st
                 return replace(fit, history=np.array(history))
             theta = _gaussian_trial(history)
     raise ArithmeticError("frailty variance search did not converge")
+
+
+
+def _df_trial(history, target, halves):
+    """Interpolate increasing frailty df on a local power curve."""
+    current, value = history[-1]
+    if len(history) == 2:
+        return current*target/value*(1.5 if target > value else 1.), 0
+    pairs = sorted(history)
+    i = max(j for j, (_, y) in enumerate(pairs) if y <= target)
+    if i == len(pairs)-1:
+        i -= 2
+    else:
+        if abs(value-target) > .6*abs(history[-2][1]-target) and halves < 2:
+            return (pairs[i][0]+pairs[i+1][0])/2, halves+1
+        if i == len(pairs)-2 or (i and target-pairs[i][1] < pairs[i+1][1]-target):
+            i -= 1
+    (a, low), (b, mid), (c, high) = pairs[i:i+3]
+    if not low < mid < high:
+        raise ArithmeticError("frailty degrees of freedom are not increasing")
+    power = np.log((high-low)/(mid-low))/np.log((c-a)/(b-a))
+    return a+(b-a)*((target-low)/(mid-low))**(1/power), 0

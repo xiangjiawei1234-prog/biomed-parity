@@ -95,3 +95,37 @@ def test_search_limit():
     d = CASES[0]
     with pytest.raises(ArithmeticError):
         fit_cox_frailty(d["time"], d["event"], d["x"], d["group"], max_steps=1)
+
+
+def _criterion(d):
+    criterion = None if d["target"] else ("aicc" if d["corrected"] else "aic")
+    fit = fit_cox_frailty(d["time"], d["event"], np.array(d["x"])[:, None], d["group"],
+                          family=d["family"], sparse=d["sparse"], df=d["target"], criterion=criterion)
+    tol = 1e-9 if not d["sparse"] else (2e-7 if d["target"] else 5e-6)
+    for output, key in [(fit.history, "history"), (fit.coefficients, "beta"),
+                        (fit.random_effects, "random"), (fit.effective_df, "df")]:
+        np.testing.assert_allclose(output, d[key], atol=tol, rtol=0)
+    assert fit.history[-1, 0] == fit.theta
+    if d["target"]:
+        assert abs(fit.effective_df[-1]-d["target"]) < .1
+
+
+@pytest.mark.parametrize("case", json.loads((REF / "criteria.json").read_text()))
+def test_variance_criterion(case):
+    _criterion(case)
+
+
+@pytest.mark.skipif(os.environ.get("BIOMED_R_PARITY") != "1", reason="live R parity is opt-in")
+def test_criteria_live():
+    result = subprocess.run(["Rscript", "--vanilla", str(REF / "criteria.R")],
+                            text=True, capture_output=True, check=True)
+    for d in json.loads(result.stdout):
+        _criterion(d)
+
+
+@pytest.mark.parametrize("kw", [dict(df=0), dict(df=11), dict(theta=.5, df=3),
+                                 dict(df=2, criterion="aicc"), dict(criterion="invalid")])
+def test_invalid_criterion(kw):
+    d = CASES[0]
+    with pytest.raises(ValueError):
+        fit_cox_frailty(d["time"], d["event"], d["x"], d["group"], **kw)
